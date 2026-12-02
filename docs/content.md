@@ -217,11 +217,16 @@ console.log(`Approved ${count} items`);
 ```typescript
 const item = await t4.section(482).content.get(9132);
 
-await item.duplicate();    // same section: appends "(1)" to avoid a name collision
-await item.duplicate(500); // another section: keeps the original name
+const copy = await item.duplicate();     // same section: appends "(1)" to avoid a name collision
+const other = await item.duplicate(500); // another section: keeps the original name
+
+copy.fields['Title'] = 'Edited copy';
+await copy.save();
 ```
 
-For duplicates in the same section, the SDK checks existing names and chooses the next available `(n)` suffix.
+`duplicate()` returns the new `ContentItem`. For duplicates in the same section, the SDK checks existing names and chooses the next available `(n)` suffix.
+
+If the SDK can't identify the new copy, `duplicate()` throws an error naming the item and the destination section. The copy may still have been created, so check the destination before retrying.
 
 ### Delete, purge, move, or mirror
 
