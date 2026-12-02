@@ -39,7 +39,7 @@ await t4.groups.create({
 });
 ```
 
-A group requires at least one member.
+A group requires at least one member. `create()` returns the group with its real id, so you can call `save()` or `delete()` on it straight away.
 
 ### Update a group
 

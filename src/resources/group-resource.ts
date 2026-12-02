@@ -269,7 +269,11 @@ export class GroupResource {
     });
   }
 
-  /** Creates a new group. Members are specified by user ID. */
+  /**
+   * Creates a new group. Members are specified by user ID.
+   * The create response carries a placeholder id of 0, so the new group is
+   * located by name via list() and re-fetched with its real id.
+   */
   async create(data: {
     name: string;
     description?: string;
@@ -277,9 +281,7 @@ export class GroupResource {
     members: number[];
     enabled?: boolean;
   }): Promise<Group> {
-    if (!data.name?.trim()) {
-      throw new Error('Group name is required');
-    }
+    assertRequired(data.name, 'Group name');
     if (!data.members?.length) {
       throw new Error('A group must have at least one member');
     }
@@ -307,7 +309,7 @@ export class GroupResource {
       }),
     );
 
-    const raw = await this.httpClient.request<RawGroup>({
+    await this.httpClient.request<RawGroup>({
       method: 'POST',
       path: '/group',
       body: {
@@ -321,6 +323,14 @@ export class GroupResource {
       },
     });
 
-    return new Group(raw, this.httpClient);
+    return this.get(await this.findIdByName(data.name));
+  }
+
+  private async findIdByName(name: string): Promise<number> {
+    const created = (await this.list()).find((g) => g.name === name);
+    if (!created) {
+      throw new Error(`Group "${name}" was created but could not be found`);
+    }
+    return created.id;
   }
 }
