@@ -55,6 +55,7 @@ export type {
   WaitOption,
   ContentDTO,
   ContentTypeData,
+  ContentTypeSummary,
   ContentTypeFieldDef,
   HierarchyNode,
   GetTreeOptions,

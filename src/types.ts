@@ -160,7 +160,11 @@ export interface ApiSectionDTO {
 }
 
 /** Content type definition */
-export interface ContentTypeData {
+/**
+ * Lightweight content type returned by `contentTypes.list()`.
+ * Has no `fields` and cannot be saved. Use `contentTypes.get(id)` for the full definition.
+ */
+export interface ContentTypeSummary {
   id: number;
   name: string;
   description: string;
@@ -169,6 +173,10 @@ export interface ContentTypeData {
   sharedGroups: number[];
   primaryGroup: number;
   directEdit: boolean;
+}
+
+/** Full content type definition, including its element definitions. */
+export interface ContentTypeData extends ContentTypeSummary {
   fields: Record<string, ContentTypeFieldDef>;
 }
 
