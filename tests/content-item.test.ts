@@ -968,6 +968,75 @@ describe('ContentItem – additional coverage', () => {
     });
   });
 
+  describe('save() clearing field values', () => {
+    const clearableTemplate: TemplateElement[] = [
+      { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
+      { id: 4, name: 'Published', alias: 'Published', type: 5, sequence: 2, listId: 0 },
+      { id: 9, name: 'Hero', alias: 'Hero', type: 2, sequence: 3, listId: 0 },
+      { id: 7, name: 'Cover', alias: 'Cover', type: 11, sequence: 4, listId: 0 },
+      {
+        id: 5, name: 'Slides', alias: 'Slides', type: 19, sequence: 5, listId: 0,
+        contentTypeElementConfiguration: {
+          contentTypeId: 99,
+          contentTypeDTO: { id: 99, contentTypeElements: [] },
+          minRepeats: 1,
+          maxRepeats: 10,
+        },
+      },
+    ];
+    const clearableDTO: ContentDTO = {
+      id: 300,
+      contentTypeID: 78,
+      name: 'Item',
+      language: 'en',
+      status: 1,
+      elements: {
+        'Name#1:1': 'Item',
+        'Published#4:5': 1754006400000,
+        'Hero#9:2': { code: '', preferredFilename: 'hero.png', existingFile: true },
+        'Cover#7:11': '10928',
+        'Slides#5:19': [],
+      },
+      version: 1,
+      owner: { id: 0, type: 'USER' },
+      channels: [1],
+    };
+    const savedBody = () => {
+      const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        ([opts]: [{ method: string; path: string }]) => opts.method === 'POST' && opts.path.includes('/content/'),
+      );
+      return (saveCall![0] as { body: { elements: Record<string, unknown> } }).body;
+    };
+
+    it('writes the cleared value for Date, Image and Media set to null', async () => {
+      const item = await createContentItem(clearableDTO, http, 10, resolver, clearableTemplate, typeRegistry);
+      item.fields.Published = null;
+      item.fields.Hero = null;
+      item.fields.Cover = null;
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...clearableDTO, version: 2 });
+      await item.save();
+      const { elements } = savedBody();
+      expect(elements['Published#4:5']).toBeNull();
+      expect(elements['Hero#9:2']).toEqual({ existingFile: false, code: '' });
+      expect(elements['Cover#7:11']).toBe('');
+    });
+
+    it('leaves a field assigned undefined out of the request', async () => {
+      const item = await createContentItem(clearableDTO, http, 10, resolver, clearableTemplate, typeRegistry);
+      item.fields.Cover = undefined;
+      item.fields.Published = null;
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...clearableDTO, version: 2 });
+      await item.save();
+      expect(savedBody().elements['Cover#7:11']).toBe('10928');
+    });
+
+    it.each([[null], [''], [[]]])('refuses to clear a repeater whose minimum is 1 with %j', async (emptyInput) => {
+      const item = await createContentItem(clearableDTO, http, 10, resolver, clearableTemplate, typeRegistry);
+      item.fields.Slides = emptyInput;
+      await expect(item.save()).rejects.toThrow('needs at least 1 item');
+    });
+  });
+
   describe('save() preserves local fields on failure', () => {
     it('fields remain unchanged when save rejects', async () => {
       const dto: ContentDTO = {
