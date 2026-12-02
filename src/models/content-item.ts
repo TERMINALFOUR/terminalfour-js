@@ -762,6 +762,8 @@ export class ContentItem {
 
       const value = this.fields[friendlyName];
 
+      if (value === undefined) continue;
+
       // Find the matching template element for this field
       const templateEl = this._templateElements?.find(
         (el) => (el.alias || el.name).toLowerCase() === friendlyName.toLowerCase(),
