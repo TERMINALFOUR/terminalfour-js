@@ -80,8 +80,10 @@ describe('getSdkVersion', () => {
 
 describe('generate-version script', () => {
   const created: string[] = [];
-  // fileURLToPath, not .pathname: on Windows the pathname is "/C:/..." and
-  // joining or copying from it resolves to "C:\C:\...".
+  /**
+   * Uses `fileURLToPath` rather than `URL.pathname`, which yields `/C:/...` on
+   * Windows and resolves to `C:\C:\...` when joined or copied from.
+   */
   const scriptPath = fileURLToPath(new URL('../scripts/generate-version.mjs', import.meta.url));
 
   afterEach(() => {
