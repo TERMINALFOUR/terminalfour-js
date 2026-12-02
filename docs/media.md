@@ -65,10 +65,10 @@ console.log(css.content);    // '* { box-sizing: border-box; }'
 console.log(css.syntaxType); // 'css'
 
 css.content = '* { color: red; }';
-await css.save(); // increments the version
+await css.save(); // the server increments the version
 ```
 
-You can also replace a non-binary file. The save request includes both the file and text content:
+You can also replace a non-binary file. The stored text becomes the text of the new file, and `content` is refreshed to match:
 
 ```typescript
 css.file = './new-styles.css';
@@ -116,7 +116,7 @@ media.fields['Photo Credit'] = 'New Photographer';
 await media.save();
 ```
 
-Assign `file` to replace the current file. A save increments the version automatically:
+Assign `file` to replace the current file. The server increments the version on every save:
 
 ```typescript
 media.file = './new-image.png';

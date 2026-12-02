@@ -361,10 +361,18 @@ describe('MediaResource', () => {
 
   describe('update()', () => {
     it('fetches, applies changes, and saves', async () => {
+      const storedAfterUpdate = {
+        ...rawMediaResponse,
+        elements: { ...rawMediaResponse.elements, 'Photo Credit#14:1': 'New Credit' },
+      };
+      let saved = false;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
-        if (opts.path === '/media/10928/smxx') return rawMediaResponse;
+        if (opts.path === '/media/10928/smxx') return saved ? storedAfterUpdate : rawMediaResponse;
         if (opts.path === '/mediaType') return mediaTypes;
-        if (opts.path.includes('/media/category/')) return undefined;
+        if (opts.path.includes('/media/category/')) {
+          saved = true;
+          return undefined;
+        }
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
 
@@ -797,6 +805,158 @@ describe('MediaResource', () => {
       );
       const fd = (postCall![0] as { formData: FormData }).formData;
       expect(fd.get('syntaxType')).toBe('0');
+    });
+  });
+  describe('MediaItem.save() refresh', () => {
+    const REPLACED_CSS_TEXT = 'body { color: blue; }\r\n';
+    const STORED_BINARY_AFTER_SAVE = {
+      ...rawMediaResponse,
+      version: '2.0',
+      fileName: 'dog.gif',
+      mediaSize: 2048,
+      mediaURL: 'https://example.com/download/10928?v=2',
+      thumbnailURL: 'https://example.com/thumbnail/10928?v=2',
+    };
+    const STORED_CSS_AFTER_SAVE = {
+      ...rawCssMedia,
+      version: '11.0',
+      fileName: 'site-new.css',
+      mediaSize: 23,
+      text: REPLACED_CSS_TEXT,
+    };
+
+    function stubServer(options: { before: Record<string, unknown>; after: Record<string, unknown>; rereadError?: Error }) {
+      const requests: Array<{ method: string; path: string; formData?: FormData }> = [];
+      let saved = false;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; formData?: FormData }) => {
+        requests.push(opts);
+        const mediaPath = `/media/${options.before.id}/smxx`;
+        if (opts.path === mediaPath) {
+          if (saved && options.rereadError) throw options.rereadError;
+          return saved ? options.after : options.before;
+        }
+        if (opts.path === '/mediaType') return mediaTypes;
+        if (opts.method === 'POST' && opts.path.includes('/media/category/')) {
+          saved = true;
+          return undefined;
+        }
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+      return requests;
+    }
+
+    function savePosts(requests: Array<{ method: string; path: string; formData?: FormData }>) {
+      return requests.filter((r) => r.method === 'POST' && r.path.includes('/media/category/'));
+    }
+
+    it('refreshes version, fileName and fileSize on a binary item', async () => {
+      stubServer({ before: rawMediaResponse, after: STORED_BINARY_AFTER_SAVE });
+      const item = await resource.get(10928);
+      item.file = { file: new Blob(['gif']), filename: 'dog.gif' };
+      await item.save();
+      expect(item.version).toBe('2.0');
+      expect(item.fileName).toBe('dog.gif');
+      expect(item.fileSize).toBe('2.0 KB');
+    });
+
+    it('refreshes download and thumbnail urls', async () => {
+      stubServer({ before: rawMediaResponse, after: STORED_BINARY_AFTER_SAVE });
+      const item = await resource.get(10928);
+      await item.save();
+      expect(item.downloadUrl).toBe('https://example.com/download/10928?v=2');
+      expect(item.thumbnailUrl).toBe('https://example.com/thumbnail/10928?v=2');
+    });
+
+    it('refreshes content on a text item', async () => {
+      stubServer({ before: rawCssMedia, after: STORED_CSS_AFTER_SAVE });
+      const item = await resource.get(4635);
+      item.content = 'body { color: blue; }\n';
+      await item.save();
+      expect(item.content).toBe(REPLACED_CSS_TEXT);
+    });
+
+    it('refreshes mediaType, mediaTypeId and syntaxType', async () => {
+      const storedAsHtml = { ...rawCssMedia, syntax: 3, typeName: 'Image', elements: { 'MediaType#3:13': 1 } };
+      stubServer({ before: rawCssMedia, after: storedAsHtml });
+      const item = await resource.get(4635);
+      await item.save();
+      expect(item.mediaType).toBe('Image');
+      expect(item.mediaTypeId).toBe(1);
+      expect(item.syntaxType).toBe('html');
+    });
+
+    it('refreshes fields from the stored elements', async () => {
+      const storedWithNewCredit = {
+        ...rawMediaResponse,
+        elements: { ...rawMediaResponse.elements, 'Photo Credit#14:1': 'Stored Credit' },
+      };
+      stubServer({ before: rawMediaResponse, after: storedWithNewCredit });
+      const item = await resource.get(10928);
+      item.fields['Photo Credit'] = 'Assigned Credit';
+      await item.save();
+      expect(item.fields['Photo Credit']).toBe('Stored Credit');
+    });
+
+    it('keeps the saved name and description', async () => {
+      stubServer({ before: rawMediaResponse, after: { ...rawMediaResponse, name: 'Updated Cat', description: 'Updated description' } });
+      const item = await resource.get(10928);
+      item.name = 'Updated Cat';
+      item.description = 'Updated description';
+      await item.save();
+      expect(item.name).toBe('Updated Cat');
+      expect(item.description).toBe('Updated description');
+    });
+
+    it('clears file after saving', async () => {
+      stubServer({ before: rawMediaResponse, after: STORED_BINARY_AFTER_SAVE });
+      const item = await resource.get(10928);
+      item.file = new Blob(['gif']);
+      await item.save();
+      expect(item.file).toBeNull();
+    });
+
+    it('does not send the old content on a second save after a file replacement', async () => {
+      const requests = stubServer({ before: rawCssMedia, after: STORED_CSS_AFTER_SAVE });
+      const item = await resource.get(4635);
+      item.file = { file: new Blob(['body { color: blue; }\n']), filename: 'site-new.css' };
+      await item.save();
+      item.description = 'second save from the same object';
+      await item.save();
+      const secondSave = savePosts(requests)[1];
+      expect(secondSave.formData!.get('text')).toBeNull();
+    });
+
+    it('does not send text when content is unchanged', async () => {
+      const requests = stubServer({ before: rawCssMedia, after: rawCssMedia });
+      const item = await resource.get(4635);
+      item.description = 'only the description changed';
+      await item.save();
+      expect(savePosts(requests)[0].formData!.get('text')).toBeNull();
+    });
+
+    it('does not send stale text alongside a file replacement', async () => {
+      const requests = stubServer({ before: rawCssMedia, after: STORED_CSS_AFTER_SAVE });
+      const item = await resource.get(4635);
+      item.file = { file: new Blob(['body { color: blue; }\n']), filename: 'site-new.css' };
+      await item.save();
+      expect(savePosts(requests)[0].formData!.get('text')).toBeNull();
+    });
+
+    it('sends text when content was edited', async () => {
+      const requests = stubServer({ before: rawCssMedia, after: STORED_CSS_AFTER_SAVE });
+      const item = await resource.get(4635);
+      item.content = 'a { color: red; }';
+      await item.save();
+      expect(savePosts(requests)[0].formData!.get('text')).toBe('a { color: red; }');
+    });
+
+    it('surfaces a failed re-read with the original error as cause', async () => {
+      const rereadError = new Error('server unavailable');
+      stubServer({ before: rawMediaResponse, after: rawMediaResponse, rereadError });
+      const item = await resource.get(10928);
+      const failure = await item.save().catch((error: Error) => error);
+      expect(failure.message).toContain('saved but could not be re-read');
+      expect(failure.cause).toBe(rereadError);
     });
   });
 });
