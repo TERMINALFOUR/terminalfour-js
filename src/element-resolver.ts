@@ -118,6 +118,13 @@ export interface MediaElementUpload {
 /** Function that creates a media item and returns its ID */
 export type MediaCreateFn = (data: MediaElementUpload) => Promise<number>;
 
+/** The blank value T4 stores for a Media element with no media selected. */
+const EMPTY_MEDIA_VALUE = '';
+
+function isEmptyMediaValue(value: unknown): boolean {
+  return value === null || value === undefined;
+}
+
 /** Checks if a value is a MediaElementUpload */
 function isMediaElementUpload(value: unknown): value is MediaElementUpload {
   return (
@@ -193,7 +200,7 @@ export class ElementResolver {
           const mediaId = await this.mediaCreateFn(value);
           return String(mediaId);
         }
-        return String(value);
+        return isEmptyMediaValue(value) ? EMPTY_MEDIA_VALUE : String(value);
 
       case 'Decimal Number':
         return value;

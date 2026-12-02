@@ -124,8 +124,8 @@ export class SectionItem {
   private async _saveCustomFields(): Promise<void> {
     if (this.customFields === null) return;
 
-    // Detect whether customFields actually changed
-    if (this._initialCustomFields !== null && !this._customFieldsChanged()) return;
+    const changedCustomFields = this._changedCustomFields();
+    if (this._initialCustomFields !== null && Object.keys(changedCustomFields).length === 0) return;
     // If _initialCustomFields was null but customFields is now set, that means
     // the user assigned customFields on a section that had none — treat as create.
 
@@ -147,7 +147,7 @@ export class SectionItem {
     if (metaContentId > 0) {
       // Update existing metadata content
       const item = await contentResource.update(metaContentId, {
-        fields: this.customFields,
+        fields: changedCustomFields,
       });
       this.customFields = this._stripName(item.fields) ?? this.customFields;
     } else {
@@ -155,7 +155,7 @@ export class SectionItem {
       const item = await contentResource.create({
         type: metaDataTypeId,
         name: this.name,
-        fields: this.customFields,
+        fields: changedCustomFields,
         status: 'pending',
       });
       this.customFields = this._stripName(item.fields) ?? this.customFields;
@@ -208,18 +208,17 @@ export class SectionItem {
     return result;
   }
 
-  /** Shallow comparison of current customFields against the initial snapshot. */
-  private _customFieldsChanged(): boolean {
-    if (this.customFields === null && this._initialCustomFields === null) return false;
-    if (this.customFields === null || this._initialCustomFields === null) return true;
-
-    const currentKeys = Object.keys(this.customFields);
-    const initialKeys = Object.keys(this._initialCustomFields);
-    if (currentKeys.length !== initialKeys.length) return true;
-
-    for (const key of currentKeys) {
-      if (this.customFields[key] !== this._initialCustomFields[key]) return true;
-    }
-    return false;
+  /**
+   * Returns only the customFields whose values differ from the construction-time
+   * snapshot, so untouched fields (such as an empty Media field) are never
+   * written back. When there is no snapshot, every current field counts as changed.
+   */
+  private _changedCustomFields(): Record<string, unknown> {
+    if (this.customFields === null) return {};
+    const initial = this._initialCustomFields;
+    if (initial === null) return { ...this.customFields };
+    return Object.fromEntries(
+      Object.entries(this.customFields).filter(([key, value]) => value !== initial[key]),
+    );
   }
 }
