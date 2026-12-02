@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet } from '../src/utils.js';
+import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet } from '../src/utils.js';
 
 describe('resolveLanguage', () => {
   it('returns override when provided', () => {
@@ -679,5 +679,15 @@ describe('suffixNameForUniqueness', () => {
 
   it('trims existing names before comparing', () => {
     expect(suffixNameForUniqueness('News Article', ['  News Article  '])).toBe('News Article (1)');
+  });
+});
+
+describe('assertValidConcurrency', () => {
+  it.each([1, 10])('accepts %s', (value) => {
+    expect(() => assertValidConcurrency(value)).not.toThrow();
+  });
+
+  it.each([0, -3, NaN, 2.5, Infinity])('rejects %s', (value) => {
+    expect(() => assertValidConcurrency(value)).toThrow(/concurrency must be a positive integer/);
   });
 });

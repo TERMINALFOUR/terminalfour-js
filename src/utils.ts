@@ -278,6 +278,18 @@ export function assertGroupsValid(primaryGroup: number, sharedGroups?: number[])
 }
 
 /**
+ * Asserts that a concurrency limit is a positive integer.
+ *
+ * A limit of `0`, a negative, `NaN`, `Infinity` or a fraction would leave
+ * every request queued forever waiting for a slot, so it fails fast instead.
+ */
+export function assertValidConcurrency(value: number): void {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`concurrency must be a positive integer (received ${value})`);
+  }
+}
+
+/**
  * Asserts that a required string value is present and not blank.
  *
  * Use on create paths where the field must always be provided. Throws
