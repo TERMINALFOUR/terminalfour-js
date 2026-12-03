@@ -18,10 +18,10 @@ describe('ContentTypeResource', () => {
   });
 
   const LIST_PATH = '/contenttype?excludeElements=true';
-  const SUMMARY_ONLY_MEMBERS = ['fields', 'save', 'addField', 'removeField', 'layouts'];
+  const SUMMARY_ONLY_MEMBERS = ['fields', 'save', 'addField', 'removeField', 'layouts', 'minUserLevel', 'primaryGroup', 'directEdit'];
   const listedContentType = {
     id: 1, name: 'Article', alias: 'Article Alias', description: 'A news article',
-    minAuthLevel: 3, workflow: 7, sharedGroups: [{ id: 4 }, { id: 5 }], primaryGroup: { id: 9 }, enableDirectEdit: false,
+    workflow: 7, sharedGroups: [{ id: 4 }, { id: 5 }],
     contentTypeElements: [{ name: 'Title', type: 1 }],
   };
   function mockListResponse(response: unknown[]) {
@@ -34,8 +34,7 @@ describe('ContentTypeResource', () => {
     mockListResponse([listedContentType]);
     const result = await resource.list();
     expect(result).toEqual([{
-      id: 1, name: 'Article Alias', description: 'A news article', minUserLevel: expect.any(String),
-      workflow: 7, sharedGroups: [4, 5], primaryGroup: 9, directEdit: false,
+      id: 1, name: 'Article Alias', description: 'A news article', workflow: 7, sharedGroups: [4, 5],
     }]);
   });
   it.each(SUMMARY_ONLY_MEMBERS)('list() items have no %s', async (member) => {
@@ -59,6 +58,19 @@ describe('ContentTypeResource', () => {
     const result = await resource.get(1);
     expect(Object.keys(result.fields)).toEqual(['Title']);
     expect(typeof result.save).toBe('function');
+  });
+  it('get(id) returns the properties the list endpoint omits', async () => {
+    const detailedContentType = { ...listedContentType, minAuthLevel: 3, primaryGroup: { id: 9 }, enableDirectEdit: false };
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+      if (opts.path === '/type/') return ELEMENT_TYPES;
+      if (opts.path === '/htmlEditor') return HTML_EDITORS;
+      if (opts.path === '/contenttype/1') return detailedContentType;
+      throw new Error(`Unexpected: ${opts.path}`);
+    });
+    const result = await resource.get(1);
+    expect(result.minUserLevel).toEqual(expect.any(String));
+    expect(result.primaryGroup).toBe(9);
+    expect(result.directEdit).toBe(false);
   });
   it('get(id) resolves numeric type IDs to names', async () => {
     const getResponse = {

@@ -247,18 +247,16 @@ function resolveTypeName(type: unknown, typeMap: Map<number, string>): string {
 }
 
 /**
- * Maps the non-element properties of a raw API content type to a ContentTypeSummary.
+ * Maps the properties that `GET /contenttype?excludeElements=true` actually returns to a ContentTypeSummary.
+ * `minAuthLevel`, `primaryGroup` and `enableDirectEdit` are omitted by the list endpoint, so they are not mapped here.
  */
 function mapContentTypeSummary(raw: ApiContentType): ContentTypeSummary {
   return {
     id: raw.id,
     name: decodeHtmlEntities(raw.alias || raw.name),
     description: decodeHtmlEntities(raw.description ?? ''),
-    minUserLevel: AUTH_LEVEL_MAP[raw.minAuthLevel ?? 2] ?? `unknown (${raw.minAuthLevel})`,
     workflow: raw.workflow ?? 0,
     sharedGroups: readSharedGroups(raw.sharedGroups),
-    primaryGroup: readPrimaryGroup(raw.primaryGroup),
-    directEdit: raw.enableDirectEdit ?? true,
   };
 }
 
@@ -306,7 +304,13 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
   }
 
   return {
-    data: { ...mapContentTypeSummary(raw), fields: fieldsRecord },
+    data: {
+      ...mapContentTypeSummary(raw),
+      minUserLevel: AUTH_LEVEL_MAP[raw.minAuthLevel ?? 2] ?? `unknown (${raw.minAuthLevel})`,
+      primaryGroup: readPrimaryGroup(raw.primaryGroup),
+      directEdit: raw.enableDirectEdit ?? true,
+      fields: fieldsRecord,
+    },
     rawData: raw,
   };
 }
