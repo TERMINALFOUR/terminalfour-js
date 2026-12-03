@@ -92,6 +92,8 @@ await t4.pageLayouts.update(5, { primaryGroup: 35, sharedGroups: [34] });
 
 ### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `headerCode`, `footerCode`, `fileExtension`, `syntax`, `processor`, `primaryGroup`, `sharedGroups`.
+
 ```typescript
 await t4.pageLayouts.update(5, {
   name: 'Renamed',
