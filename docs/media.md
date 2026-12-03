@@ -98,6 +98,8 @@ const stylesheet = await t4.media.create({
 
 ### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `mediaTypeId`, `fields`, `file`, `content`, `syntaxType`.
+
 ```typescript
 await t4.media.update(10928, {
   name: 'Renamed',
@@ -140,6 +142,8 @@ await t4.media.purge(10928); // permanent removal; media must be deleted first
 ### Read and update a category
 
 #### Direct update
+
+Unknown options throw before any request is sent. Supported options: `name`.
 
 ```typescript
 await t4.mediaCategory(367).update({ name: 'Renamed' });

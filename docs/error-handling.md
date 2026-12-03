@@ -120,6 +120,17 @@ await t4.section(482).update({ name: '   ' });
 
 This covers content types, content items, sections, lists, groups, page layouts, media, media types, media categories, navigation objects, and Handlebars helpers/partials.
 
+## Unknown update options
+
+Every `update()` rejects an option it does not support, before any request is sent. A misspelt or unsupported option therefore fails instead of resolving as a silent no-op:
+
+```typescript
+await t4.section(233).update({ outputUri: 'new-uri' });
+// Error: Unknown option "outputUri" for section.update(). Supported options: name, show, status, customFields
+```
+
+`contentTypes.update()` also checks the keys of each `addFields` and `updateFields` entry.
+
 ## Enable debug logging
 
 Set `T4_DEBUG=1` to print HTTP requests and internal warnings:
