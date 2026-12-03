@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { ContentTypeData, ContentTypeFieldDef, WaitOption } from '../types.js';
+import { ContentTypeData, ContentTypeFieldDef, ContentTypeSummary, WaitOption } from '../types.js';
 import { decodeHtmlEntities, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, DEFAULT_CACHE_TTL, DEFAULT_WRITE_WAIT_TIMEOUT, WRITE_WAIT_POLL_INTERVAL, sleep, getCacheEpoch, invalidateAllCaches, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, suffixNameForUniqueness, defaultMaxSizeForType, extractMaxLength, assertMaxLength, TtlValue, ValidationRuleSet, RawPrimaryGroup } from '../utils.js';
 
 /** Raw content type element from the API response */
@@ -247,6 +247,18 @@ function resolveTypeName(type: unknown, typeMap: Map<number, string>): string {
 }
 
 /**
+ * Maps the identity properties shared by the list and detail endpoints to a ContentTypeSummary.
+ * Every other property is mapped from the detail response only, so list items never show defaults standing in for real values.
+ */
+function mapContentTypeSummary(raw: ApiContentType): ContentTypeSummary {
+  return {
+    id: raw.id,
+    name: decodeHtmlEntities(raw.alias || raw.name),
+    description: decodeHtmlEntities(raw.description ?? ''),
+  };
+}
+
+/**
  * Maps a raw API content type response to a ContentTypeData object.
  */
 function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, editorMap?: Map<number, string>): { data: ContentTypeData; rawData: ApiContentType } {
@@ -291,9 +303,7 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
 
   return {
     data: {
-      id: raw.id,
-      name: decodeHtmlEntities(raw.alias || raw.name),
-      description: decodeHtmlEntities(raw.description ?? ''),
+      ...mapContentTypeSummary(raw),
       minUserLevel: AUTH_LEVEL_MAP[raw.minAuthLevel ?? 2] ?? `unknown (${raw.minAuthLevel})`,
       workflow: raw.workflow ?? 0,
       sharedGroups: readSharedGroups(raw.sharedGroups),
@@ -304,7 +314,6 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
     rawData: raw,
   };
 }
-
 /** Friendly processor names mapped to API names */
 const PROCESSOR_MAP: Record<string, string> = {
   't4-tags': 'T4 Tag Content',
@@ -1402,18 +1411,12 @@ export class ContentTypeResource {
   }
 
   /**
-   * Lists all content type definitions.
+   * Lists all content types as summaries, without element definitions.
+   * Use `get(id)` for a content type's fields or to edit it.
    */
-  async list(): Promise<ContentType[]> {
-    const [raw, typeMap, editorMap] = await Promise.all([
-      this.httpClient.request<ApiContentType[]>({ method: 'GET', path: '/contenttype?excludeElements=true' }),
-      this.getTypeMap(),
-      this.getEditorMap(),
-    ]);
-    const results = raw.map((r) => mapContentType(r, typeMap, editorMap));
-    const dataOnly = results.map((r) => r.data);
-    await this.resolveListNames(dataOnly);
-    return results.map((r) => new ContentType(r.data, this.httpClient, r.rawData, this.validationRules));
+  async list(): Promise<ContentTypeSummary[]> {
+    const raw = await this.httpClient.request<ApiContentType[]>({ method: 'GET', path: '/contenttype?excludeElements=true' });
+    return raw.map(mapContentTypeSummary);
   }
 
   /**

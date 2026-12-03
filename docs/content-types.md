@@ -18,9 +18,11 @@ Use `t4.contentTypes` to inspect and manage content type fields and layouts.
 ```typescript
 const types = await t4.contentTypes.list();
 for (const contentType of types) {
-  console.log(contentType.id, contentType.name, Object.keys(contentType.fields).length);
+  console.log(contentType.id, contentType.name, contentType.description);
 }
 ```
+
+`list()` returns lightweight summaries (`ContentTypeSummary`) with only `id`, `name` and `description`. Summaries have no `fields`, `minUserLevel`, `workflow`, `sharedGroups`, `primaryGroup` or `directEdit`, and cannot be saved or have fields added or removed. Use `get(id)` to read those or edit a content type.
 
 ### Get a content type
 
