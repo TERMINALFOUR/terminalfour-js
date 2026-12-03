@@ -190,6 +190,49 @@ describe('SectionItem', () => {
     });
   });
 
+  describe('save() length validation', () => {
+    const storedLongName = 'x'.repeat(60);
+    const rulesPath = '/validationrule/section';
+    const rules = {
+      name: [{ msgTemplate: 'maxLength', maxLength: 50 }],
+      'file-name': [{ msgTemplate: 'maxLength', maxLength: 50 }],
+      'output-uri': [{ msgTemplate: 'maxLength', maxLength: 50 }],
+    };
+
+    const mockSectionWrites = (http: HttpClient) => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.path === rulesPath) return rules;
+        return undefined;
+      });
+    };
+
+    it('does not fetch the length rules when nothing validated has changed', async () => {
+      const http = mockHttpClient();
+      mockSectionWrites(http);
+      const item = new SectionItem({ ...rawSection, name: storedLongName }, http, 'en');
+      item.show = false;
+      await item.save();
+      const paths = (http.request as ReturnType<typeof vi.fn>).mock.calls.map(([opts]) => opts.path);
+      expect(paths).not.toContain(rulesPath);
+    });
+
+    it('still saves a section whose stored name is already over the limit', async () => {
+      const http = mockHttpClient();
+      mockSectionWrites(http);
+      const item = new SectionItem({ ...rawSection, name: storedLongName }, http, 'en');
+      item.archive = true;
+      await expect(item.save()).resolves.toBeUndefined();
+    });
+
+    it('rejects a changed name that is over the limit', async () => {
+      const http = mockHttpClient();
+      mockSectionWrites(http);
+      const item = new SectionItem(rawSection, http, 'en');
+      item.name = storedLongName;
+      await expect(item.save()).rejects.toThrow('Section name is too long (60 characters). The maximum is 50.');
+    });
+  });
+
   describe('save() with customFields', () => {
     const rawWithMeta = {
       ...rawSection,
