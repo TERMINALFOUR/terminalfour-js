@@ -274,7 +274,19 @@ await t4.contentTypes.update(44, {
 
 After a rename, the returned content type is addressable by the new name (`ct.fields['Headline']`); the old key no longer exists.
 
-`updateFields` can change `maxSize`, `description`, `required`, `shown`, and `newName` (rename). It throws if a named field does not exist on the content type, and (like the other field operations) nothing is sent to T4 when it throws. Renaming an element on a system content type is blocked, except on the Section Meta Data and Extended User types (the same rule that applies to renames through the mutable pattern). It's currently not possible to change a field's *type*.
+Set an HTML field's `editor`, mark a Plain Text field as the filename, or set a Repeater field's limits in the same way as the mutable pattern:
+```typescript
+await t4.contentTypes.update(44, {
+  updateFields: [
+    { name: 'Body', editor: 'TinyMCE' },
+    { name: 'Notes', editor: null },
+    { name: 'Slug', useAsFilename: true },
+    { name: 'Slides', minRepeats: 1, maxRepeats: 10 },
+  ],
+});
+```
+`editor: null` removes the editor so the field uses the instance default. An unknown editor name throws and lists the valid editors. `editor` is only valid on HTML fields, `useAsFilename` only on Plain Text fields, and `minRepeats` / `maxRepeats` only on Repeater fields. An option on any other field type throws an error naming the field, and nothing is sent to T4.
+`updateFields` can change `maxSize`, `description`, `required`, `shown`, `editor`, `useAsFilename`, `minRepeats`, `maxRepeats`, and `newName` (rename). It throws if a named field does not exist on the content type, and (like the other field operations) nothing is sent to T4 when it throws. Renaming an element on a system content type is blocked, except on the Section Meta Data and Extended User types (the same rule that applies to renames through the mutable pattern). It's currently not possible to change a field's *type*.
 
 `updateFields`, `removeFields`, and `addFields` can be combined in a single call; updates are applied first, then removals, then additions.
 

@@ -450,6 +450,14 @@ export interface UpdateFieldChange {
   description?: string;
   required?: boolean;
   shown?: boolean;
+  /** HTML editor name, or `null` to remove it. Only valid on HTML fields. */
+  editor?: string | null;
+  /** Use this Plain Text field as the filename. Only valid on Plain Text fields. */
+  useAsFilename?: boolean;
+  /** Minimum number of repeater instances. Only valid on Repeater fields. */
+  minRepeats?: number;
+  /** Maximum number of repeater instances. Only valid on Repeater fields. */
+  maxRepeats?: number;
 }
 
 /** Options accepted by `contentTypes.update()`. */
@@ -467,7 +475,10 @@ export interface UpdateContentTypeData {
    * Existing fields to modify, matched by `name`. Only the provided
    * properties are changed; omitted ones are left as-is. Use this to change
    * an element's length (`maxSize`), description, its `required`/`shown`
-   * flags, or to rename it with `newName`. Throws if a named field does not
+   * flags, to rename it with `newName`, to set an HTML field's `editor`
+   * (`null` removes it), to set `useAsFilename` on a Plain Text field, or to set
+   * a Repeater field's `minRepeats` / `maxRepeats`. An option on a field of the
+   * wrong type throws, naming the field. Throws if a named field does not
    * exist on the content type. Renaming an element on a system content type
    * is blocked (except the Section Meta Data and Extended User types).
    */
@@ -488,7 +499,48 @@ export const ADD_FIELD_UPDATE_OPTIONS = declareUpdateOptions<AddFieldUpdate>({
 
 const UPDATE_FIELD_CHANGE_OPTIONS = declareUpdateOptions<UpdateFieldChange>({
   name: true, newName: true, maxSize: true, description: true, required: true, shown: true,
+  editor: true, useAsFilename: true, minRepeats: true, maxRepeats: true,
 });
+
+const UNSET_REPEATER_CONFIG: NonNullable<ContentTypeFieldDef['config']> = {
+  contentTypeId: 0, contentTypeName: '', contentTypeDescription: '', layout: '', minRepeats: 0, maxRepeats: 0,
+};
+
+/** Applies the options of one `updateFields` entry to its field, leaving omitted options unchanged. */
+function applyFieldChange(field: ContentTypeFieldDef, change: UpdateFieldChange): void {
+  if (change.maxSize !== undefined) field.maxSize = change.maxSize;
+  if (change.description !== undefined) field.description = change.description;
+  if (change.required !== undefined) field.required = change.required;
+  if (change.shown !== undefined) field.shown = change.shown;
+  if (change.editor !== undefined) field.editor = change.editor;
+  if (change.useAsFilename !== undefined) field.useAsFilename = change.useAsFilename;
+  if (change.minRepeats !== undefined || change.maxRepeats !== undefined) {
+    field.config = {
+      ...(field.config ?? UNSET_REPEATER_CONFIG),
+      ...(change.minRepeats !== undefined && { minRepeats: change.minRepeats }),
+      ...(change.maxRepeats !== undefined && { maxRepeats: change.maxRepeats }),
+    };
+  }
+}
+
+/**
+ * Throws, naming the field, when an option is set on a field of a type that does not support it:
+ * `editor` on a non-HTML field, `useAsFilename` on a non-Plain Text field, or repeat limits on a non-Repeater field.
+ * Runs at the start of `save()` so it is the single check for both the mutable and `update()` paths.
+ */
+function assertFieldOptionsMatchFieldTypes(fields: Record<string, ContentTypeFieldDef>): void {
+  for (const field of Object.values(fields)) {
+    if (field.editor !== undefined && field.type !== 'HTML') {
+      throw new Error(`Field "${field.name}" is type "${field.type}" — editor is only valid for HTML elements`);
+    }
+    if (field.useAsFilename && field.type !== 'Plain Text') {
+      throw new Error(`Only Plain Text elements can be used as filename. "${field.name}" is type "${field.type}"`);
+    }
+    if (field.config && field.type !== 'Repeater') {
+      throw new Error(`Field "${field.name}" is type "${field.type}" — minRepeats and maxRepeats are only valid for Repeater elements`);
+    }
+  }
+}
 
 /** Rejects unknown keys in the top-level options and in each `addFields` / `updateFields` entry. */
 function assertUpdateOptionsKnown(data: UpdateContentTypeData): void {
@@ -1168,6 +1220,7 @@ export class ContentType implements ContentTypeData {
   async save(options?: WaitOption): Promise<void> {
     assertRequired(this.name, 'Content type name');
     assertGroupsValid(this.primaryGroup, this.sharedGroups);
+    assertFieldOptionsMatchFieldTypes(this.fields);
     await this._validationRules.assertContentType(this, Object.values(this.fields));
 
     // Capture what's changing BEFORE _rawData is overwritten, so the post-write
@@ -1259,9 +1312,6 @@ export class ContentType implements ContentTypeData {
     if (filenameFields.length > 0) {
       // Last one wins — use the last field marked as useAsFilename
       const chosen = filenameFields[filenameFields.length - 1];
-      if (chosen.type !== 'Plain Text') {
-        throw new Error(`Only Plain Text elements can be used as filename. "${chosen.name}" is type "${chosen.type}"`);
-      }
       const elementId = (chosen as unknown as { _elementId?: number })._elementId;
       if (elementId !== undefined) {
         updated.elementIdforFilename = elementId;
@@ -1527,10 +1577,7 @@ export class ContentTypeResource {
         if (!field) {
           throw new Error(`Cannot update field "${change.name}" because it does not exist on content type "${ct.name}".`);
         }
-        if (change.maxSize !== undefined) field.maxSize = change.maxSize;
-        if (change.description !== undefined) field.description = change.description;
-        if (change.required !== undefined) field.required = change.required;
-        if (change.shown !== undefined) field.shown = change.shown;
+        applyFieldChange(field, change);
         // Rename last: save() detects the change against the element's _elementId
         // link and applies the system content type rename guard. Re-key the
         // fields record so the returned model is addressable by the new name.

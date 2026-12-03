@@ -964,6 +964,98 @@ describe('ContentTypeResource', () => {
     });
   });
 
+  describe('contentTypes.update() updateFields editor, useAsFilename and repeat limits', () => {
+    const baseElement = { contentTypeID: 343, description: '', maxSize: 80, compulsory: false, listId: 0, shown: true, conditionalShown: true, binary: false };
+    const ctWithTypedFields = () => ({
+      ...fullContentType,
+      contentTypeElements: [
+        { ...baseElement, id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1 },
+        { ...baseElement, id: 2, name: 'Slug', alias: 'Slug', type: 1, sequence: 2 },
+        { ...baseElement, id: 3, name: 'Body', alias: 'Body', type: 3, sequence: 3, contentTypeElementConfiguration: { editorID: 2 } },
+        { ...baseElement, id: 4, name: 'Slides', alias: 'Slides', type: 19, sequence: 4,
+          contentTypeElementConfiguration: { contentTypeId: 67, layout: 'text/html', minRepeats: 2, maxRepeats: 50 } },
+      ],
+    });
+    const requestedMethods = () => (http.request as ReturnType<typeof vi.fn>).mock.calls.map((c: unknown[]) => (c[0] as { method: string }).method);
+    const putBodyOf = () => {
+      const putCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find((c: unknown[]) => (c[0] as { method: string }).method === 'PUT');
+      return (putCall![0] as { body: unknown }).body;
+    };
+    beforeEach(() => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        if (opts.path === '/htmlEditor') return HTML_EDITORS;
+        if (opts.method === 'GET' && opts.path === '/contenttype/343') return ctWithTypedFields();
+        if (opts.method === 'PUT' && opts.path === '/contenttype/343') return undefined;
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+    });
+    const putBodyAfterMutableChange = async (change: (fields: Record<string, { editor?: string | null; useAsFilename: boolean; config?: { minRepeats: number; maxRepeats: number } }>) => void) => {
+      const ct = await resource.get(343);
+      change(ct.fields as never);
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      await ct.save({ wait: false });
+      return putBodyOf();
+    };
+    const putBodyAfterUpdate = async (change: Record<string, unknown>) => {
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      await resource.update(343, { updateFields: [change as never] }, { wait: false });
+      return putBodyOf();
+    };
+
+    it('editor produces the same request body as the mutable change', async () => {
+      const mutable = await putBodyAfterMutableChange((f) => { f['Body'].editor = 'TinyMCE'; });
+      expect(await putBodyAfterUpdate({ name: 'Body', editor: 'TinyMCE' })).toEqual(mutable);
+    });
+
+    it('editor null removes the editor configuration', async () => {
+      const body = await putBodyAfterUpdate({ name: 'Body', editor: null }) as { contentTypeElements: Array<Record<string, unknown>> };
+      expect(body.contentTypeElements.find((el) => el.id === 3)!.contentTypeElementConfiguration).toBeUndefined();
+    });
+
+    it('an unknown editor lists the valid editors', async () => {
+      await expect(resource.update(343, { updateFields: [{ name: 'Body', editor: 'Nope' }] }))
+        .rejects.toThrow('Unknown editor "Nope". Valid options: "Standard Textarea", "TinyMCE"');
+    });
+
+    it('useAsFilename produces the same request body as the mutable change', async () => {
+      const mutable = await putBodyAfterMutableChange((f) => { f['Slug'].useAsFilename = true; });
+      const body = await putBodyAfterUpdate({ name: 'Slug', useAsFilename: true });
+      expect(body).toEqual(mutable);
+      expect((body as { elementIdforFilename: number }).elementIdforFilename).toBe(2);
+    });
+
+    it('minRepeats and maxRepeats produce the same request body as the mutable change', async () => {
+      const mutable = await putBodyAfterMutableChange((f) => {
+        f['Slides'].config!.minRepeats = 1;
+        f['Slides'].config!.maxRepeats = 10;
+      });
+      expect(await putBodyAfterUpdate({ name: 'Slides', minRepeats: 1, maxRepeats: 10 })).toEqual(mutable);
+    });
+
+    it('a single repeat limit leaves the other limit unchanged', async () => {
+      const body = await putBodyAfterUpdate({ name: 'Slides', maxRepeats: 10 }) as { contentTypeElements: Array<{ id: number; contentTypeElementConfiguration: Record<string, unknown> }> };
+      const config = body.contentTypeElements.find((el) => el.id === 4)!.contentTypeElementConfiguration;
+      expect(config.minRepeats).toBe(2);
+      expect(config.maxRepeats).toBe(10);
+    });
+
+    it.each([
+      ['editor on a non-HTML field', { name: 'Slug', editor: 'TinyMCE' }, 'Field "Slug" is type "Plain Text" — editor is only valid for HTML elements'],
+      ['editor null on a non-HTML field', { name: 'Slug', editor: null }, 'Field "Slug" is type "Plain Text" — editor is only valid for HTML elements'],
+      ['useAsFilename on a non-Plain Text field', { name: 'Body', useAsFilename: true }, 'Only Plain Text elements can be used as filename. "Body" is type "HTML"'],
+      ['minRepeats on a non-Repeater field', { name: 'Slug', minRepeats: 1 }, 'Field "Slug" is type "Plain Text" — minRepeats and maxRepeats are only valid for Repeater elements'],
+      ['maxRepeats on a non-Repeater field', { name: 'Body', maxRepeats: 5 }, 'Field "Body" is type "HTML" — minRepeats and maxRepeats are only valid for Repeater elements'],
+    ])('%s throws naming the field and sends no PUT', async (_label, change, message) => {
+      await expect(resource.update(343, { updateFields: [change as never] })).rejects.toThrow(message);
+      expect(requestedMethods()).not.toContain('PUT');
+    });
+
+    it('an unsupported key in an updateFields entry throws before any request', async () => {
+      await expect(resource.update(343, { updateFields: [{ name: 'Body', colour: 'red' } as never] })).rejects.toThrow(/colour/);
+      expect(http.request).not.toHaveBeenCalled();
+    });
+  });
   const ctWithElements = () => ({
     ...fullContentType,
     contentTypeElements: [
