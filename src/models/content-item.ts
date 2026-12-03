@@ -891,51 +891,32 @@ export class ContentItem {
   }
 
   /**
-   * Duplicates this content item, optionally into a different section.
+   * Duplicates this content item, optionally into a different section, and returns the copy.
    *
    * - If `sectionId` is omitted, duplicates within the same section and automatically
    *   appends `(n)` to the name to avoid collisions.
    * - If `sectionId` is provided, duplicates into that section with the original name.
+   *
+   * The COPY request does not return the new item, so the destination section's content
+   * ids are read before and after the request and the new id is taken from the difference.
+   * When several ids are new (concurrent creation), the one with the expected name wins.
+   * Throws, naming this item and the destination, when no matching new item is found; the
+   * copy may still have been created in that case.
+   *
+   * The returned item has the same editing capabilities as this one: it is only
+   * saveable when this item was loaded with its content type template (via `content.get()`).
    */
-  async duplicate(sectionId?: number): Promise<void> {
-    // Content in a mirrored section is read-only; duplicating it is blocked.
+  async duplicate(sectionId?: number): Promise<ContentItem> {
     await assertSectionNotMirroredCached(this._httpClient, this._sectionId, this.language);
-
     const destination = sectionId ?? this._sectionId;
     const sameSection = destination === this._sectionId;
-
-    // The destination must not be a mirror either (read-only); content copied
-    // into one would be unremovable through the SDK's own guards.
     if (!sameSection) {
       await assertSectionNotMirroredCached(this._httpClient, destination, this.language);
     }
-
-    let name = this.name;
-
-    if (sameSection) {
-      // Fetch all content in this section to determine the next (n) suffix
-      const response = await this._httpClient.request<{
-        children: Array<{ content: { name: string } }>;
-      }>({
-        method: 'GET',
-        path: `/hierarchy/${this._sectionId}/${this.language}/contents?showAll=false&removeNonTranslated=false`,
-      });
-
-      const existingNames = new Set(
-        (response.children ?? []).map((child) => child.content.name),
-      );
-
-      // Strip any existing trailing " (n)" from the base name
-      const baseName = name.replace(/\s*\(\d+\)$/, '');
-      let counter = 1;
-      let candidate = `${baseName} (${counter})`;
-      while (existingNames.has(candidate)) {
-        counter++;
-        candidate = `${baseName} (${counter})`;
-      }
-      name = candidate;
-    }
-
+    const existingBefore = await this._listSectionContent(destination);
+    const copyName = sameSection
+      ? nextCopyName(this.name, new Set(existingBefore.map((entry) => entry.name)))
+      : this.name;
     await this._httpClient.request<void>({
       method: 'COPY',
       path: `/content/${this.language}`,
@@ -943,12 +924,37 @@ export class ContentItem {
         source: this._sectionId,
         destination,
         contents: {
-          [this.id]: [{ language: this.language, name }],
+          [this.id]: [{ language: this.language, name: copyName }],
         },
       },
     });
+    const existingIds = new Set(existingBefore.map((entry) => entry.id));
+    const added = (await this._listSectionContent(destination)).filter(
+      (entry) => !existingIds.has(entry.id),
+    );
+    const created = added.length === 1 ? added[0] : added.find((entry) => entry.name === copyName);
+    if (!created) {
+      throw new Error(
+        `Duplicated content item ${this.id} ("${this.name}") into section ${destination}, but could not identify the new copy. The copy may still have been created.`,
+      );
+    }
+    const dto = await this._httpClient.request<ContentDTO>({
+      method: 'GET',
+      path: `/content/${destination}/${created.id}/${this.language}`,
+    });
+    return createContentItem(
+      dto, this._httpClient, destination, this._resolver, this._templateElements, this._typeRegistry,
+    );
   }
-
+  private async _listSectionContent(sectionId: number): Promise<Array<{ id: number; name: string }>> {
+    const response = await this._httpClient.request<{
+      children: Array<{ content: { id: number; name: string } }>;
+    }>({
+      method: 'GET',
+      path: `/hierarchy/${sectionId}/${this.language}/contents?showAll=false&removeNonTranslated=false`,
+    });
+    return (response.children ?? []).map((child) => ({ id: child.content.id, name: child.content.name }));
+  }
   /**
    * Moves this content item to a different section.
    */
@@ -1004,6 +1010,15 @@ export class ContentItem {
   }
 }
 
+/** Picks the first free "Name (n)" for a copy, ignoring any "(n)" already on the source name. */
+function nextCopyName(sourceName: string, existingNames: Set<string>): string {
+  const baseName = sourceName.replace(/\s*\(\d+\)$/, '');
+  let counter = 1;
+  while (existingNames.has(`${baseName} (${counter})`)) {
+    counter++;
+  }
+  return `${baseName} (${counter})`;
+}
 /** Factory function to create a ContentItem with async field resolution */
 export async function createContentItem(
   data: ContentDTO,
