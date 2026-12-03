@@ -78,6 +78,66 @@ describe('SiteStructure', () => {
       expect(callArgs.body.read.section.language).toBe('fr');
     });
 
+    describe('node properties', () => {
+      const apiNode = (overrides: Record<string, unknown>) => ({
+        id: 1,
+        name: 'Home',
+        status: 0,
+        hasChildren: false,
+        subsections: [],
+        ...overrides,
+      });
+      const treeWithChild = (root: Record<string, unknown>, child: Record<string, unknown>) => [
+        apiNode({ ...root, subsections: [apiNode({ id: 99, name: 'Child', ...child })] }),
+      ];
+
+      it('maps show, link, mirrorType and archive on the root and nested children', async () => {
+        (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+          treeWithChild(
+            { visible: true, link: false, 'mirror-type': 'none', archive: false },
+            { visible: false, link: true, 'mirror-type': 'source', archive: true },
+          ),
+        );
+
+        const tree = await siteStructure.tree();
+
+        expect(tree).toMatchObject({ show: true, link: false, mirrorType: 'none', archive: false });
+        expect(tree.children![0]).toMatchObject({
+          show: false,
+          link: true,
+          mirrorType: 'source',
+          archive: true,
+        });
+      });
+
+      it.each(['none', 'source', 'mirror'] as const)('maps mirror-type "%s" to mirrorType', async (mirrorType) => {
+        (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+          apiNode({ 'mirror-type': mirrorType }),
+        ]);
+
+        const tree = await siteStructure.tree();
+
+        expect(tree.mirrorType).toBe(mirrorType);
+      });
+
+      it('leaves out properties the API did not return', async () => {
+        (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([apiNode({})]);
+
+        const tree = await siteStructure.tree();
+
+        expect(tree).toEqual({ id: 1, name: 'Home', status: 'approved' });
+      });
+
+      it('leaves out mirrorType for an unrecognised mirror-type', async () => {
+        (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+          apiNode({ 'mirror-type': 'something-else' }),
+        ]);
+
+        const tree = await siteStructure.tree();
+
+        expect('mirrorType' in tree).toBe(false);
+      });
+    });
     it('returns minimal node when response is empty', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([]);
 

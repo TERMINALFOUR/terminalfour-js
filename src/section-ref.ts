@@ -42,17 +42,68 @@ export interface SectionTreeNode {
   id: number;
   name: string;
   status?: string;
+  /** `true` when the section is shown in navigation. Same meaning as `SectionItem.show`. */
+  show?: boolean;
+  /** `true` when the section is a link. */
+  link?: boolean;
+  /** Mirror role: `'none'` (not a mirror), `'source'` (source of mirrors) or `'mirror'`. */
+  mirrorType?: SectionMirrorType;
+  /** `true` when the section is archived. Same meaning as `SectionItem.archive`. */
+  archive?: boolean;
   children?: SectionTreeNode[];
 }
+/** Mirror role of a section in the tree. */
+export type SectionMirrorType = 'none' | 'source' | 'mirror';
+const MIRROR_TYPES: readonly SectionMirrorType[] = ['none', 'source', 'mirror'];
 
 /** Raw tree node from POST /hierarchy/section */
-interface ApiSectionTreeNode {
+export interface ApiSectionTreeNode {
   id: number;
   name: string;
   status: number;
   subsections: ApiSectionTreeNode[];
   hasChildren: boolean;
+  visible?: boolean;
+  link?: boolean;
+  archive?: boolean;
+  'mirror-type'?: string;
   [key: string]: unknown;
+}
+
+function booleanOrUndefined(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
+}
+function mirrorTypeOrUndefined(value: unknown): SectionMirrorType | undefined {
+  return MIRROR_TYPES.find((type) => type === value);
+}
+/**
+ * Recursively maps a raw `POST /hierarchy/section` node to a {@link SectionTreeNode}.
+ * Shared by `SiteStructure.tree()` and `SectionRef.tree()` so both stay identical.
+ * `show`, `link`, `mirrorType` and `archive` are left out when the API omits them
+ * or returns an unrecognised value.
+ */
+export function mapSectionTreeNode(node: ApiSectionTreeNode): SectionTreeNode {
+  const children = (node.subsections ?? []).map(mapSectionTreeNode);
+  const result: SectionTreeNode = {
+    id: node.id,
+    name: node.name,
+    status: mapStatus(node.status),
+  };
+  const optionalProperties = {
+    show: booleanOrUndefined(node.visible),
+    link: booleanOrUndefined(node.link),
+    mirrorType: mirrorTypeOrUndefined(node['mirror-type']),
+    archive: booleanOrUndefined(node.archive),
+  };
+  for (const [key, value] of Object.entries(optionalProperties)) {
+    if (value !== undefined) {
+      Object.assign(result, { [key]: value });
+    }
+  }
+  if (children.length > 0) {
+    result.children = children;
+  }
+  return result;
 }
 
 /** Raw owner response from the API */
@@ -624,21 +675,7 @@ export class SectionRef {
       return { id: this.sectionId, name: '' };
     }
 
-    return this.mapTreeNode(root);
-  }
-
-  /** Recursively maps API tree nodes to clean SectionTreeNode objects */
-  private mapTreeNode(node: ApiSectionTreeNode): SectionTreeNode {
-    const children = (node.subsections ?? []).map((child) => this.mapTreeNode(child));
-    const result: SectionTreeNode = {
-      id: node.id,
-      name: node.name,
-      status: mapStatus(node.status),
-    };
-    if (children.length > 0) {
-      result.children = children;
-    }
-    return result;
+    return mapSectionTreeNode(root);
   }
 
   /**

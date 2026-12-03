@@ -257,7 +257,31 @@ const tree = await t4.siteStructure.tree(); // full site structure
 const subTree = await t4.section(6758).tree(); // subtree from section 6758
 ```
 
-Tree nodes contain `id`, `name`, `status`, and optional `children`. `siteStructure.tree()` retrieves the entire hierarchy in one request, so prefer `subsections()` for lighter lookups on large sites.
+Tree nodes contain `id`, `name`, `status`, and the optional properties below. `siteStructure.tree()` retrieves the entire hierarchy in one request, so prefer `subsections()` for lighter lookups on large sites.
+
+| Property | Description |
+|----------|-------------|
+| `show` | `true` when the section is shown in navigation (same as `show` on a section). |
+| `link` | `true` when the section is a link. |
+| `mirrorType` | `'none'` (not a mirror), `'source'` (the source of one or more mirrors) or `'mirror'`. |
+| `archive` | `true` when the section is archived. |
+| `children` | Child nodes. Left out on leaf sections. |
+
+`show`, `link`, `mirrorType` and `archive` are left out when the server does not return them.
+
+Find sections hidden from navigation without a request per section:
+
+```typescript
+import type { SectionTreeNode } from '@terminalfour/terminalfour-js';
+
+function findHidden(node: SectionTreeNode): SectionTreeNode[] {
+  const hidden = node.show === false ? [node] : [];
+  return hidden.concat((node.children ?? []).flatMap(findHidden));
+}
+
+const hiddenSections = findHidden(await t4.siteStructure.tree());
+```
+
 
 ## Manage section configuration
 
