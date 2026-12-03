@@ -82,6 +82,9 @@ export interface NavigationSummary {
   type: NavigationType;
   typeName: string;
   enabled: boolean;
+  /** Owning group ID. `0` means no primary group. */
+  primaryGroup: number;
+  sharedGroups: number[];
 }
 
 /** Raw API response shape from GET /navigation */
@@ -92,6 +95,8 @@ interface RawNavigationListItem {
   navigationType: string;
   navigationTypeName: string;
   navigationEnabled: boolean;
+  primaryGroup?: RawPrimaryGroup;
+  sharedGroups?: Array<{ id: number }>;
   [key: string]: unknown;
 }
 
@@ -1920,6 +1925,8 @@ export class NavigationResource {
         type: sdkType,
         typeName: item.navigationTypeName || NAVIGATION_TYPE_NAMES[sdkType] || item.navigationType,
         enabled: item.navigationEnabled,
+        primaryGroup: readPrimaryGroup(item.primaryGroup),
+        sharedGroups: readSharedGroups(item.sharedGroups),
       };
     });
 

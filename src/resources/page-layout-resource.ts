@@ -22,7 +22,7 @@ interface RawPageLayout {
   id: number;
   name: string;
   description?: string;
-  primaryGroup?: { id: number | null; group?: { id: number } };
+  primaryGroup?: RawPrimaryGroup;
   sharedGroups?: Array<{ id: number }>;
   [key: string]: unknown;
 }
@@ -48,6 +48,9 @@ export interface PageLayoutSummary {
   id: number;
   name: string;
   description: string;
+  /** Owning group ID. `0` means no primary group. */
+  primaryGroup: number;
+  sharedGroups: number[];
 }
 
 /**
@@ -318,6 +321,8 @@ export class PageLayoutResource {
       id: l.id,
       name: decodeHtmlEntities(l.name),
       description: decodeHtmlEntities(l.description ?? ''),
+      primaryGroup: readPrimaryGroup(l.primaryGroup),
+      sharedGroups: readSharedGroups(l.sharedGroups),
     }));
   }
 
