@@ -413,6 +413,9 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
       if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
       if (opts.path === '/contenttype/2') return layoutContentType;
+      if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
+      if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
+      if (opts.path === '/fileExtension') return LAYOUT_EXTENSIONS;
       if (opts.path === '/layout/contenttype/343/en') return [];
       if (opts.path === '/syntaxType') return [{ id: 3, name: 'HTML/XML' }, { id: 1, name: 'Javascript' }];
       if (opts.path === '/publishProcessor/20') return [
@@ -457,6 +460,13 @@ describe('ContentTypeResource', () => {
     await expect(ct.layouts.create({ name: 'text/html', code: 'x' })).rejects.toThrow('already exists');
   });
 
+  const LAYOUT_SYNTAX_TYPES = [{ id: 3, name: 'HTML/XML' }, { id: 4, name: 'JSON' }];
+  const LAYOUT_PROCESSORS = [
+    { id: 15, name: 'T4 Tag Content' },
+    { id: 16, name: 'Handlebars Content' },
+    { id: 17, name: 'Programmable Layout Content' },
+  ];
+  const LAYOUT_EXTENSIONS = [{ extension: 'html' }, { extension: 'json' }];
   const fullLayoutResponse = {
     id: 100, name: 'text/html', lastModified: 1776111621000,
     contentTypeID: 2, status: 0, channels: [], sectionIDs: [7897],
@@ -476,6 +486,9 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
       if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
       if (opts.path === '/contenttype/2') return layoutContentType;
+      if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
+      if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
+      if (opts.path === '/fileExtension') return LAYOUT_EXTENSIONS;
       if (opts.path === '/layout/contenttype/343/en') return [{ id: 100, name: 'text/html', lastModified: 1776111621000 }];
       if (opts.path === '/layout/100/en') return fullLayoutResponse;
       throw new Error(`Unexpected: ${opts.path}`);
@@ -509,6 +522,9 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
       if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
       if (opts.path === '/contenttype/2') return layoutContentType;
+      if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
+      if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
+      if (opts.path === '/fileExtension') return LAYOUT_EXTENSIONS;
       if (opts.path === '/layout/contenttype/343/en') return [{ id: 100, name: 'text/html', lastModified: 1776111621000 }];
       if (opts.method === 'GET' && opts.path === '/layout/100/en') return fullLayoutResponse;
       if (opts.method === 'PUT' && opts.path === '/layout/100/en') return { ...fullLayoutResponse, elements: { ...fullLayoutResponse.elements, 'formatcode#2:1': 'Updated' } };
@@ -538,6 +554,9 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
       if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
       if (opts.path === '/contenttype/2') return layoutContentType;
+      if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
+      if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
+      if (opts.path === '/fileExtension') return LAYOUT_EXTENSIONS;
       if (opts.path === '/layout/contenttype/343/en') return [
         { id: 100, name: 'text/html', lastModified: 0 },
         { id: 101, name: 'text/json', lastModified: 0 },
@@ -559,6 +578,9 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
       if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
       if (opts.path === '/contenttype/2') return layoutContentType;
+      if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
+      if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
+      if (opts.path === '/fileExtension') return LAYOUT_EXTENSIONS;
       if (opts.path === '/layout/contenttype/343/en') return [{ id: 100, name: 'text/html', lastModified: 0 }];
       if (opts.method === 'GET' && opts.path === '/layout/100/en') return fullLayoutResponse;
       if (opts.method === 'PUT' && opts.path === '/layout/100/en') return { ...fullLayoutResponse, name: 'text/html', lastModified: 9999 };
@@ -2052,6 +2074,9 @@ describe('ContentTypeResource', () => {
         if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
         if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
         if (opts.path === '/contenttype/2') return layoutContentType;
+        if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
+        if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
+        if (opts.path === '/fileExtension') return LAYOUT_EXTENSIONS;
         if (opts.path === '/layout/contenttype/343/en') return [];
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
@@ -2063,7 +2088,7 @@ describe('ContentTypeResource', () => {
       expect(putCall).toBeUndefined();
     });
 
-    it('layouts.update() with empty name rejects with "cannot be empty" and sends no PUT', async () => {
+    it('layouts.update() with empty name rejects with "is required" and sends no PUT', async () => {
       const calls: Array<{ method: string; path: string }> = [];
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         calls.push(opts);
@@ -2072,12 +2097,16 @@ describe('ContentTypeResource', () => {
         if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
         if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
         if (opts.path === '/contenttype/2') return layoutContentType;
+        if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
+        if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
+        if (opts.path === '/fileExtension') return LAYOUT_EXTENSIONS;
         if (opts.path === '/layout/contenttype/343/en') return [{ id: 100, name: 'text/html', lastModified: 0 }];
+        if (opts.method === 'GET' && opts.path === '/layout/100/en') return fullLayoutResponse;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
 
       const ct = await resource.get(343);
-      await expect(ct.layouts.update('text/html', { name: '' })).rejects.toThrow('Layout name cannot be empty');
+      await expect(ct.layouts.update('text/html', { name: '' })).rejects.toThrow('Layout name is required');
 
       const putCall = calls.find((c) => c.method === 'PUT' && c.path.startsWith('/layout/'));
       expect(putCall).toBeUndefined();

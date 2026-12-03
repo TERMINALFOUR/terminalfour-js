@@ -1,6 +1,7 @@
 import { HttpClient } from '../http-client.js';
 import { ContentTypeData, ContentTypeFieldDef, ContentTypeSummary, WaitOption } from '../types.js';
 import { decodeHtmlEntities, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, DEFAULT_CACHE_TTL, DEFAULT_WRITE_WAIT_TIMEOUT, WRITE_WAIT_POLL_INTERVAL, sleep, getCacheEpoch, invalidateAllCaches, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, defaultMaxSizeForType, extractMaxLength, assertMaxLength, TtlValue, ValidationRuleSet, RawPrimaryGroup } from '../utils.js';
+import { CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES, LayoutLookups, LayoutOptions, LayoutProcessor, resolveFileExtension, resolveProcessorId, resolveSyntaxId } from '../layout-lookups.js';
 
 /** Raw content type element from the API response */
 interface ApiContentTypeElement {
@@ -314,13 +315,6 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
     rawData: raw,
   };
 }
-/** Friendly processor names mapped to API names */
-const PROCESSOR_MAP: Record<string, string> = {
-  't4-tags': 'T4 Tag Content',
-  'handlebars': 'Handlebars Content',
-  'programmable-layouts': 'Programmable Layout Content',
-};
-
 /** Raw layout response from the API */
 interface RawLayout {
   id: number;
@@ -555,7 +549,7 @@ interface UpdateLayoutData {
   name?: string;
   code?: string;
   syntax?: string;
-  processor?: 't4-tags' | 'handlebars' | 'programmable-layouts';
+  processor?: LayoutProcessor;
   extension?: string;
 }
 
@@ -563,60 +557,94 @@ export const LAYOUT_UPDATE_OPTIONS = declareUpdateOptions<UpdateLayoutData>({
   name: true, code: true, syntax: true, processor: true, extension: true,
 });
 
+/** Values of the instance-resolved fields as last read from / written to the server. */
+interface LayoutResolvedBaseline {
+  syntax: string;
+  processor: string;
+  extension: string;
+}
+
+/** Finds a layout content type element by name (case-insensitive). */
+function findLayoutElement(elements: LayoutElement[], name: string): LayoutElement {
+  const el = elements.find((e) => e.name.toLowerCase() === name.toLowerCase());
+  if (!el) throw new Error(`Layout element "${name}" not found in layout content type`);
+  return el;
+}
+
 /** A mutable content layout. Modify properties and call save() to persist. */
 export class Layout {
   name: string;
   code: string;
+  /** Syntax name (e.g. `'HTML/XML'`). Resolved against the instance on `save()` when changed. */
+  syntax: string;
+  /**
+   * Processor key: `'t4-tags'`, `'handlebars'` or `'programmable-layouts'`. A processor outside
+   * those keys reads as its instance name or `unknown (<id>)`; such a value is sent unchanged on
+   * `save()`, but a new value must be one of the three keys.
+   */
+  processor: string;
+  /** File extension, or `''` for None. Validated against the instance on `save()` when changed. */
+  extension: string;
   readonly lastModified: Date | null;
-
   private readonly _httpClient!: HttpClient;
   private _rawDTO!: RawLayout;
   private readonly _layoutElements!: LayoutElement[];
   private readonly _fetchLayouts!: () => Promise<RawLayout[]>;
+  private readonly _lookups!: LayoutLookups;
+  private _baseline!: LayoutResolvedBaseline;
 
+  /** @internal Construct via `contentType.layouts.get()` / `create()` / `update()`. */
   constructor(
     raw: RawLayout,
     httpClient: HttpClient,
-    _contentTypeId: number,
     layoutElements: LayoutElement[],
     fetchLayouts: () => Promise<RawLayout[]>,
-    _resolveSyntaxId: (name: string) => Promise<string>,
-    _resolveProcessorId: (key: string) => Promise<string>,
-    _resolveExtension: (ext: string) => Promise<string>,
+    lookups: LayoutLookups,
+    syntax: string,
+    processor: string,
   ) {
     this.name = raw.name;
     this.code = getElementValue(raw.elements as Record<string, unknown>, 'formatcode');
+    this.syntax = syntax;
+    this.processor = processor;
+    this.extension = getElementValue(raw.elements as Record<string, unknown>, 'extension');
     this.lastModified = raw.lastModified ? new Date(raw.lastModified) : null;
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
     Object.defineProperty(this, '_rawDTO', { value: raw, enumerable: false, writable: true });
     Object.defineProperty(this, '_layoutElements', { value: layoutElements, enumerable: false });
     Object.defineProperty(this, '_fetchLayouts', { value: fetchLayouts, enumerable: false });
+    Object.defineProperty(this, '_lookups', { value: lookups, enumerable: false });
+    Object.defineProperty(this, '_baseline', { value: this.currentResolvedValues(), enumerable: false, writable: true });
   }
 
-  /** Persists current property values to the server. */
+  private currentResolvedValues(): LayoutResolvedBaseline {
+    return { syntax: this.syntax, processor: this.processor, extension: this.extension };
+  }
+
+  /**
+   * Persists current property values to the server.
+   *
+   * `syntax`, `processor` and `extension` are only resolved against the instance when they differ
+   * from the last read/saved value; unchanged values are sent back as read, so a layout with an
+   * unmapped processor can still have unrelated fields saved. A changed value that can't be
+   * resolved throws before any write.
+   */
   async save(): Promise<void> {
-    // If name changed, check uniqueness
-    if (this.name !== this._rawDTO.name) {
-      const existing = await this._fetchLayouts();
-      if (existing.some((l) => l.name === this.name && l.id !== this._rawDTO.id)) {
-        throw new Error(`Layout "${this.name}" already exists on this content type`);
-      }
-    }
-
-    const findEl = (n: string) => {
-      const el = this._layoutElements.find((e) => e.name.toLowerCase() === n.toLowerCase());
-      if (!el) throw new Error(`Layout element "${n}" not found`);
-      return el;
-    };
-
-    const nameEl = findEl('name');
-    const codeEl = findEl('formatcode');
-
-    // Start from raw elements, overlay changed fields
+    assertRequired(this.name, 'Layout name');
+    await this.assertNameIsUnique();
     const elements = { ...(this._rawDTO.elements as Record<string, unknown>) };
-    elements[layoutKey(nameEl)] = this.name;
-    elements[layoutKey(codeEl)] = this.code;
-
+    elements[layoutKey(findLayoutElement(this._layoutElements, 'name'))] = this.name;
+    elements[layoutKey(findLayoutElement(this._layoutElements, 'formatcode'))] = this.code;
+    const baseline = this._baseline;
+    if (this.syntax !== baseline.syntax) {
+      elements[layoutKey(findLayoutElement(this._layoutElements, 'syntax'))] = String(await resolveSyntaxId(this._lookups, this.syntax));
+    }
+    if (this.processor !== baseline.processor) {
+      elements[layoutKey(findLayoutElement(this._layoutElements, 'Format Processor'))] = String(await resolveProcessorId(this._lookups, this.processor));
+    }
+    if (this.extension !== baseline.extension) {
+      elements[layoutKey(findLayoutElement(this._layoutElements, 'extension'))] = await resolveFileExtension(this._lookups, this.extension);
+    }
     const response = await this._httpClient.request<RawLayout>({
       method: 'PUT',
       path: `/layout/${this._rawDTO.id}/en`,
@@ -626,20 +654,32 @@ export class Layout {
         elements,
       },
     });
-
     this._rawDTO = response;
     this.name = response.name;
     this.code = getElementValue(response.elements as Record<string, unknown>, 'formatcode');
+    this.extension = getElementValue(response.elements as Record<string, unknown>, 'extension');
+    this.syntax = await this._lookups.readSyntax(getElementValue(response.elements as Record<string, unknown>, 'syntax'));
+    this.processor = await this._lookups.readProcessor(getElementValue(response.elements as Record<string, unknown>, 'Format Processor'));
     (this as { lastModified: Date | null }).lastModified = response.lastModified ? new Date(response.lastModified) : null;
+    this._baseline = this.currentResolvedValues();
+  }
+
+  private async assertNameIsUnique(): Promise<void> {
+    if (this.name === this._rawDTO.name) return;
+    const existing = await this._fetchLayouts();
+    if (existing.some((l) => l.name === this.name && l.id !== this._rawDTO.id)) {
+      throw new Error(`Layout "${this.name}" already exists on this content type`);
+    }
   }
 }
+
 interface CreateLayoutData {
   name: string;
   code: string;
   /** Syntax highlighting type. Defaults to 'HTML/XML'. */
   syntax?: string;
   /** Layout processor: 't4-tags' | 'handlebars' | 'programmable-layouts'. Defaults to 'handlebars'. */
-  processor?: 't4-tags' | 'handlebars' | 'programmable-layouts';
+  processor?: LayoutProcessor;
   /** File extension (e.g. 'html', 'json', 'xml'). Defaults to '' (none). */
   extension?: string;
 }
@@ -675,6 +715,7 @@ export class ContentType implements ContentTypeData {
     create: (data: CreateLayoutData) => Promise<Layout>;
     update: (name: string, data: UpdateLayoutData) => Promise<Layout>;
     delete: (name: string) => Promise<void>;
+    options: () => Promise<LayoutOptions>;
   };
 
   private readonly _httpClient!: HttpClient;
@@ -683,7 +724,7 @@ export class ContentType implements ContentTypeData {
   private _exemptSystemTypeIdsCache!: Set<number> | null;
   private readonly _validationRules!: ValidationRules;
 
-  constructor(data: ContentTypeData, httpClient: HttpClient, rawData?: ApiContentType, validationRules?: ValidationRules) {
+  constructor(data: ContentTypeData, httpClient: HttpClient, rawData?: ApiContentType, validationRules?: ValidationRules, layoutLookups?: LayoutLookups) {
     this.id = data.id;
     this.name = data.name;
     this.description = data.description;
@@ -730,51 +771,25 @@ export class ContentType implements ContentTypeData {
       return layoutElementsCache;
     };
 
-    /** Finds a layout element by name (case-insensitive). */
-    const findElement = (elements: LayoutElement[], name: string): LayoutElement => {
-      const el = elements.find((e) => e.name.toLowerCase() === name.toLowerCase());
-      if (!el) throw new Error(`Layout element "${name}" not found in layout content type`);
-      return el;
+    const lookups = layoutLookups ?? new LayoutLookups(httpClient, CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES);
+    const buildLayout = async (raw: RawLayout, layoutElements: LayoutElement[]): Promise<Layout> => {
+      const elements = raw.elements as Record<string, unknown>;
+      const [syntax, processor] = await Promise.all([
+        lookups.readSyntax(getElementValue(elements, 'syntax')),
+        lookups.readProcessor(getElementValue(elements, 'Format Processor')),
+      ]);
+      return new Layout(raw, httpClient, layoutElements, fetchLayouts, lookups, syntax, processor);
     };
 
-    const resolveSyntaxId = async (syntaxName: string): Promise<string> => {
-      const types = await httpClient.request<Array<{ id: number; name: string }>>({
+    const getLayout = async (layoutName: string): Promise<Layout> => {
+      const all = await fetchLayouts();
+      const match = all.find((l) => l.name === layoutName);
+      if (!match) throw new Error(`Layout "${layoutName}" not found on this content type`);
+      const raw = await httpClient.request<RawLayout>({
         method: 'GET',
-        path: '/syntaxType',
+        path: `/layout/${match.id}/en`,
       });
-      const match = types.find((t) => t.name.toLowerCase() === syntaxName.toLowerCase());
-      if (!match) {
-        const valid = types.map((t) => t.name).join(', ');
-        throw new Error(`Unknown syntax "${syntaxName}". Valid options: ${valid}`);
-      }
-      return String(match.id);
-    };
-
-    const resolveProcessorId = async (processorKey: string): Promise<string> => {
-      const apiName = PROCESSOR_MAP[processorKey];
-      if (!apiName) {
-        throw new Error(`Unknown processor "${processorKey}". Valid options: t4-tags, handlebars, programmable-layouts`);
-      }
-      const processors = await httpClient.request<Array<{ id: number; name: string }>>({
-        method: 'GET',
-        path: '/publishProcessor/20',
-      });
-      const match = processors.find((p) => p.name === apiName);
-      if (!match) throw new Error(`Processor "${apiName}" not found on this T4 instance`);
-      return String(match.id);
-    };
-
-    const resolveExtension = async (ext: string): Promise<string> => {
-      const extensions = await httpClient.request<Array<{ extension: string }>>({
-        method: 'GET',
-        path: '/fileExtension',
-      });
-      const match = extensions.find((e) => e.extension.toLowerCase() === ext.toLowerCase());
-      if (!match) {
-        const valid = extensions.map((e) => e.extension).join(', ');
-        throw new Error(`Unknown extension "${ext}". Valid options: ${valid}`);
-      }
-      return match.extension;
+      return buildLayout(raw, await getLayoutElements());
     };
 
     Object.defineProperty(this, 'layouts', {
@@ -787,76 +802,18 @@ export class ContentType implements ContentTypeData {
         }));
       },
 
-      get: async (layoutName: string) => {
-        const all = await fetchLayouts();
-        const match = all.find((l) => l.name === layoutName);
-        if (!match) throw new Error(`Layout "${layoutName}" not found on this content type`);
-
-        // Fetch full layout details
-        const raw = await httpClient.request<RawLayout>({
-          method: 'GET',
-          path: `/layout/${match.id}/en`,
-        });
-        const layoutElements = await getLayoutElements();
-        return new Layout(
-          raw, httpClient, contentTypeId, layoutElements,
-          fetchLayouts, resolveSyntaxId, resolveProcessorId, resolveExtension,
-        );
-      },
-
+      get: getLayout,
       update: async (layoutName: string, updateData: UpdateLayoutData) => {
         assertKnownKeys(updateData, LAYOUT_UPDATE_OPTIONS, 'contentType.layouts.update()');
-        assertNotEmptyIfPresent(updateData.name, 'Layout name');
-
-        const all = await fetchLayouts();
-        const match = all.find((l) => l.name === layoutName);
-        if (!match) throw new Error(`Layout "${layoutName}" not found on this content type`);
-
-        // If renaming, check uniqueness
-        if (updateData.name && updateData.name !== layoutName) {
-          if (all.some((l) => l.name === updateData.name)) {
-            throw new Error(`Layout "${updateData.name}" already exists on this content type`);
-          }
-        }
-
-        // Fetch full layout
-        const raw = await httpClient.request<RawLayout>({
-          method: 'GET',
-          path: `/layout/${match.id}/en`,
-        });
-
-        const layoutElements = await getLayoutElements();
-        const elements = { ...(raw.elements as Record<string, unknown>) };
-
-        const newName = updateData.name ?? raw.name;
-        elements[layoutKey(findElement(layoutElements, 'name'))] = newName;
-
-        if (updateData.code !== undefined) {
-          elements[layoutKey(findElement(layoutElements, 'formatcode'))] = updateData.code;
-        }
-        if (updateData.syntax !== undefined) {
-          elements[layoutKey(findElement(layoutElements, 'syntax'))] = await resolveSyntaxId(updateData.syntax);
-        }
-        if (updateData.processor !== undefined) {
-          elements[layoutKey(findElement(layoutElements, 'Format Processor'))] = await resolveProcessorId(updateData.processor);
-        }
-        if (updateData.extension !== undefined) {
-          const extValue = updateData.extension ? await resolveExtension(updateData.extension) : '';
-          elements[layoutKey(findElement(layoutElements, 'extension'))] = extValue;
-        }
-
-        const response = await httpClient.request<RawLayout>({
-          method: 'PUT',
-          path: `/layout/${match.id}/en`,
-          body: { ...raw, name: newName, elements },
-        });
-
-        return new Layout(
-          response, httpClient, contentTypeId, layoutElements,
-          fetchLayouts, resolveSyntaxId, resolveProcessorId, resolveExtension,
-        );
+        const layout = await getLayout(layoutName);
+        if (updateData.name !== undefined) layout.name = updateData.name;
+        if (updateData.code !== undefined) layout.code = updateData.code;
+        if (updateData.syntax !== undefined) layout.syntax = updateData.syntax;
+        if (updateData.processor !== undefined) layout.processor = updateData.processor;
+        if (updateData.extension !== undefined) layout.extension = updateData.extension;
+        await layout.save();
+        return layout;
       },
-
       create: async (createData: CreateLayoutData) => {
         assertRequired(createData.name, 'Layout name');
 
@@ -869,20 +826,17 @@ export class ContentType implements ContentTypeData {
         // Fetch layout content type elements for dynamic key resolution
         const layoutElements = await getLayoutElements();
         const layoutCtId = await getLayoutContentTypeId();
-        const nameEl = findElement(layoutElements, 'name');
-        const codeEl = findElement(layoutElements, 'formatcode');
-        const extensionEl = findElement(layoutElements, 'extension');
-        const syntaxEl = findElement(layoutElements, 'syntax');
-        const processorEl = findElement(layoutElements, 'Format Processor');
+        const nameEl = findLayoutElement(layoutElements, 'name');
+        const codeEl = findLayoutElement(layoutElements, 'formatcode');
+        const extensionEl = findLayoutElement(layoutElements, 'extension');
+        const syntaxEl = findLayoutElement(layoutElements, 'syntax');
+        const processorEl = findLayoutElement(layoutElements, 'Format Processor');
 
         const [syntaxId, processorId] = await Promise.all([
-          resolveSyntaxId(createData.syntax ?? 'HTML/XML'),
-          resolveProcessorId(createData.processor ?? 'handlebars'),
+          resolveSyntaxId(lookups, createData.syntax ?? 'HTML/XML'),
+          resolveProcessorId(lookups, createData.processor ?? 'handlebars'),
         ]);
-
-        const extensionValue = createData.extension
-          ? await resolveExtension(createData.extension)
-          : '';
+        const extensionValue = await resolveFileExtension(lookups, createData.extension ?? '');
 
         const response = await httpClient.request<RawLayout>({
           method: 'PUT',
@@ -903,18 +857,15 @@ export class ContentType implements ContentTypeData {
             elements: {
               [layoutKey(nameEl)]: createData.name,
               [layoutKey(extensionEl)]: extensionValue,
-              [layoutKey(syntaxEl)]: syntaxId,
+              [layoutKey(syntaxEl)]: String(syntaxId),
               [layoutKey(codeEl)]: createData.code,
-              [layoutKey(processorEl)]: processorId,
+              [layoutKey(processorEl)]: String(processorId),
             },
             sectionIDs: [],
           },
         });
 
-        return new Layout(
-          response, httpClient, contentTypeId, layoutElements,
-          fetchLayouts, resolveSyntaxId, resolveProcessorId, resolveExtension,
-        );
+        return buildLayout(response, layoutElements);
       },
 
       delete: async (layoutName: string) => {
@@ -927,6 +878,7 @@ export class ContentType implements ContentTypeData {
           path: `/layout/${match.id}/en`,
         });
       },
+      options: () => lookups.options(),
     },
       enumerable: false,
       configurable: false,
@@ -1407,6 +1359,7 @@ export class ContentTypeResource {
   private editorMapPromise: Promise<Map<number, string>> | null = null;
   private editorMapExpiresAt = 0;
   private editorMapEpoch = -1;
+  private readonly layoutLookups: LayoutLookups;
   private existingNamesPromise: Promise<string[]> | null = null;
   private existingNamesExpiresAt = 0;
   private existingNamesEpoch = -1;
@@ -1414,6 +1367,7 @@ export class ContentTypeResource {
   constructor(httpClient: HttpClient) {
     this.httpClient = httpClient;
     this.validationRules = new ValidationRules(httpClient);
+    this.layoutLookups = new LayoutLookups(httpClient, CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES);
   }
 
   /** Fetches and caches element type ID → name map from GET /type/ */
@@ -1554,7 +1508,7 @@ export class ContentTypeResource {
     ]);
     const result = mapContentType(raw, typeMap, editorMap);
     await this.resolveListNames([result.data]);
-    return new ContentType(result.data, this.httpClient, result.rawData, this.validationRules);
+    return new ContentType(result.data, this.httpClient, result.rawData, this.validationRules, this.layoutLookups);
   }
 
   /**
@@ -1845,6 +1799,6 @@ export class ContentTypeResource {
     const editorMap = await this.getEditorMap();
     const result = mapContentType(raw, typeMap, editorMap);
     await this.resolveListNames([result.data]);
-    return new ContentType(result.data, this.httpClient, result.rawData, this.validationRules);
+    return new ContentType(result.data, this.httpClient, result.rawData, this.validationRules, this.layoutLookups);
   }
 }
