@@ -121,6 +121,7 @@ export type MediaCreateFn = (data: MediaElementUpload) => Promise<number>;
 /** The blank value T4 stores for a Media element with no media selected. */
 const EMPTY_MEDIA_VALUE = '';
 
+/** Whether a Media element value means "no media": `null` or `undefined`. */
 function isEmptyMediaValue(value: unknown): boolean {
   return value === null || value === undefined;
 }

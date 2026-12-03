@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet } from '../src/utils.js';
+import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual } from '../src/utils.js';
 
 describe('resolveLanguage', () => {
   it('returns override when provided', () => {
@@ -714,5 +714,31 @@ describe('declareUpdateOptions', () => {
   it('returns the keys of the declared record', () => {
     interface Options { name?: string; show?: boolean }
     expect(declareUpdateOptions<Options>({ name: true, show: true })).toEqual(['name', 'show']);
+  });
+});
+
+describe('isDeepEqual', () => {
+  it.each([
+    [1, 1],
+    ['a', 'a'],
+    [null, null],
+    [new Date(5), new Date(5)],
+    [['a', 'b'], ['a', 'b']],
+    [{ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] }],
+  ])('treats %j and %j as equal', (a, b) => {
+    expect(isDeepEqual(a, b)).toBe(true);
+  });
+
+  it.each([
+    [1, 2],
+    [null, undefined],
+    [new Date(5), new Date(6)],
+    [['a'], ['a', 'b']],
+    [['a'], { 0: 'a' }],
+    [{ a: 1 }, { a: 1, b: 2 }],
+    [{ a: 1 }, { b: 1 }],
+    [{ a: [1] }, { a: [2] }],
+  ])('treats %j and %j as different', (a, b) => {
+    expect(isDeepEqual(a, b)).toBe(false);
   });
 });

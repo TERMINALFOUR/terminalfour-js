@@ -1,9 +1,17 @@
 import { HttpClient } from '../http-client.js';
-import { mapStatus, STATUS_CODES, assertRequired, assertSectionNotMirrored } from '../utils.js';
+import { mapStatus, STATUS_CODES, assertRequired, assertSectionNotMirrored, isDeepEqual } from '../utils.js';
 import { ApiSectionDTO } from '../types.js';
 import { ContentResource } from '../resources/content-resource.js';
 import { MediaCreateFn } from '../element-resolver.js';
 import { validateSectionFieldLengths } from '../section-ref.js';
+
+/**
+ * Deep-copies customFields so later in-place edits to lists, dates and repeater
+ * items on the live object cannot also alter the baseline used by `save()`.
+ */
+function snapshotCustomFields(customFields: Record<string, unknown> | null): Record<string, unknown> | null {
+  return customFields ? structuredClone(customFields) : null;
+}
 
 /**
  * A mutable section object. Modify properties and call save() to persist.
@@ -62,7 +70,7 @@ export class SectionItem {
     this.filename = raw['file-name'] ?? '';
     this.archive = raw.archive ?? false;
     this.customFields = customFields ?? null;
-    this._initialCustomFields = customFields ? { ...customFields } : null;
+    this._initialCustomFields = snapshotCustomFields(customFields ?? null);
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
     Object.defineProperty(this, '_language', { value: language, enumerable: false });
     Object.defineProperty(this, '_mediaCreateFn', { value: mediaCreateFn ?? null, enumerable: false });
@@ -166,7 +174,7 @@ export class SectionItem {
     }
 
     // Update the snapshot so the next save doesn't re-persist unchanged fields
-    this._initialCustomFields = this.customFields ? { ...this.customFields } : null;
+    this._initialCustomFields = snapshotCustomFields(this.customFields);
   }
 
   /**
@@ -209,16 +217,17 @@ export class SectionItem {
   }
 
   /**
-   * Returns only the customFields whose values differ from the construction-time
-   * snapshot, so untouched fields (such as an empty Media field) are never
-   * written back. When there is no snapshot, every current field counts as changed.
+   * Returns only the customFields whose values differ (deeply) from the
+   * deep-copied snapshot. In-place edits such as `Tags.push('x')` are detected,
+   * and untouched fields (such as an empty Media field) are never written back.
+   * When there is no snapshot, every current field counts as changed.
    */
   private _changedCustomFields(): Record<string, unknown> {
     if (this.customFields === null) return {};
     const initial = this._initialCustomFields;
     if (initial === null) return { ...this.customFields };
     return Object.fromEntries(
-      Object.entries(this.customFields).filter(([key, value]) => value !== initial[key]),
+      Object.entries(this.customFields).filter(([key, value]) => !isDeepEqual(value, initial[key])),
     );
   }
 }

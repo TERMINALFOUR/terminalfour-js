@@ -255,6 +255,7 @@ describe('ElementResolver', () => {
       const el = makeElement({ type: 11 });
       expect(await resolver.resolveValue(emptyValue, el, 'en')).toBe('');
     });
+
     it('Type 11 (Media): inline upload object → creates media and returns ID string', async () => {
       const mockCreateFn = vi.fn().mockResolvedValue(12345);
       const tr = new TypeRegistry(http);
