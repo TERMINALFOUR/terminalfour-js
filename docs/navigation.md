@@ -24,6 +24,8 @@ Each `NavigationSummary` contains:
 | `type` | `string` | Type code listed below |
 | `typeName` | `string` | Human-readable type name |
 | `enabled` | `boolean` | Whether the navigation is active |
+| `primaryGroup` | `number` | Owning group ID (`0` = none) |
+| `sharedGroups` | `number[]` | Shared group IDs |
 
 ## Get a navigation object
 
