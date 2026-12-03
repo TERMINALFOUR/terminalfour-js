@@ -6,10 +6,12 @@ Use `t4.pageLayouts` to manage page layout code, syntax, processors, and file ex
 
 ```typescript
 const layouts = await t4.pageLayouts.list();
-// [{ id: 5, name: 'Main Layout', description: 'Default page layout' }]
+// [{ id: 5, name: 'Main Layout', description: 'Default page layout', primaryGroup: 1, sharedGroups: [34, 40] }]
 
 const layout = await t4.pageLayouts.get(5);
 ```
+
+Each summary has `id`, `name`, `description`, `primaryGroup` (owning group ID, `0` = none) and `sharedGroups` (shared group IDs), so you can filter by group without calling `get()` for every layout.
 
 A full page layout includes:
 

@@ -23,7 +23,33 @@ describe('ListResource', () => {
 
     const lists = await resource.list();
     expect(lists).toHaveLength(2);
-    expect(lists[0]).toEqual({ id: 1, name: 'Size', description: 'Small or large' });
+    expect(lists[0]).toEqual({ id: 1, name: 'Size', description: 'Small or large', primaryGroup: 0, sharedGroups: [] });
+  });
+  it('list() maps primaryGroup and sharedGroups to plain ids', async () => {
+    (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { id: 1, name: 'Size', primaryGroup: { id: 7 }, sharedGroups: [{ id: 34 }, { id: 40 }] },
+    ]);
+    const [summary] = await resource.list();
+    expect(summary.primaryGroup).toBe(7);
+    expect(summary.sharedGroups).toEqual([34, 40]);
+  });
+  it('list() maps a null primary group to 0 and missing shared groups to []', async () => {
+    (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { id: 1, name: 'Size', primaryGroup: { id: null } },
+    ]);
+    const [summary] = await resource.list();
+    expect(summary.primaryGroup).toBe(0);
+    expect(summary.sharedGroups).toEqual([]);
+  });
+  it('list() groups match get() groups for the same list', async () => {
+    const rawGroups = { primaryGroup: { id: 7 }, sharedGroups: [{ id: 34 }] };
+    (http.request as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce([{ id: 1, name: 'Size', ...rawGroups }])
+      .mockResolvedValueOnce({ id: 1, name: 'Size', language: 'en', items: [], ...rawGroups });
+    const [summary] = await resource.list();
+    const list = await resource.get(1);
+    expect(summary.primaryGroup).toBe(list.primaryGroup);
+    expect(summary.sharedGroups).toEqual(list.sharedGroups);
   });
 
   it('list() calls GET /list/{language}', async () => {
