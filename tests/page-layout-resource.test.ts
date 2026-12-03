@@ -25,8 +25,38 @@ describe('PageLayoutResource', () => {
     const layouts = await resource.list();
 
     expect(layouts).toHaveLength(2);
-    expect(layouts[0]).toEqual({ id: 5, name: 'Homepage', description: 'Sample Site Homepage' });
-    expect(layouts[1]).toEqual({ id: 6, name: 'Inner Page', description: 'Inner page layout' });
+    expect(layouts[0]).toEqual({ id: 5, name: 'Homepage', description: 'Sample Site Homepage', primaryGroup: 0, sharedGroups: [] });
+    expect(layouts[1]).toEqual({ id: 6, name: 'Inner Page', description: 'Inner page layout', primaryGroup: 0, sharedGroups: [] });
+  });
+  it('list() maps primaryGroup and sharedGroups to plain ids', async () => {
+    (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { id: 5, name: 'Homepage', primaryGroup: { id: 7 }, sharedGroups: [{ id: 34 }, { id: 40 }] },
+    ]);
+    const [summary] = await resource.list();
+    expect(summary.primaryGroup).toBe(7);
+    expect(summary.sharedGroups).toEqual([34, 40]);
+  });
+  it('list() maps a null primary group to 0 and missing shared groups to []', async () => {
+    (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { id: 5, name: 'Homepage', primaryGroup: { id: null } },
+    ]);
+    const [summary] = await resource.list();
+    expect(summary.primaryGroup).toBe(0);
+    expect(summary.sharedGroups).toEqual([]);
+  });
+  it('list() groups match get() groups for the same page layout', async () => {
+    const rawGroups = { primaryGroup: { id: 7 }, sharedGroups: [{ id: 34 }] };
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+      if (opts.path === '/pageLayout') return [{ id: 5, name: 'Homepage', ...rawGroups }];
+      if (opts.path === '/pageLayout/5') return { id: 5, name: 'Homepage', ...rawGroups };
+      if (opts.path === '/syntaxType') return [];
+      if (opts.path === '/layoutProcessor') return [];
+      return [];
+    });
+    const [summary] = await resource.list();
+    const layout = await resource.get(5);
+    expect(summary.primaryGroup).toBe(layout.primaryGroup);
+    expect(summary.sharedGroups).toEqual(layout.sharedGroups);
   });
 
   it('list() calls GET /pageLayout', async () => {

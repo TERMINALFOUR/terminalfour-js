@@ -8,6 +8,8 @@ interface RawListSummary {
   id: number;
   name: string;
   description?: string;
+  primaryGroup?: RawPrimaryGroup;
+  sharedGroups?: Array<{ id: number }>;
 }
 
 /** Raw list item from GET /list/{id}/{language} */
@@ -48,6 +50,9 @@ export interface ListSummary {
   id: number;
   name: string;
   description: string;
+  /** Owning group ID. `0` means no primary group. */
+  primaryGroup: number;
+  sharedGroups: number[];
 }
 
 /** A mutable list object. Modify properties and call save() to persist. */
@@ -187,6 +192,8 @@ export class ListResource {
       id: l.id,
       name: decodeHtmlEntities(l.name),
       description: decodeHtmlEntities(l.description ?? ''),
+      primaryGroup: readPrimaryGroup(l.primaryGroup),
+      sharedGroups: readSharedGroups(l.sharedGroups),
     }));
   }
 
