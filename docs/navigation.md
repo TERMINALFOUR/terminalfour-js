@@ -84,6 +84,8 @@ await t4.navigation.create({
 
 ### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `enabled`, `previewEnabled`, `cachingEnabled`, `primaryGroup`, `sharedGroups`, `properties`.
+
 ```typescript
 const navigation = await t4.navigation.update(181, {
   name: 'Renamed',

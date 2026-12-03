@@ -60,6 +60,8 @@ await t4.mediaTypes.create({
 
 ### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `extensions`, `binary`, `parseForTags`, `maxSize`, `layouts`, `defaultLayout`.
+
 ```typescript
 await t4.mediaTypes.update(1, {
   name: 'Image Updated',

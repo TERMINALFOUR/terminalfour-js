@@ -38,6 +38,8 @@ const section = await t4.section(233).get();
 
 ### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `show`, `status`, `customFields`.
+
 Use `update()` when you already know the values to change:
 
 ```typescript

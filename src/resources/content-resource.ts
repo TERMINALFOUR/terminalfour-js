@@ -5,7 +5,7 @@ import {
   UpdateContentData,
   ContentDTO,
 } from '../types.js';
-import { resolveLanguage, toTimestamp, STATUS_CODES, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirroredCached } from '../utils.js';
+import { resolveLanguage, toTimestamp, STATUS_CODES, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirroredCached, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 import { ContentItem, createContentItem } from '../models/content-item.js';
 import { ContentList } from '../models/content-list.js';
 import { ElementResolver, TemplateElement, ResolveContext, MediaCreateFn } from '../element-resolver.js';
@@ -54,6 +54,11 @@ interface ContentsResponse {
  * Section-scoped resource for content CRUD operations.
  * All requests are scoped to the section ID provided at construction time.
  */
+export const CONTENT_UPDATE_OPTIONS = declareUpdateOptions<UpdateContentData>({
+  name: true, fields: true, status: true, publishDate: true, expiryDate: true,
+  reviewDate: true, archiveSection: true, owner: true,
+});
+
 export class ContentResource {
   private readonly httpClient: HttpClient;
   private readonly sectionId: number;
@@ -237,6 +242,7 @@ export class ContentResource {
 
   /** Updates an existing content item's fields. */
   async update(id: number, data: UpdateContentData, options?: LanguageOption): Promise<ContentItem> {
+    assertKnownKeys(data, CONTENT_UPDATE_OPTIONS, 'content.update()');
     assertNotEmptyIfPresent(data.name, 'Content name');
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     await assertSectionNotMirroredCached(this.httpClient, this.sectionId, language);

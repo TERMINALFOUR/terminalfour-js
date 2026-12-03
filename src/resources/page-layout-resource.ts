@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { decodeHtmlEntities, TtlValue, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup } from '../utils.js';
+import { decodeHtmlEntities, TtlValue, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 
 /** Friendly processor keys accepted for page layouts. */
 export type PageLayoutProcessor = 't4-tags' | 'handlebars' | 'programmable-layouts';
@@ -253,6 +253,24 @@ function cachedLookup<T>(slot: TtlValue<Promise<T>>, load: () => Promise<T>): Pr
 /**
  * Resource for page layout operations.
  */
+/** Options accepted by `pageLayouts.update()`. */
+export interface UpdatePageLayoutData {
+  name?: string;
+  description?: string;
+  headerCode?: string;
+  footerCode?: string;
+  fileExtension?: string;
+  syntax?: string;
+  processor?: PageLayoutProcessor;
+  primaryGroup?: number;
+  sharedGroups?: number[];
+}
+
+export const PAGE_LAYOUT_UPDATE_OPTIONS = declareUpdateOptions<UpdatePageLayoutData>({
+  name: true, description: true, headerCode: true, footerCode: true, fileExtension: true,
+  syntax: true, processor: true, primaryGroup: true, sharedGroups: true,
+});
+
 export class PageLayoutResource {
   private readonly httpClient: HttpClient;
   private readonly syntaxMapCache = new TtlValue<Promise<Map<number, string>>>();
@@ -323,17 +341,8 @@ export class PageLayoutResource {
    * so changed `syntax`, `processor` and `fileExtension` values are resolved against the
    * instance and throw when they can't be.
    */
-  async update(id: number, data: {
-    name?: string;
-    description?: string;
-    headerCode?: string;
-    footerCode?: string;
-    fileExtension?: string;
-    syntax?: string;
-    processor?: PageLayoutProcessor;
-    primaryGroup?: number;
-    sharedGroups?: number[];
-  }): Promise<PageLayout> {
+  async update(id: number, data: UpdatePageLayoutData): Promise<PageLayout> {
+    assertKnownKeys(data, PAGE_LAYOUT_UPDATE_OPTIONS, 'pageLayouts.update()');
     const layout = await this.get(id);
     if (data.name !== undefined) layout.name = data.name;
     if (data.description !== undefined) layout.description = data.description;
