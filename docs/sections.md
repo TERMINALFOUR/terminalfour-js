@@ -38,17 +38,20 @@ const section = await t4.section(233).get();
 
 ### Direct update
 
-Unknown options throw before any request is sent. Supported options: `name`, `show`, `status`, `customFields`.
+Unknown options throw before any request is sent. Supported options: `name`, `show`, `status`, `outputUri`, `filename`, `archive`, `customFields`. These are the same properties the mutable item exposes.
 
-Use `update()` when you already know the values to change:
+Use `update()` when you already know the values to change. It loads the section, applies what you pass and saves it the same way `save()` does, so both patterns apply the same validation. An option you leave out keeps its current value, and only the custom fields you pass are changed:
 
 ```typescript
 await t4.section(233).update({
   name: 'Renamed',
   show: false,
   status: 'pending',
-  customFields: { 
-    Title: 'New Title' 
+  outputUri: 'new-uri',
+  filename: 'new-file',
+  archive: true,
+  customFields: {
+    Title: 'New Title',
   },
 });
 ```
@@ -62,6 +65,8 @@ const section = await t4.section(233).get();
 section.name = 'Renamed Section';
 section.show = false;
 section.outputUri = 'new-uri';
+section.filename = 'new-file';
+section.archive = true;
 await section.save();
 ```
 `customFields` is `null` only when the instance has no section metadata content type configured at all. When a metadata type exists, `customFields` is an object (empty if no fields are set).
