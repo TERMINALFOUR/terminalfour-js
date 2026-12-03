@@ -17,32 +17,63 @@ describe('ContentTypeResource', () => {
     resource = new ContentTypeResource(http);
   });
 
-  it('list() maps contentTypeElements to fields with type names', async () => {
-    const listResponse = [
-      {
-        id: 1, name: 'Article', alias: 'Article', description: 'A news article',
-        contentTypeElements: [
-          { name: 'Title', description: 'The title', type: 1, compulsory: true, maxSize: 200, listId: 0, shown: true },
-          { name: 'Body', description: '', type: 3, compulsory: false, maxSize: 5000, listId: 0, shown: true },
-        ],
-      },
-    ];
+  const LIST_PATH = '/contenttype?excludeElements=true';
+  const SUMMARY_ONLY_MEMBERS = ['fields', 'save', 'addField', 'removeField', 'layouts', 'minUserLevel', 'workflow', 'sharedGroups', 'primaryGroup', 'directEdit'];
+  const listedContentType = {
+    id: 1, name: 'Article', alias: 'Article Alias', description: 'A news article',
+    workflow: 7, sharedGroups: [{ id: 4 }, { id: 5 }],
+    contentTypeElements: [{ name: 'Title', type: 1 }],
+  };
+  function mockListResponse(response: unknown[]) {
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+      if (opts.path === LIST_PATH) return response;
+      throw new Error(`Unexpected: ${opts.path}`);
+    });
+  }
+  it('list() returns summaries with the correct property values', async () => {
+    mockListResponse([listedContentType]);
+    const result = await resource.list();
+    expect(result).toEqual([{
+      id: 1, name: 'Article Alias', description: 'A news article',
+    }]);
+  });
+  it.each(SUMMARY_ONLY_MEMBERS)('list() items have no %s', async (member) => {
+    mockListResponse([listedContentType]);
+    const [summary] = await resource.list();
+    expect(member in summary).toBe(false);
+  });
+  it('list() makes only the lightweight request', async () => {
+    mockListResponse([listedContentType]);
+    await resource.list();
+    expect(http.request).toHaveBeenCalledTimes(1);
+    expect(http.request).toHaveBeenCalledWith({ method: 'GET', path: LIST_PATH });
+  });
+  it('get(id) still returns a full ContentType with fields', async () => {
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
       if (opts.path === '/htmlEditor') return HTML_EDITORS;
-      if (opts.path === '/contenttype?excludeElements=true') return listResponse;
+      if (opts.path === '/contenttype/1') return listedContentType;
       throw new Error(`Unexpected: ${opts.path}`);
     });
-
-    const result = await resource.list();
-
-    expect(result).toHaveLength(1);
-    expect(result[0].name).toBe('Article');
-    expect(result[0].description).toBe('A news article');
-    expect(result[0].fields['Title']).toEqual({ name: 'Title', description: 'The title', type: 'Plain Text', required: true, maxSize: 200, listId: 0, listName: '', shown: true, useAsFilename: false });
-    expect(result[0].fields['Body']).toEqual({ name: 'Body', description: '', type: 'HTML', required: false, maxSize: 5000, listId: 0, listName: '', shown: true, useAsFilename: false });
+    const result = await resource.get(1);
+    expect(Object.keys(result.fields)).toEqual(['Title']);
+    expect(typeof result.save).toBe('function');
   });
-
+  it('get(id) returns the properties the list endpoint omits', async () => {
+    const detailedContentType = { ...listedContentType, minAuthLevel: 3, primaryGroup: { id: 9 }, enableDirectEdit: false };
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+      if (opts.path === '/type/') return ELEMENT_TYPES;
+      if (opts.path === '/htmlEditor') return HTML_EDITORS;
+      if (opts.path === '/contenttype/1') return detailedContentType;
+      throw new Error(`Unexpected: ${opts.path}`);
+    });
+    const result = await resource.get(1);
+    expect(result.minUserLevel).toEqual(expect.any(String));
+    expect(result.workflow).toBe(7);
+    expect(result.sharedGroups).toEqual([4, 5]);
+    expect(result.primaryGroup).toBe(9);
+    expect(result.directEdit).toBe(false);
+  });
   it('get(id) resolves numeric type IDs to names', async () => {
     const getResponse = {
       id: 5, name: 'Page', alias: 'page', description: 'A page',
@@ -290,24 +321,22 @@ describe('ContentTypeResource', () => {
     expect(ct.fields['Body'].editor).toBe('TinyMCE');
   });
 
-  it('handles object-style type (from list endpoint)', async () => {
-    const listResponse = [{
+  it('handles object-style element type', async () => {
+    const getResponse = {
       id: 10, name: 'Test', alias: 'test',
       contentTypeElements: [
         { name: 'Field1', type: { name: 'Date' }, compulsory: false },
       ],
-    }];
+    };
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
       if (opts.path === '/htmlEditor') return HTML_EDITORS;
-      if (opts.path === '/contenttype?excludeElements=true') return listResponse;
+      if (opts.path === '/contenttype/10') return getResponse;
       throw new Error(`Unexpected: ${opts.path}`);
     });
-
-    const result = await resource.list();
-    expect(result[0].fields['Field1'].type).toBe('Date');
+    const result = await resource.get(10);
+    expect(result.fields['Field1'].type).toBe('Date');
   });
-
   it('defaults missing fields gracefully', async () => {
     const getResponse = {
       id: 10, name: 'Test', alias: 'test',

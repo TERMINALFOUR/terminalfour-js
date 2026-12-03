@@ -160,10 +160,21 @@ export interface ApiSectionDTO {
 }
 
 /** Content type definition */
-export interface ContentTypeData {
+/**
+ * Lightweight content type returned by `contentTypes.list()`.
+ * Has no `fields` and cannot be saved. Use `contentTypes.get(id)` for the full definition.
+ */
+export interface ContentTypeSummary {
   id: number;
   name: string;
   description: string;
+}
+
+/**
+ * Full content type definition, including its element definitions.
+ * The summary carries only identity, so every other property is read from `GET /contenttype/{id}`.
+ */
+export interface ContentTypeData extends ContentTypeSummary {
   minUserLevel: string;
   workflow: number;
   sharedGroups: number[];
