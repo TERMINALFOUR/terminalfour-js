@@ -1,6 +1,6 @@
 import { HttpClient } from '../http-client.js';
-import { ContentTypeData, ContentTypeFieldDef, WaitOption } from '../types.js';
-import { decodeHtmlEntities, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, DEFAULT_CACHE_TTL, DEFAULT_WRITE_WAIT_TIMEOUT, WRITE_WAIT_POLL_INTERVAL, sleep, getCacheEpoch, invalidateAllCaches, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, suffixNameForUniqueness, defaultMaxSizeForType, extractMaxLength, assertMaxLength, TtlValue, ValidationRuleSet, RawPrimaryGroup } from '../utils.js';
+import { ContentTypeData, ContentTypeFieldDef, ContentTypeSummary, WaitOption } from '../types.js';
+import { decodeHtmlEntities, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, DEFAULT_CACHE_TTL, DEFAULT_WRITE_WAIT_TIMEOUT, WRITE_WAIT_POLL_INTERVAL, sleep, getCacheEpoch, invalidateAllCaches, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, defaultMaxSizeForType, extractMaxLength, assertMaxLength, TtlValue, ValidationRuleSet, RawPrimaryGroup } from '../utils.js';
 
 /** Raw content type element from the API response */
 interface ApiContentTypeElement {
@@ -247,6 +247,18 @@ function resolveTypeName(type: unknown, typeMap: Map<number, string>): string {
 }
 
 /**
+ * Maps the identity properties shared by the list and detail endpoints to a ContentTypeSummary.
+ * Every other property is mapped from the detail response only, so list items never show defaults standing in for real values.
+ */
+function mapContentTypeSummary(raw: ApiContentType): ContentTypeSummary {
+  return {
+    id: raw.id,
+    name: decodeHtmlEntities(raw.alias || raw.name),
+    description: decodeHtmlEntities(raw.description ?? ''),
+  };
+}
+
+/**
  * Maps a raw API content type response to a ContentTypeData object.
  */
 function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, editorMap?: Map<number, string>): { data: ContentTypeData; rawData: ApiContentType } {
@@ -291,9 +303,7 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
 
   return {
     data: {
-      id: raw.id,
-      name: decodeHtmlEntities(raw.alias || raw.name),
-      description: decodeHtmlEntities(raw.description ?? ''),
+      ...mapContentTypeSummary(raw),
       minUserLevel: AUTH_LEVEL_MAP[raw.minAuthLevel ?? 2] ?? `unknown (${raw.minAuthLevel})`,
       workflow: raw.workflow ?? 0,
       sharedGroups: readSharedGroups(raw.sharedGroups),
@@ -304,7 +314,6 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
     rawData: raw,
   };
 }
-
 /** Friendly processor names mapped to API names */
 const PROCESSOR_MAP: Record<string, string> = {
   't4-tags': 'T4 Tag Content',
@@ -419,6 +428,75 @@ function getElementValue(elements: Record<string, unknown>, name: string): strin
   return key ? String(elements[key] ?? '') : '';
 }
 
+/** A field to add through `contentTypes.update({ addFields })`. */
+export interface AddFieldUpdate {
+  name: string;
+  type: string;
+  description?: string;
+  maxSize?: number;
+  required?: boolean;
+  shown?: boolean;
+  listId?: number;
+  editor?: string;
+  repeater?: RepeaterConfig;
+}
+
+/** An existing field to change through `contentTypes.update({ updateFields })`. */
+export interface UpdateFieldChange {
+  name: string;
+  /** New name for the element. Renames are blocked on system content types. */
+  newName?: string;
+  maxSize?: number;
+  description?: string;
+  required?: boolean;
+  shown?: boolean;
+}
+
+/** Options accepted by `contentTypes.update()`. */
+export interface UpdateContentTypeData {
+  name?: string;
+  description?: string;
+  minUserLevel?: string;
+  workflow?: number;
+  directEdit?: boolean;
+  sharedGroups?: number[];
+  primaryGroup?: number;
+  /** Fields to add to the content type */
+  addFields?: AddFieldUpdate[];
+  /**
+   * Existing fields to modify, matched by `name`. Only the provided
+   * properties are changed; omitted ones are left as-is. Use this to change
+   * an element's length (`maxSize`), description, its `required`/`shown`
+   * flags, or to rename it with `newName`. Throws if a named field does not
+   * exist on the content type. Renaming an element on a system content type
+   * is blocked (except the Section Meta Data and Extended User types).
+   */
+  updateFields?: UpdateFieldChange[];
+  /** Field names to remove from the content type */
+  removeFields?: string[];
+}
+
+export const CONTENT_TYPE_UPDATE_OPTIONS = declareUpdateOptions<UpdateContentTypeData>({
+  name: true, description: true, minUserLevel: true, workflow: true, directEdit: true,
+  sharedGroups: true, primaryGroup: true, addFields: true, updateFields: true, removeFields: true,
+});
+
+export const ADD_FIELD_UPDATE_OPTIONS = declareUpdateOptions<AddFieldUpdate>({
+  name: true, type: true, description: true, maxSize: true, required: true,
+  shown: true, listId: true, editor: true, repeater: true,
+});
+
+const UPDATE_FIELD_CHANGE_OPTIONS = declareUpdateOptions<UpdateFieldChange>({
+  name: true, newName: true, maxSize: true, description: true, required: true, shown: true,
+});
+
+/** Rejects unknown keys in the top-level options and in each `addFields` / `updateFields` entry. */
+function assertUpdateOptionsKnown(data: UpdateContentTypeData): void {
+  assertKnownKeys(data, CONTENT_TYPE_UPDATE_OPTIONS, 'contentTypes.update()');
+  data.addFields?.forEach((entry) => assertKnownKeys(entry, ADD_FIELD_UPDATE_OPTIONS, 'contentTypes.update() addFields entry'));
+  data.updateFields?.forEach((entry) => assertKnownKeys(entry, UPDATE_FIELD_CHANGE_OPTIONS, 'contentTypes.update() updateFields entry'));
+}
+
 /** Options for updating a content layout (immutable pattern) */
 interface UpdateLayoutData {
   /** New layout name. If provided, checks uniqueness. */
@@ -428,6 +506,10 @@ interface UpdateLayoutData {
   processor?: 't4-tags' | 'handlebars' | 'programmable-layouts';
   extension?: string;
 }
+
+export const LAYOUT_UPDATE_OPTIONS = declareUpdateOptions<UpdateLayoutData>({
+  name: true, code: true, syntax: true, processor: true, extension: true,
+});
 
 /** A mutable content layout. Modify properties and call save() to persist. */
 export class Layout {
@@ -671,6 +753,7 @@ export class ContentType implements ContentTypeData {
       },
 
       update: async (layoutName: string, updateData: UpdateLayoutData) => {
+        assertKnownKeys(updateData, LAYOUT_UPDATE_OPTIONS, 'contentType.layouts.update()');
         assertNotEmptyIfPresent(updateData.name, 'Layout name');
 
         const all = await fetchLayouts();
@@ -1402,18 +1485,12 @@ export class ContentTypeResource {
   }
 
   /**
-   * Lists all content type definitions.
+   * Lists all content types as summaries, without element definitions.
+   * Use `get(id)` for a content type's fields or to edit it.
    */
-  async list(): Promise<ContentType[]> {
-    const [raw, typeMap, editorMap] = await Promise.all([
-      this.httpClient.request<ApiContentType[]>({ method: 'GET', path: '/contenttype?excludeElements=true' }),
-      this.getTypeMap(),
-      this.getEditorMap(),
-    ]);
-    const results = raw.map((r) => mapContentType(r, typeMap, editorMap));
-    const dataOnly = results.map((r) => r.data);
-    await this.resolveListNames(dataOnly);
-    return results.map((r) => new ContentType(r.data, this.httpClient, r.rawData, this.validationRules));
+  async list(): Promise<ContentTypeSummary[]> {
+    const raw = await this.httpClient.request<ApiContentType[]>({ method: 'GET', path: '/contenttype?excludeElements=true' });
+    return raw.map(mapContentTypeSummary);
   }
 
   /**
@@ -1434,46 +1511,8 @@ export class ContentTypeResource {
    * Updates a content type's properties (immutable pattern).
    * Fetches existing, merges changes, PUTs full body.
    */
-  async update(id: number, data: {
-    name?: string;
-    description?: string;
-    minUserLevel?: string;
-    workflow?: number;
-    directEdit?: boolean;
-    sharedGroups?: number[];
-    primaryGroup?: number;
-    /** Fields to add to the content type */
-    addFields?: Array<{
-      name: string;
-      type: string;
-      description?: string;
-      maxSize?: number;
-      required?: boolean;
-      shown?: boolean;
-      listId?: number;
-      editor?: string;
-      repeater?: RepeaterConfig;
-    }>;
-    /**
-     * Existing fields to modify, matched by `name`. Only the provided
-     * properties are changed; omitted ones are left as-is. Use this to change
-     * an element's length (`maxSize`), description, its `required`/`shown`
-     * flags, or to rename it with `newName`. Throws if a named field does not
-     * exist on the content type. Renaming an element on a system content type
-     * is blocked (except the Section Meta Data and Extended User types).
-     */
-    updateFields?: Array<{
-      name: string;
-      /** New name for the element. Renames are blocked on system content types. */
-      newName?: string;
-      maxSize?: number;
-      description?: string;
-      required?: boolean;
-      shown?: boolean;
-    }>;
-    /** Field names to remove from the content type */
-    removeFields?: string[];
-  }, options?: WaitOption): Promise<ContentType> {
+  async update(id: number, data: UpdateContentTypeData, options?: WaitOption): Promise<ContentType> {
+    assertUpdateOptionsKnown(data);
     const ct = await this.get(id);
     if (data.name !== undefined) ct.name = data.name;
     if (data.description !== undefined) ct.description = data.description;

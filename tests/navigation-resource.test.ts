@@ -57,6 +57,8 @@ describe('NavigationResource', () => {
         type: 'a-to-z',
         typeName: 'A to Z Navigation',
         enabled: true,
+        primaryGroup: 1,
+        sharedGroups: [],
       });
     });
 
@@ -72,9 +74,28 @@ describe('NavigationResource', () => {
         type: 'related-content',
         typeName: 'Related Content',
         enabled: false,
+        primaryGroup: 1,
+        sharedGroups: [],
       });
     });
 
+    it('maps primaryGroup and sharedGroups to plain ids', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { id: 1, name: 'Test', navigationType: 'sitemap', navigationTypeName: 'Site Map', navigationEnabled: true,
+          primaryGroup: { id: 7 }, sharedGroups: [{ id: 34 }, { id: 40 }] },
+      ]);
+      const [summary] = await resource.list();
+      expect(summary.primaryGroup).toBe(7);
+      expect(summary.sharedGroups).toEqual([34, 40]);
+    });
+    it('maps a missing primary group to 0 and missing shared groups to []', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { id: 1, name: 'Test', navigationType: 'sitemap', navigationTypeName: 'Site Map', navigationEnabled: true },
+      ]);
+      const [summary] = await resource.list();
+      expect(summary.primaryGroup).toBe(0);
+      expect(summary.sharedGroups).toEqual([]);
+    });
     it('defaults description to empty string when missing', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValue([
         { id: 1, name: 'Test', navigationType: 'sitemap', navigationTypeName: 'Site Map', navigationEnabled: true },

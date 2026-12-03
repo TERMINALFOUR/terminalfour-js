@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { resolveLanguage } from '../utils.js';
+import { resolveLanguage, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 import { LanguageOption } from '../types.js';
 import { decodeHtmlEntities, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup } from '../utils.js';
 
@@ -8,6 +8,8 @@ interface RawListSummary {
   id: number;
   name: string;
   description?: string;
+  primaryGroup?: RawPrimaryGroup;
+  sharedGroups?: Array<{ id: number }>;
 }
 
 /** Raw list item from GET /list/{id}/{language} */
@@ -48,6 +50,9 @@ export interface ListSummary {
   id: number;
   name: string;
   description: string;
+  /** Owning group ID. `0` means no primary group. */
+  primaryGroup: number;
+  sharedGroups: number[];
 }
 
 /** A mutable list object. Modify properties and call save() to persist. */
@@ -153,6 +158,20 @@ export class List {
 /**
  * Resource for list operations.
  */
+/** Options accepted by `lists.update()`. */
+export interface UpdateListData {
+  name?: string;
+  description?: string;
+  isForcedLanguage?: boolean;
+  isDefaultLanguage?: boolean;
+  primaryGroup?: number;
+  sharedGroups?: number[];
+}
+
+export const LIST_UPDATE_OPTIONS = declareUpdateOptions<UpdateListData>({
+  name: true, description: true, isForcedLanguage: true, isDefaultLanguage: true, primaryGroup: true, sharedGroups: true,
+});
+
 export class ListResource {
   private readonly httpClient: HttpClient;
   private readonly defaultLanguage: string;
@@ -173,6 +192,8 @@ export class ListResource {
       id: l.id,
       name: decodeHtmlEntities(l.name),
       description: decodeHtmlEntities(l.description ?? ''),
+      primaryGroup: readPrimaryGroup(l.primaryGroup),
+      sharedGroups: readSharedGroups(l.sharedGroups),
     }));
   }
 
@@ -187,14 +208,8 @@ export class ListResource {
   }
 
   /** Updates a list's properties (immutable pattern). */
-  async update(id: number, data: {
-    name?: string;
-    description?: string;
-    isForcedLanguage?: boolean;
-    isDefaultLanguage?: boolean;
-    primaryGroup?: number;
-    sharedGroups?: number[];
-  }, options?: LanguageOption): Promise<List> {
+  async update(id: number, data: UpdateListData, options?: LanguageOption): Promise<List> {
+    assertKnownKeys(data, LIST_UPDATE_OPTIONS, 'lists.update()');
     const list = await this.get(id, options);
     if (data.name !== undefined) list.name = data.name;
     if (data.description !== undefined) list.description = data.description;

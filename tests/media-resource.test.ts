@@ -810,31 +810,26 @@ describe('MediaResource', () => {
 
     const RESPONSE_DELAY_MS = 20;
     const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-    const nth = <T>(responses: T[], n: number): T =>
-      responses[Math.min(n, responses.length - 1)];
-    const fetchesOf = (calls: RecordedCall[], path: string) =>
-      calls.filter((c) => c.path === path);
+    const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
+    const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((c) => c.path === path);
 
     const MEDIA_TYPES_V2 = mediaTypes.map((t) => (t.id === 1 ? { ...t, name: 'Picture' } : t));
 
-    // typeName is removed so get() resolves the name from the /mediaType lookup.
-    const rawMediaWithoutTypeName = { ...rawMediaResponse, typeName: undefined };
+    const rawMediaWithoutTypeNameToForceLookup = { ...rawMediaResponse, typeName: undefined };
 
     function mockMediaGet(mediaTypeResponses: unknown[], delayMs = 0): RecordedCall[] {
       const calls: RecordedCall[] = [];
       let mediaTypeFetches = 0;
-      (http.request as ReturnType<typeof vi.fn>).mockImplementation(
-        async (opts: { method: string; path: string; body?: Record<string, unknown> }) => {
-          calls.push({ method: opts.method, path: opts.path, body: opts.body });
-          if (opts.path === '/media/10928/smxx') return rawMediaWithoutTypeName;
-          if (opts.path === '/mediaType') {
-            const response = nth(mediaTypeResponses, mediaTypeFetches++);
-            if (delayMs > 0) await delay(delayMs);
-            return response;
-          }
-          throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
-        },
-      );
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: Record<string, unknown> }) => {
+        calls.push({ method: opts.method, path: opts.path, body: opts.body });
+        if (opts.path === '/media/10928/smxx') return rawMediaWithoutTypeNameToForceLookup;
+        if (opts.path === '/mediaType') {
+          const response = nth(mediaTypeResponses, mediaTypeFetches++);
+          if (delayMs > 0) await delay(delayMs);
+          return response;
+        }
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
       return calls;
     }
 

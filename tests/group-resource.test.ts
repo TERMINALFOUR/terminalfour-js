@@ -242,29 +242,59 @@ describe('GroupResource', () => {
     expect(group.enabled).toBe(false);
   });
 
-  it('create() resolves member IDs and sends POST', async () => {
-    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
-      if (opts.path === '/user/38') return {
-        id: 38, username: 'admin', firstName: 'Admin', lastName: 'Admin', authLevel: 0, emailAddress: 'a@b.com',
+  describe('create()', () => {
+    const PLACEHOLDER_ID = 0;
+    const REAL_ID = 42;
+    const GROUP_NAME = 'New Group';
+    const ADMIN_USER = { id: 38, username: 'admin', firstName: 'Admin', lastName: 'Admin', authLevel: 0, emailAddress: 'a@b.com' };
+
+    function rawGroup(id: number) {
+      return {
+        id, name: GROUP_NAME, description: 'Desc', membersCount: 1, enabled: true, ldap: false,
+        children: [], groupChildren: [], emailAddress: 'g@b.com', members: [ADMIN_USER],
       };
-      if (opts.method === 'POST' && opts.path === '/group') return {
-        id: 42, name: 'New Group', description: 'Desc', membersCount: 1, enabled: true, ldap: false,
-        children: [], groupChildren: [], emailAddress: 'g@b.com',
-        members: [{ id: 38, username: 'admin', firstName: 'Admin', lastName: 'Admin', authLevel: 0, emailAddress: 'a@b.com' }],
-      };
-      throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+    }
+
+    function mockCreateFlow(listedGroups: Array<{ id: number; name: string }>) {
+      const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
+        calls.push(opts);
+        if (opts.path === '/user/38') return ADMIN_USER;
+        if (opts.method === 'POST' && opts.path === '/group') return rawGroup(PLACEHOLDER_ID);
+        if (opts.method === 'GET' && opts.path === '/groupSearch') {
+          return { groupAllowed: listedGroups.map((g) => ({ ...rawGroup(g.id), name: g.name })) };
+        }
+        if (opts.method === 'GET' && opts.path === `/group/${REAL_ID}`) return rawGroup(REAL_ID);
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+      return calls;
+    }
+
+    it('returns the group with the real id looked up by name', async () => {
+      const calls = mockCreateFlow([{ id: 7, name: 'Other' }, { id: REAL_ID, name: GROUP_NAME }]);
+
+      const group = await resource.create({ name: GROUP_NAME, description: 'Desc', emailAddress: 'g@b.com', members: [38] });
+
+      expect(group.id).toBe(REAL_ID);
+      expect(group.members).toHaveLength(1);
+      expect(calls.some((c) => c.method === 'GET' && c.path === `/group/${REAL_ID}`)).toBe(true);
     });
 
-    const group = await resource.create({
-      name: 'New Group',
-      description: 'Desc',
-      emailAddress: 'g@b.com',
-      members: [38],
+    it('sends the resolved members in the POST body', async () => {
+      const calls = mockCreateFlow([{ id: REAL_ID, name: GROUP_NAME }]);
+
+      await resource.create({ name: GROUP_NAME, members: [38] });
+
+      const post = calls.find((c) => c.method === 'POST' && c.path === '/group');
+      expect((post?.body as { members: Array<{ id: number }> }).members[0].id).toBe(38);
     });
 
-    expect(group.id).toBe(42);
-    expect(group.name).toBe('New Group');
-    expect(group.members).toHaveLength(1);
+    it('throws when the created group cannot be found in the list', async () => {
+      mockCreateFlow([{ id: 7, name: 'Other' }]);
+
+      await expect(resource.create({ name: GROUP_NAME, members: [38] }))
+        .rejects.toThrow(`Group "${GROUP_NAME}" was created but could not be found`);
+    });
   });
 
   it('create() throws if no members', async () => {

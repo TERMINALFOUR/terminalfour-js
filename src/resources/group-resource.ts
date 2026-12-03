@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { AUTH_LEVEL_MAP, assertRequired } from '../utils.js';
+import { AUTH_LEVEL_MAP, assertRequired, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 
 /** Raw group from the API */
 interface RawGroup {
@@ -193,6 +193,18 @@ export class Group {
 /**
  * Resource for group operations.
  */
+/** Options accepted by `groups.update()`. */
+export interface UpdateGroupData {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+  emailAddress?: string;
+}
+
+export const GROUP_UPDATE_OPTIONS = declareUpdateOptions<UpdateGroupData>({
+  name: true, description: true, enabled: true, emailAddress: true,
+});
+
 export class GroupResource {
   private readonly httpClient: HttpClient;
 
@@ -246,12 +258,8 @@ export class GroupResource {
   }
 
   /** Updates a group's properties (immutable pattern). */
-  async update(id: number, data: {
-    name?: string;
-    description?: string;
-    enabled?: boolean;
-    emailAddress?: string;
-  }): Promise<Group> {
+  async update(id: number, data: UpdateGroupData): Promise<Group> {
+    assertKnownKeys(data, GROUP_UPDATE_OPTIONS, 'groups.update()');
     const group = await this.get(id);
     if (data.name !== undefined) group.name = data.name;
     if (data.description !== undefined) group.description = data.description;
@@ -269,7 +277,11 @@ export class GroupResource {
     });
   }
 
-  /** Creates a new group. Members are specified by user ID. */
+  /**
+   * Creates a new group. Members are specified by user ID.
+   * The create response carries a placeholder id of 0, so the new group is
+   * located by name via list() and re-fetched with its real id.
+   */
   async create(data: {
     name: string;
     description?: string;
@@ -277,9 +289,7 @@ export class GroupResource {
     members: number[];
     enabled?: boolean;
   }): Promise<Group> {
-    if (!data.name?.trim()) {
-      throw new Error('Group name is required');
-    }
+    assertRequired(data.name, 'Group name');
     if (!data.members?.length) {
       throw new Error('A group must have at least one member');
     }
@@ -307,7 +317,7 @@ export class GroupResource {
       }),
     );
 
-    const raw = await this.httpClient.request<RawGroup>({
+    await this.httpClient.request<RawGroup>({
       method: 'POST',
       path: '/group',
       body: {
@@ -321,6 +331,14 @@ export class GroupResource {
       },
     });
 
-    return new Group(raw, this.httpClient);
+    return this.get(await this.findIdByName(data.name));
+  }
+
+  private async findIdByName(name: string): Promise<number> {
+    const created = (await this.list()).find((g) => g.name === name);
+    if (!created) {
+      throw new Error(`Group "${name}" was created but could not be found`);
+    }
+    return created.id;
   }
 }

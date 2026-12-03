@@ -18,9 +18,11 @@ Use `t4.contentTypes` to inspect and manage content type fields and layouts.
 ```typescript
 const types = await t4.contentTypes.list();
 for (const contentType of types) {
-  console.log(contentType.id, contentType.name, Object.keys(contentType.fields).length);
+  console.log(contentType.id, contentType.name, contentType.description);
 }
 ```
+
+`list()` returns lightweight summaries (`ContentTypeSummary`) with only `id`, `name` and `description`. Summaries have no `fields`, `minUserLevel`, `workflow`, `sharedGroups`, `primaryGroup` or `directEdit`, and cannot be saved or have fields added or removed. Use `get(id)` to read those or edit a content type.
 
 ### Get a content type
 
@@ -214,6 +216,8 @@ The editor name must exist on the T4 instance. An invalid name produces an error
 ## Update a content type
 
 ### Direct update
+
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `minUserLevel`, `workflow`, `directEdit`, `sharedGroups`, `primaryGroup`, `addFields`, `updateFields`, `removeFields`. Entries in `addFields` and `updateFields` are checked the same way.
 
 ```typescript
 await t4.contentTypes.update(44, {
@@ -439,6 +443,8 @@ await contentType.layouts.create({
 Processor options are `'handlebars'`, `'t4-tags'`, and `'programmable-layouts'`. The default is `'handlebars'`. The SDK enforces unique layout names. `name` is required (throws `Layout name is required` if empty); `code` is optional and may be empty. Renaming a layout to an empty string on update is rejected.
 
 ### Direct update
+
+Unknown options throw before any request is sent. Supported options: `name`, `code`, `syntax`, `processor`, `extension`.
 
 ```typescript
 await contentType.layouts.update('text/html', {

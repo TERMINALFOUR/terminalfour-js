@@ -51,6 +51,7 @@ import type {
 
   // Content types
   ContentTypeData,
+  ContentTypeSummary,
   ContentTypeFieldDef,
 
   // Sections

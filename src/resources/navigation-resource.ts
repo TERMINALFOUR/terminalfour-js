@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup } from '../utils.js';
+import { readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 
 /** SDK-friendly navigation type codes (consistent kebab-case) */
 export type NavigationType =
@@ -82,6 +82,9 @@ export interface NavigationSummary {
   type: NavigationType;
   typeName: string;
   enabled: boolean;
+  /** Owning group ID. `0` means no primary group. */
+  primaryGroup: number;
+  sharedGroups: number[];
 }
 
 /** Raw API response shape from GET /navigation */
@@ -92,6 +95,8 @@ interface RawNavigationListItem {
   navigationType: string;
   navigationTypeName: string;
   navigationEnabled: boolean;
+  primaryGroup?: RawPrimaryGroup;
+  sharedGroups?: Array<{ id: number }>;
   [key: string]: unknown;
 }
 
@@ -1889,6 +1894,11 @@ function collectMicrositeIds(channels: ChannelListItem[]): Set<number> {
  * Resource for navigation object operations.
  * Accessible via `t4.navigation`.
  */
+export const NAVIGATION_UPDATE_OPTIONS = declareUpdateOptions<UpdateNavigationData>({
+  name: true, description: true, enabled: true, previewEnabled: true, cachingEnabled: true,
+  primaryGroup: true, sharedGroups: true, properties: true,
+});
+
 export class NavigationResource {
   private readonly httpClient: HttpClient;
 
@@ -1915,6 +1925,8 @@ export class NavigationResource {
         type: sdkType,
         typeName: item.navigationTypeName || NAVIGATION_TYPE_NAMES[sdkType] || item.navigationType,
         enabled: item.navigationEnabled,
+        primaryGroup: readPrimaryGroup(item.primaryGroup),
+        sharedGroups: readSharedGroups(item.sharedGroups),
       };
     });
 
@@ -2044,6 +2056,7 @@ export class NavigationResource {
    * changed after creation.
    */
   async update(id: number, data: UpdateNavigationData): Promise<NavigationObject> {
+    assertKnownKeys(data, NAVIGATION_UPDATE_OPTIONS, 'navigation.update()');
     const nav = await this.get(id);
 
     if (data.name !== undefined) {

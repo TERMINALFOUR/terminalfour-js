@@ -24,6 +24,8 @@ Each `NavigationSummary` contains:
 | `type` | `string` | Type code listed below |
 | `typeName` | `string` | Human-readable type name |
 | `enabled` | `boolean` | Whether the navigation is active |
+| `primaryGroup` | `number` | Owning group ID (`0` = none) |
+| `sharedGroups` | `number[]` | Shared group IDs |
 
 ## Get a navigation object
 
@@ -81,6 +83,8 @@ await t4.navigation.create({
 ## Update a navigation object
 
 ### Direct update
+
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `enabled`, `previewEnabled`, `cachingEnabled`, `primaryGroup`, `sharedGroups`, `properties`.
 
 ```typescript
 const navigation = await t4.navigation.update(181, {

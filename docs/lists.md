@@ -6,10 +6,12 @@ Use `t4.lists` to manage list definitions and their items.
 
 ```typescript
 const lists = await t4.lists.list();
-// [{ id: 71, name: 'Sizes', description: 'Size options' }]
+// [{ id: 71, name: 'Sizes', description: 'Size options', primaryGroup: 1, sharedGroups: [34, 40] }]
 
 const list = await t4.lists.get(71);
 ```
+
+Each summary has `id`, `name`, `description`, `primaryGroup` (owning group ID, `0` = none) and `sharedGroups` (shared group IDs), so you can filter by group without calling `get()` for every list.
 
 | Property | Example |
 |---|---|
@@ -54,6 +56,8 @@ const newList = await t4.lists.create({
 ## Update a list
 
 ### Direct update
+
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `isForcedLanguage`, `isDefaultLanguage`, `primaryGroup`, `sharedGroups`.
 
 ```typescript
 await t4.lists.update(71, {
