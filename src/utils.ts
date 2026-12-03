@@ -318,6 +318,32 @@ export function assertNotEmptyIfPresent(value: string | null | undefined, label:
 }
 
 /**
+ * Declares the supported options of an `update()` method from a record keyed by
+ * every property of its options type. The record form makes the compiler reject
+ * a missing or extra key, so the runtime check and the type cannot drift apart.
+ */
+export function declareUpdateOptions<T extends object>(options: Record<keyof T, true>): readonly string[] {
+  return Object.keys(options);
+}
+
+/**
+ * Throws before any request when `data` holds a key outside `allowed`, so a
+ * misspelt or unsupported `update()` option fails loudly instead of resolving
+ * as a silent no-op. `context` names the call, e.g. `section.update()`.
+ */
+export function assertKnownKeys(
+  data: object,
+  allowed: readonly string[],
+  context: string,
+): void {
+  const unknown = Object.keys(data).filter((key) => !allowed.includes(key));
+  if (unknown.length === 0) return;
+  const noun = unknown.length === 1 ? 'option' : 'options';
+  const listed = unknown.map((key) => `"${key}"`).join(', ');
+  throw new Error(`Unknown ${noun} ${listed} for ${context}. Supported options: ${allowed.join(', ')}`);
+}
+
+/**
  * Makes `name` unique against `existingNames` by appending ` (n)`, mirroring the
  * T4 UI's content-type naming (issue #52).
  *

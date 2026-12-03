@@ -1,6 +1,6 @@
 import { HttpClient } from './http-client.js';
 import { ContentDTO } from './types.js';
-import { DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired } from './utils.js';
+import { DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertKnownKeys, declareUpdateOptions } from './utils.js';
 
 /** Config endpoint response shape */
 interface ConfigResponse {
@@ -37,6 +37,8 @@ interface HandlebarsResourceConfig {
   contentTypeIdOptionName: string;
   /** The element name that holds the code (e.g. 'function code' or 'code') */
   codeElementName: string;
+  /** Property name on `Handlebars` that exposes this resource, used in error messages (`helpers` or `partials`) */
+  namespace: 'helpers' | 'partials';
   /** Display name for error messages (e.g. 'Helper' or 'Partial') */
   displayName: string;
 }
@@ -138,6 +140,14 @@ export class HandlebarsItem {
  * Generic resource for managing Handlebars content items (helpers or partials).
  * Both share the same pattern: content in a hidden section with name + code fields.
  */
+/** Options accepted by `handlebars.helpers.update()` and `handlebars.partials.update()`. */
+export interface UpdateHandlebarsItemData {
+  name?: string;
+  code?: string;
+}
+
+export const HANDLEBARS_UPDATE_OPTIONS = declareUpdateOptions<UpdateHandlebarsItemData>({ name: true, code: true });
+
 export class HandlebarsContentResource {
   private readonly httpClient: HttpClient;
   private readonly config: HandlebarsResourceConfig;
@@ -327,7 +337,8 @@ export class HandlebarsContentResource {
    * Updates an item's name and/or code (immutable pattern).
    * Accepts a name or ID. Fetches existing, merges changes, saves. Always approved.
    */
-  async update(nameOrId: string | number, data: { name?: string; code?: string }): Promise<HandlebarsItem> {
+  async update(nameOrId: string | number, data: UpdateHandlebarsItemData): Promise<HandlebarsItem> {
+    assertKnownKeys(data, HANDLEBARS_UPDATE_OPTIONS, `handlebars.${this.config.namespace}.update()`);
     const item = await this.get(nameOrId);
     if (data.name !== undefined) item.name = data.name;
     if (data.code !== undefined) item.code = data.code;
@@ -393,6 +404,7 @@ export class Handlebars {
       contentTypeIdConfigPath: '/config/handlebars.helpersContentTypeId',
       contentTypeIdOptionName: 'handlebars.helpersContentTypeId',
       codeElementName: 'function code',
+      namespace: 'helpers',
       displayName: 'Helper',
     });
 
@@ -402,6 +414,7 @@ export class Handlebars {
       contentTypeIdConfigPath: '/config/handlebars.partialsContentTypeId',
       contentTypeIdOptionName: 'handlebars.partialsContentTypeId',
       codeElementName: 'code',
+      namespace: 'partials',
       displayName: 'Partial',
     });
   }

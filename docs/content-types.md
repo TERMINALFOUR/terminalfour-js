@@ -217,6 +217,8 @@ The editor name must exist on the T4 instance. An invalid name produces an error
 
 ### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `minUserLevel`, `workflow`, `directEdit`, `sharedGroups`, `primaryGroup`, `addFields`, `updateFields`, `removeFields`. Entries in `addFields` and `updateFields` are checked the same way.
+
 ```typescript
 await t4.contentTypes.update(44, {
   name: 'Renamed',
@@ -441,6 +443,8 @@ await contentType.layouts.create({
 Processor options are `'handlebars'`, `'t4-tags'`, and `'programmable-layouts'`. The default is `'handlebars'`. The SDK enforces unique layout names. `name` is required (throws `Layout name is required` if empty); `code` is optional and may be empty. Renaming a layout to an empty string on update is rejected.
 
 ### Direct update
+
+Unknown options throw before any request is sent. Supported options: `name`, `code`, `syntax`, `processor`, `extension`.
 
 ```typescript
 await contentType.layouts.update('text/html', {

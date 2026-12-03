@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { parseElementKey, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn } from '../utils.js';
+import { parseElementKey, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 
 /** Symbol used to restrict _initCustomFields() access to UserResource.get() in this module */
 const INIT_CUSTOM_FIELDS = Symbol('User.initCustomFields');
@@ -308,6 +308,25 @@ export class User {
 /**
  * Resource for user operations.
  */
+/** Options accepted by `users.update()`. */
+export interface UpdateUserData {
+  username?: string;
+  firstName?: string;
+  lastName?: string;
+  emailAddress?: string;
+  userLevel?: string;
+  defaultLanguage?: string;
+  enabled?: boolean;
+  password?: string;
+  authMethods?: AuthMethods;
+  customFields?: Record<string, unknown>;
+}
+
+export const USER_UPDATE_OPTIONS = declareUpdateOptions<UpdateUserData>({
+  username: true, firstName: true, lastName: true, emailAddress: true, userLevel: true,
+  defaultLanguage: true, enabled: true, password: true, authMethods: true, customFields: true,
+});
+
 export class UserResource {
   private readonly httpClient: HttpClient;
 
@@ -347,18 +366,8 @@ export class UserResource {
   }
 
   /** Updates a user's properties (immutable pattern). */
-  async update(id: number, data: {
-    username?: string;
-    firstName?: string;
-    lastName?: string;
-    emailAddress?: string;
-    userLevel?: string;
-    defaultLanguage?: string;
-    enabled?: boolean;
-    password?: string;
-    authMethods?: AuthMethods;
-    customFields?: Record<string, unknown>;
-  }): Promise<User> {
+  async update(id: number, data: UpdateUserData): Promise<User> {
+    assertKnownKeys(data, USER_UPDATE_OPTIONS, 'users.update()');
     const user = await this.get(id);
     if (data.username !== undefined) user.username = data.username;
     if (data.firstName !== undefined) user.firstName = data.firstName;
