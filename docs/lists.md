@@ -55,6 +55,8 @@ const newList = await t4.lists.create({
 
 ### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `isForcedLanguage`, `isDefaultLanguage`, `primaryGroup`, `sharedGroups`.
+
 ```typescript
 await t4.lists.update(71, {
   name: 'Renamed',

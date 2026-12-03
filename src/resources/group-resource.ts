@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { AUTH_LEVEL_MAP, assertRequired } from '../utils.js';
+import { AUTH_LEVEL_MAP, assertRequired, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 
 /** Raw group from the API */
 interface RawGroup {
@@ -193,6 +193,18 @@ export class Group {
 /**
  * Resource for group operations.
  */
+/** Options accepted by `groups.update()`. */
+export interface UpdateGroupData {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+  emailAddress?: string;
+}
+
+export const GROUP_UPDATE_OPTIONS = declareUpdateOptions<UpdateGroupData>({
+  name: true, description: true, enabled: true, emailAddress: true,
+});
+
 export class GroupResource {
   private readonly httpClient: HttpClient;
 
@@ -246,12 +258,8 @@ export class GroupResource {
   }
 
   /** Updates a group's properties (immutable pattern). */
-  async update(id: number, data: {
-    name?: string;
-    description?: string;
-    enabled?: boolean;
-    emailAddress?: string;
-  }): Promise<Group> {
+  async update(id: number, data: UpdateGroupData): Promise<Group> {
+    assertKnownKeys(data, GROUP_UPDATE_OPTIONS, 'groups.update()');
     const group = await this.get(id);
     if (data.name !== undefined) group.name = data.name;
     if (data.description !== undefined) group.description = data.description;

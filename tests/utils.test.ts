@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet } from '../src/utils.js';
+import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet } from '../src/utils.js';
 
 describe('resolveLanguage', () => {
   it('returns override when provided', () => {
@@ -679,5 +679,40 @@ describe('suffixNameForUniqueness', () => {
 
   it('trims existing names before comparing', () => {
     expect(suffixNameForUniqueness('News Article', ['  News Article  '])).toBe('News Article (1)');
+  });
+});
+
+describe('assertKnownKeys', () => {
+  const allowed = ['name', 'show', 'status', 'customFields'];
+
+  it('accepts a subset of the allowed keys', () => {
+    expect(() => assertKnownKeys({ name: 'x', show: true }, allowed, 'section.update()')).not.toThrow();
+  });
+
+  it('accepts an empty object', () => {
+    expect(() => assertKnownKeys({}, allowed, 'section.update()')).not.toThrow();
+  });
+
+  it('names the unknown key, the call and the supported options', () => {
+    expect(() => assertKnownKeys({ outputUri: 'new-uri' }, allowed, 'section.update()')).toThrow(
+      'Unknown option "outputUri" for section.update(). Supported options: name, show, status, customFields',
+    );
+  });
+
+  it('names every unknown key when there are several', () => {
+    expect(() => assertKnownKeys({ name: 'x', a: 1, b: 2 }, allowed, 'section.update()')).toThrow(
+      'Unknown options "a", "b" for section.update()',
+    );
+  });
+
+  it('treats a key set to undefined as present', () => {
+    expect(() => assertKnownKeys({ outputUri: undefined }, allowed, 'section.update()')).toThrow('Unknown option "outputUri"');
+  });
+});
+
+describe('declareUpdateOptions', () => {
+  it('returns the keys of the declared record', () => {
+    interface Options { name?: string; show?: boolean }
+    expect(declareUpdateOptions<Options>({ name: true, show: true })).toEqual(['name', 'show']);
   });
 });

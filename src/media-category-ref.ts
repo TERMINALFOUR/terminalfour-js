@@ -1,6 +1,6 @@
 import { HttpClient } from './http-client.js';
 import { LanguageOption } from './types.js';
-import { resolveLanguage, formatFileSize, STATUS_MAP } from './utils.js';
+import { resolveLanguage, formatFileSize, STATUS_MAP, assertKnownKeys, declareUpdateOptions } from './utils.js';
 import { MediaCategoryItem } from './models/media-category-item.js';
 
 /** Raw media category response from the API */
@@ -60,6 +60,13 @@ interface MediaListResponse {
  *
  * Usage: `t4.mediaCategory(367).list()`
  */
+/** Options accepted by `mediaCategory(id).update()`. */
+export interface UpdateMediaCategoryData {
+  name: string;
+}
+
+export const MEDIA_CATEGORY_UPDATE_OPTIONS = declareUpdateOptions<UpdateMediaCategoryData>({ name: true });
+
 export class MediaCategoryRef {
   private readonly httpClient: HttpClient;
   private readonly categoryId: number;
@@ -102,7 +109,8 @@ export class MediaCategoryRef {
    * merges the change, and PUTs the full body back.
    * Returns the updated MediaCategoryItem.
    */
-  async update(data: { name: string }, options?: LanguageOption): Promise<MediaCategoryItem> {
+  async update(data: UpdateMediaCategoryData, options?: LanguageOption): Promise<MediaCategoryItem> {
+    assertKnownKeys(data, MEDIA_CATEGORY_UPDATE_OPTIONS, 'mediaCategory.update()');
     if (!data.name?.trim()) {
       throw new Error('Media category name is required');
     }

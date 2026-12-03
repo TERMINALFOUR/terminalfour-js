@@ -6,7 +6,7 @@ import {
   AddSectionData,
   ApiSectionDTO,
 } from './types.js';
-import { resolveLanguage, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength } from './utils.js';
+import { resolveLanguage, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions } from './utils.js';
 import { ContentResource } from './resources/content-resource.js';
 import { SectionItem } from './models/section-item.js';
 import { SubsectionList } from './models/subsection-list.js';
@@ -249,6 +249,18 @@ async function resolveMetaDataTypeId(httpClient: HttpClient, sectionMetaDataType
  * Provides content operations, section metadata, hierarchy navigation,
  * child section creation, and deletion — all from a single entry point.
  */
+/** Options accepted by `section(id).update()`. */
+export interface UpdateSectionData {
+  name?: string;
+  show?: boolean;
+  status?: 'approved' | 'pending' | 'inactive';
+  customFields?: Record<string, unknown>;
+}
+
+export const SECTION_UPDATE_OPTIONS = declareUpdateOptions<UpdateSectionData>({
+  name: true, show: true, status: true, customFields: true,
+});
+
 export class SectionRef {
   readonly content: ContentResource;
 
@@ -1287,9 +1299,10 @@ export class SectionRef {
    * Returns the updated SectionItem.
    */
   async update(
-    data: { name?: string; show?: boolean; status?: 'approved' | 'pending' | 'inactive'; customFields?: Record<string, unknown> },
+    data: UpdateSectionData,
     options?: LanguageOption,
   ): Promise<SectionItem> {
+    assertKnownKeys(data, SECTION_UPDATE_OPTIONS, 'section.update()');
     // This path PUTs directly (it does not go through SectionItem.save()), so
     // guard the name here. Present-only: omitting name is valid, but setting it
     // blank is not.

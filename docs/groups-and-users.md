@@ -45,6 +45,8 @@ A group requires at least one member. `create()` returns the group with its real
 
 #### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `enabled`, `emailAddress`.
+
 ```typescript
 await t4.groups.update(1, { name: 'Renamed', enabled: false });
 ```
@@ -136,6 +138,8 @@ await t4.users.create({
 ### Update a user
 
 #### Direct update
+
+Unknown options throw before any request is sent. Supported options: `username`, `firstName`, `lastName`, `emailAddress`, `userLevel`, `defaultLanguage`, `enabled`, `password`, `authMethods`, `customFields`.
 
 ```typescript
 await t4.users.update(30, {
