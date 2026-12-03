@@ -425,8 +425,24 @@ const layouts = await contentType.layouts.list();
 const layout = await contentType.layouts.get('text/html');
 console.log(layout.name);         // 'text/html'
 console.log(layout.code);         // '<h1>{{Title}}</h1>'
+console.log(layout.syntax);       // 'HTML/XML'
+console.log(layout.processor);    // 'handlebars'
+console.log(layout.extension);    // 'html' ('' = None)
 console.log(layout.lastModified); // Date
 ```
+
+A processor outside `'t4-tags'`, `'handlebars'` and `'programmable-layouts'` reads as its Terminalfour name, or `unknown (<id>)`.
+
+### List the valid choices
+
+`layouts.options()` returns what your instance accepts for `syntax`, `processor` and `extension`, for example to fill a form. `''` (None) is always a valid extension and is not listed. The lists are cached for five minutes, and `t4.clearCache()` clears them.
+
+```typescript
+const options = await contentType.layouts.options();
+// { syntaxes: ['HTML/XML', 'JSON'], processors: ['t4-tags', 'handlebars', 'programmable-layouts'], extensions: ['html', 'json'] }
+```
+
+Content layouts and page layouts use different processors, so each has its own `options()`.
 
 ### Create a layout
 
@@ -440,7 +456,7 @@ await contentType.layouts.create({
 });
 ```
 
-Processor options are `'handlebars'`, `'t4-tags'`, and `'programmable-layouts'`. The default is `'handlebars'`. The SDK enforces unique layout names. `name` is required (throws `Layout name is required` if empty); `code` is optional and may be empty. Renaming a layout to an empty string on update is rejected.
+Processor options are `'handlebars'`, `'t4-tags'`, and `'programmable-layouts'`. The default is `'handlebars'`. The SDK enforces unique layout names. `name` is required (throws `Layout name is required` if empty); `code` is optional and may be empty. Renaming a layout to an empty string is rejected on `update()` and `save()` (`Layout name is required`).
 
 ### Direct update
 
@@ -459,8 +475,11 @@ await contentType.layouts.update('text/html', {
 const layout = await contentType.layouts.get('text/html');
 layout.code = '<div>Updated</div>';
 layout.name = 'text/renamed';
+layout.processor = 't4-tags';
 await layout.save();
 ```
+
+`update()` and `save()` use the same code path. `syntax`, `processor` and `extension` are validated against the instance only when you change them, and an invalid value throws with the valid options listed (`Unknown processor "x". Valid options: ...`). If a lookup fails, the error is `Could not validate ...` with the original error as `error.cause`. A layout with an unmapped processor can still have other fields saved.
 
 ### Delete a layout
 
