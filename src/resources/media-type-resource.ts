@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { formatFileSize, parseFileSize, assertRequired } from '../utils.js';
+import { formatFileSize, parseFileSize, assertRequired, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 
 /** Layout (formatter) for a media type */
 export interface MediaTypeLayout {
@@ -165,6 +165,21 @@ type SizeInput = number | string | null;
  * Resource for media type operations.
  * Accessible via `t4.mediaTypes`.
  */
+/** Options accepted by `mediaTypes.update()`. */
+export interface UpdateMediaTypeData {
+  name?: string;
+  extensions?: string[];
+  binary?: boolean;
+  parseForTags?: boolean;
+  maxSize?: SizeInput;
+  layouts?: MediaTypeLayout[];
+  defaultLayout?: string;
+}
+
+export const MEDIA_TYPE_UPDATE_OPTIONS = declareUpdateOptions<UpdateMediaTypeData>({
+  name: true, extensions: true, binary: true, parseForTags: true, maxSize: true, layouts: true, defaultLayout: true,
+});
+
 export class MediaTypeResource {
   private readonly httpClient: HttpClient;
 
@@ -191,15 +206,8 @@ export class MediaTypeResource {
   }
 
   /** Updates a media type's properties (immutable pattern). */
-  async update(id: number, data: {
-    name?: string;
-    extensions?: string[];
-    binary?: boolean;
-    parseForTags?: boolean;
-    maxSize?: SizeInput;
-    layouts?: MediaTypeLayout[];
-    defaultLayout?: string;
-  }): Promise<MediaType> {
+  async update(id: number, data: UpdateMediaTypeData): Promise<MediaType> {
+    assertKnownKeys(data, MEDIA_TYPE_UPDATE_OPTIONS, 'mediaTypes.update()');
     const mt = await this.get(id);
     if (data.name !== undefined) mt.name = data.name;
     if (data.extensions !== undefined) mt.extensions = data.extensions;
