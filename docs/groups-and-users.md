@@ -45,11 +45,14 @@ A group requires at least one member. `create()` returns the group with its real
 
 #### Direct update
 
-Unknown options throw before any request is sent. Supported options: `name`, `description`, `enabled`, `emailAddress`.
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `enabled`, `emailAddress`, `addMembers`, `removeMembers`.
 
 ```typescript
 await t4.groups.update(1, { name: 'Renamed', enabled: false });
+await t4.groups.update(1, { addMembers: [62, 63], removeMembers: [66] });
 ```
+
+`addMembers` and `removeMembers` take user ids and behave like the mutable methods: unknown users and removing every member throw before anything is written.
 
 #### Mutable item
 
@@ -61,7 +64,7 @@ group.removeMembers([66]);
 await group.save();
 ```
 
-After `save()`, the SDK refreshes `members` to reflect the changes.
+After `save()`, the SDK refreshes `members` to reflect the changes. `t4.groups.update()` accepts the same `addMembers` and `removeMembers` options.
 
 ### Delete a group
 

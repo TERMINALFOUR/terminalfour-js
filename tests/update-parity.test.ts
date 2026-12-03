@@ -54,13 +54,12 @@ const specs: ParitySpec[] = [
     mutableClass: 'List',
     sourceFile: 'src/resources/list-resource.ts',
     updateOptions: LIST_UPDATE_OPTIONS,
-    knownGaps: { items: '#75', addItem: '#75', removeItem: '#75' },
+    mutatorOptions: { items: 'updateItems', addItem: 'addItems', removeItem: 'removeItems', updateItem: 'updateItems' },
   },
   {
     mutableClass: 'Group',
     sourceFile: 'src/resources/group-resource.ts',
     updateOptions: GROUP_UPDATE_OPTIONS,
-    knownGaps: { addMembers: '#75', removeMembers: '#75' },
   },
   {
     mutableClass: 'User',

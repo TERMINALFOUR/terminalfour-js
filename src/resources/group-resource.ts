@@ -199,11 +199,18 @@ export interface UpdateGroupData {
   description?: string;
   enabled?: boolean;
   emailAddress?: string;
+  addMembers?: number[];
+  removeMembers?: number[];
 }
 
 export const GROUP_UPDATE_OPTIONS = declareUpdateOptions<UpdateGroupData>({
-  name: true, description: true, enabled: true, emailAddress: true,
+  name: true, description: true, enabled: true, emailAddress: true, addMembers: true, removeMembers: true,
 });
+
+function assertUserIds(userIds: unknown[] | undefined, option: string): void {
+  const allValid = userIds === undefined || userIds.every((id) => Number.isInteger(id));
+  if (!allValid) throw new Error(`${option} must be an array of user ids (numbers)`);
+}
 
 export class GroupResource {
   private readonly httpClient: HttpClient;
@@ -260,11 +267,15 @@ export class GroupResource {
   /** Updates a group's properties (immutable pattern). */
   async update(id: number, data: UpdateGroupData): Promise<Group> {
     assertKnownKeys(data, GROUP_UPDATE_OPTIONS, 'groups.update()');
+    assertUserIds(data.addMembers, 'addMembers');
+    assertUserIds(data.removeMembers, 'removeMembers');
     const group = await this.get(id);
     if (data.name !== undefined) group.name = data.name;
     if (data.description !== undefined) group.description = data.description;
     if (data.enabled !== undefined) group.enabled = data.enabled;
     if (data.emailAddress !== undefined) group.emailAddress = data.emailAddress;
+    if (data.removeMembers) group.removeMembers(data.removeMembers);
+    if (data.addMembers) group.addMembers(data.addMembers);
     await group.save();
     return group;
   }

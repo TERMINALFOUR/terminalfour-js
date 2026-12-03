@@ -330,6 +330,113 @@ describe('ListResource', () => {
     expect(list.isForcedLanguage).toBe(true);
   });
 
+  describe('update() with items', () => {
+    const LIST_ID = 71;
+    const rawList = () => ({
+      id: LIST_ID, name: 'Sizes', description: '', language: 'en',
+      items: [
+        { id: 1, name: 'Small', value: 's', sequence: 1, listId: LIST_ID, sublist: 0, isSelected: false },
+        { id: 2, name: 'Medium', value: 'm', sequence: 2, listId: LIST_ID, sublist: 0, isSelected: true },
+        { id: 3, name: 'Obsolete', value: 'o', sequence: 3, listId: LIST_ID, sublist: 0, isSelected: false },
+      ],
+    });
+    const requestMock = () => http.request as ReturnType<typeof vi.fn>;
+    const putCalls = () => requestMock().mock.calls.filter(([opts]) => opts.method === 'PUT');
+    const putBody = () => putCalls()[0][0].body;
+
+    beforeEach(() => {
+      requestMock().mockImplementation(async (opts: { method: string }) => {
+        if (opts.method === 'GET') return rawList();
+        return undefined;
+      });
+    });
+
+    async function mutableBody(change: (list: Awaited<ReturnType<typeof resource.get>>) => void) {
+      const list = await resource.get(LIST_ID);
+      change(list);
+      await list.save();
+      const body = putBody();
+      requestMock().mockClear();
+      return body;
+    }
+
+    it('addItems sends the same body as addItem followed by save()', async () => {
+      const item = { name: 'Large', value: 'l', selected: true, sublistId: 72 };
+      const expected = await mutableBody((list) => list.addItem(item));
+      await resource.update(LIST_ID, { addItems: [item] });
+      expect(putBody()).toEqual(expected);
+    });
+
+    it('removeItems sends the same body as removeItem followed by save()', async () => {
+      const expected = await mutableBody((list) => list.removeItem('Obsolete'));
+      await resource.update(LIST_ID, { removeItems: ['Obsolete'] });
+      expect(putBody()).toEqual(expected);
+    });
+
+    it('updateItems changes value and selected while keeping the item id and position', async () => {
+      await resource.update(LIST_ID, { updateItems: [{ name: 'Medium', value: 'md', selected: false }] });
+      const medium = putBody().items[1];
+      expect(medium).toMatchObject({ id: '2', name: 'Medium', value: 'md', isSelected: false, sequence: 2 });
+    });
+
+    it('updateItems leaves omitted properties unchanged', async () => {
+      await resource.update(LIST_ID, { updateItems: [{ name: 'Medium', value: 'md' }] });
+      expect(putBody().items[1]).toMatchObject({ value: 'md', isSelected: true });
+    });
+
+    it('updateItems sets and clears sublistId', async () => {
+      await resource.update(LIST_ID, { updateItems: [{ name: 'Small', sublistId: 72 }] });
+      expect(putBody().items[0].sublist).toBe('72');
+      requestMock().mockClear();
+      await resource.update(LIST_ID, { updateItems: [{ name: 'Small', sublistId: 0 }] });
+      expect(putBody().items[0].sublist).toBe('0');
+    });
+
+    it('applies removals, then updates, then additions', async () => {
+      await resource.update(LIST_ID, {
+        addItems: [{ name: 'Obsolete', value: 'new' }],
+        removeItems: ['Obsolete'],
+        updateItems: [{ name: 'Small', value: 'sm' }],
+      });
+      const items = putBody().items;
+      expect(items.map((i: { name: string }) => i.name)).toEqual(['Small', 'Medium', 'Obsolete']);
+      expect(items[0].value).toBe('sm');
+      expect(items[2]).toMatchObject({ id: '0', value: 'new' });
+    });
+
+    it('throws for an unknown name in updateItems without writing', async () => {
+      await expect(resource.update(LIST_ID, { updateItems: [{ name: 'Nope', value: 'x' }] })).rejects.toThrow('List item "Nope" not found');
+      expect(putCalls()).toHaveLength(0);
+    });
+
+    it('throws for an unknown name in removeItems without writing', async () => {
+      await expect(resource.update(LIST_ID, { removeItems: ['Nope'] })).rejects.toThrow('List item "Nope" not found');
+      expect(putCalls()).toHaveLength(0);
+    });
+
+    it('throws for duplicate names in addItems without writing', async () => {
+      const duplicates = [{ name: 'Large', value: 'l' }, { name: 'Large', value: 'l2' }];
+      await expect(resource.update(LIST_ID, { addItems: duplicates })).rejects.toThrow('already exists');
+      expect(putCalls()).toHaveLength(0);
+    });
+
+    it('throws for an empty name in addItems without writing', async () => {
+      await expect(resource.update(LIST_ID, { addItems: [{ name: ' ', value: 'x' }] })).rejects.toThrow('List item name is required');
+      expect(putCalls()).toHaveLength(0);
+    });
+
+    it('rejects an unsupported key in an updateItems entry', async () => {
+      const entry = { name: 'Small', rename: 'Tiny' } as never;
+      await expect(resource.update(LIST_ID, { updateItems: [entry] })).rejects.toThrow('rename');
+      expect(requestMock()).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unsupported top-level key', async () => {
+      await expect(resource.update(LIST_ID, { items: [] } as never)).rejects.toThrow('items');
+      expect(requestMock()).not.toHaveBeenCalled();
+    });
+  });
+
   it('create() sends POST and returns a List', async () => {
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string }) => {
       if (opts.method === 'POST') return {
