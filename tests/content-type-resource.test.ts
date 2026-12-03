@@ -18,7 +18,7 @@ describe('ContentTypeResource', () => {
   });
 
   const LIST_PATH = '/contenttype?excludeElements=true';
-  const SUMMARY_ONLY_MEMBERS = ['fields', 'save', 'addField', 'removeField', 'layouts', 'minUserLevel', 'primaryGroup', 'directEdit'];
+  const SUMMARY_ONLY_MEMBERS = ['fields', 'save', 'addField', 'removeField', 'layouts', 'minUserLevel', 'workflow', 'sharedGroups', 'primaryGroup', 'directEdit'];
   const listedContentType = {
     id: 1, name: 'Article', alias: 'Article Alias', description: 'A news article',
     workflow: 7, sharedGroups: [{ id: 4 }, { id: 5 }],
@@ -34,7 +34,7 @@ describe('ContentTypeResource', () => {
     mockListResponse([listedContentType]);
     const result = await resource.list();
     expect(result).toEqual([{
-      id: 1, name: 'Article Alias', description: 'A news article', workflow: 7, sharedGroups: [4, 5],
+      id: 1, name: 'Article Alias', description: 'A news article',
     }]);
   });
   it.each(SUMMARY_ONLY_MEMBERS)('list() items have no %s', async (member) => {
@@ -69,6 +69,8 @@ describe('ContentTypeResource', () => {
     });
     const result = await resource.get(1);
     expect(result.minUserLevel).toEqual(expect.any(String));
+    expect(result.workflow).toBe(7);
+    expect(result.sharedGroups).toEqual([4, 5]);
     expect(result.primaryGroup).toBe(9);
     expect(result.directEdit).toBe(false);
   });

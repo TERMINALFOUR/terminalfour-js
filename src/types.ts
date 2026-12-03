@@ -168,16 +168,16 @@ export interface ContentTypeSummary {
   id: number;
   name: string;
   description: string;
-  workflow: number;
-  sharedGroups: number[];
 }
 
 /**
  * Full content type definition, including its element definitions.
- * `minUserLevel`, `primaryGroup` and `directEdit` are only returned by `GET /contenttype/{id}`, so they are absent from `ContentTypeSummary`.
+ * The summary carries only identity, so every other property is read from `GET /contenttype/{id}`.
  */
 export interface ContentTypeData extends ContentTypeSummary {
   minUserLevel: string;
+  workflow: number;
+  sharedGroups: number[];
   primaryGroup: number;
   directEdit: boolean;
   fields: Record<string, ContentTypeFieldDef>;
