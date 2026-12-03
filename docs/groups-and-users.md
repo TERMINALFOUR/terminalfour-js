@@ -156,6 +156,15 @@ if (user.customFields) {
 await user.save();
 ```
 
+#### Custom fields
+
+`user.customFields` is `null` when the Terminalfour instance has no user custom fields configured, so check it before assigning.
+
+Custom fields are never dropped silently:
+
+- `save()` and `update()` throw when a custom field name does not match a configured field. The error names the field and lists the valid names: `Unknown user custom field "Departmnet". Valid fields are: Department, Office`.
+- `update(id, { customFields })` throws `No user custom fields are configured on this Terminalfour instance` when none are configured. Nothing is saved.
+
 ### Delete a user
 
 ```typescript
