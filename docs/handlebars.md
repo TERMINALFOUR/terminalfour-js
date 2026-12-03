@@ -57,6 +57,8 @@ const helper = await t4.handlebars.helpers.create({
 
 ### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `code`.
+
 ```typescript
 const updated = await t4.handlebars.helpers.update('formatDate', {
   code: 'function(context, options) { return new Date(context).toISOString(); }',
@@ -105,6 +107,8 @@ const partial = await t4.handlebars.partials.create({
 ```
 
 ### Direct update
+
+Unknown options throw before any request is sent. Supported options: `name`, `code`.
 
 ```typescript
 const updated = await t4.handlebars.partials.update('header', {

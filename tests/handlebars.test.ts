@@ -630,6 +630,7 @@ describe('Handlebars', () => {
         contentTypeIdConfigPath: '/config/handlebars.helpersContentTypeId',
         contentTypeIdOptionName: 'handlebars.helpersContentTypeId',
         codeElementName: 'function code',
+        namespace: 'helpers',
         displayName: 'Helper',
       });
 

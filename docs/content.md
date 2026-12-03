@@ -103,6 +103,8 @@ Each field includes `name`, `type`, `required`, `maxSize`, `listId`, `listName`,
 
 ### Direct update
 
+Unknown options throw before any request is sent. Supported options: `name`, `fields`, `status`, `publishDate`, `expiryDate`, `reviewDate`, `archiveSection`, `owner`.
+
 Pass only the values to change. `update()` fetches the existing item, merges your changes, and posts the full body:
 
 ```typescript

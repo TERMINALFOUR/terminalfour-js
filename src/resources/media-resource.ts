@@ -1,7 +1,7 @@
 import { HttpClient } from '../http-client.js';
 import { MediaItem, RawMediaDTO, MediaFileInput } from '../models/media-item.js';
 import { LanguageOption } from '../types.js';
-import { resolveLanguage, resolveFileToBlob, deriveFilename, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired } from '../utils.js';
+import { resolveLanguage, resolveFileToBlob, deriveFilename, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 
 /** Raw media type from GET /mediaType */
 interface RawMediaType {
@@ -31,6 +31,21 @@ function getExtension(filename: string): string {
 /**
  * Resource for media operations: get, create, update, upload, delete.
  */
+/** Options accepted by `media.update()`. */
+export interface UpdateMediaData {
+  name?: string;
+  description?: string;
+  mediaTypeId?: number;
+  fields?: Record<string, unknown>;
+  file?: MediaFileInput;
+  content?: string;
+  syntaxType?: string;
+}
+
+export const MEDIA_UPDATE_OPTIONS = declareUpdateOptions<UpdateMediaData>({
+  name: true, description: true, mediaTypeId: true, fields: true, file: true, content: true, syntaxType: true,
+});
+
 export class MediaResource {
   private readonly httpClient: HttpClient;
   private mediaTypesPromise: Promise<RawMediaType[]> | null = null;
@@ -165,15 +180,8 @@ export class MediaResource {
    * Updates a media item's properties (immutable pattern).
    * Fetches the item, applies changes, and saves.
    */
-  async update(id: number, data: {
-    name?: string;
-    description?: string;
-    mediaTypeId?: number;
-    fields?: Record<string, unknown>;
-    file?: MediaFileInput;
-    content?: string;
-    syntaxType?: string;
-  }, options?: LanguageOption): Promise<MediaItem> {
+  async update(id: number, data: UpdateMediaData, options?: LanguageOption): Promise<MediaItem> {
+    assertKnownKeys(data, MEDIA_UPDATE_OPTIONS, 'media.update()');
     const item = await this.get(id, options);
     if (data.name !== undefined) item.name = data.name;
     if (data.description !== undefined) item.description = data.description;
