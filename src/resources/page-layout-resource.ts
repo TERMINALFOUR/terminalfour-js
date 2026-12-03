@@ -1,15 +1,9 @@
 import { HttpClient } from '../http-client.js';
-import { decodeHtmlEntities, TtlValue, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { decodeHtmlEntities, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { LayoutLookups, LayoutOptions, LayoutProcessor, PAGE_LAYOUT_PROCESSOR_TYPE, PAGE_PROCESSOR_NAMES, resolveFileExtension, resolveProcessorId, resolveSyntaxId } from '../layout-lookups.js';
 
 /** Friendly processor keys accepted for page layouts. */
-export type PageLayoutProcessor = 't4-tags' | 'handlebars' | 'programmable-layouts';
-
-/** Friendly processor keys mapped to API names for page layouts */
-const PAGE_PROCESSOR_MAP: Record<PageLayoutProcessor, string> = {
-  't4-tags': 'T4 Tag Page',
-  'handlebars': 'Handlebars Page',
-  'programmable-layouts': 'Programmable Layout Page',
-};
+export type PageLayoutProcessor = LayoutProcessor;
 
 /** Processor used by `create()` when none is passed. Resolved by name on the instance. */
 const DEFAULT_PAGE_PROCESSOR: PageLayoutProcessor = 'handlebars';
@@ -53,79 +47,11 @@ export interface PageLayoutSummary {
   sharedGroups: number[];
 }
 
-/**
- * Instance lookups shared between `PageLayoutResource` and the `PageLayout`
- * objects it returns, so `save()` resolves against the same cached data as
- * `create()`.
- * @internal
- */
-interface PageLayoutLookups {
-  getSyntaxMap(): Promise<Map<number, string>>;
-  getProcessorMap(): Promise<Map<number, string>>;
-  getFileExtensions(): Promise<string[]>;
-}
-
 /** Values of the instance-resolved fields as last read from / written to the server. */
 interface ResolvedBaseline {
   syntax: string;
   processor: string;
   fileExtension: string;
-}
-
-/**
- * Resolves a syntax name (case-insensitive) to its instance ID.
- * @throws when the syntax isn't available on the instance, listing the valid options.
- */
-function resolveSyntaxId(syntaxMap: Map<number, string>, syntax: string): number {
-  const match = Array.from(syntaxMap.entries()).find(([, name]) => name.toLowerCase() === syntax.toLowerCase());
-  if (!match) {
-    const valid = Array.from(syntaxMap.values()).join(', ');
-    throw new Error(`Unknown syntax "${syntax}". Valid options: ${valid}`);
-  }
-  return match[0];
-}
-
-/**
- * Resolves a friendly processor key to its instance ID. Only the keys in
- * `PAGE_PROCESSOR_MAP` are accepted — raw API names are rejected.
- * @throws when the key is unknown, or the processor isn't available on the instance.
- */
-function resolveProcessorId(processorMap: Map<number, string>, processor: string): number {
-  const apiName = Object.prototype.hasOwnProperty.call(PAGE_PROCESSOR_MAP, processor)
-    ? PAGE_PROCESSOR_MAP[processor as PageLayoutProcessor]
-    : undefined;
-  if (!apiName) {
-    throw new Error(`Unknown processor "${processor}". Valid options: ${Object.keys(PAGE_PROCESSOR_MAP).join(', ')}`);
-  }
-  const match = Array.from(processorMap.entries()).find(([, name]) => name === apiName);
-  if (!match) {
-    const available = Array.from(processorMap.values()).join(', ');
-    throw new Error(`Processor "${apiName}" not found on this T4 instance. Available processors: ${available}`);
-  }
-  return match[0];
-}
-
-/**
- * Validates a file extension against the instance's extensions and returns
- * the instance's canonical casing. An empty extension means None and makes
- * no lookup.
- * @throws `Unknown extension` when it doesn't match, or `Could not validate file extension`
- *   (with the original error as `cause`) when the lookup itself fails.
- */
-async function resolveFileExtension(lookups: PageLayoutLookups, fileExtension: string): Promise<string> {
-  if (!fileExtension) return '';
-  let extensions: string[];
-  try {
-    extensions = await lookups.getFileExtensions();
-  } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(`Could not validate file extension "${fileExtension}": ${reason}`, { cause });
-  }
-  const match = extensions.find((e) => e.toLowerCase() === fileExtension.toLowerCase());
-  if (match === undefined) {
-    throw new Error(`Unknown extension "${fileExtension}". Valid options: ${extensions.join(', ')}`);
-  }
-  return match;
 }
 
 /** A mutable page layout object. */
@@ -152,16 +78,16 @@ export class PageLayout {
 
   private readonly _httpClient!: HttpClient;
   private _rawData!: RawPageLayoutDetail;
-  private readonly _lookups!: PageLayoutLookups;
+  private readonly _lookups!: LayoutLookups;
   private _baseline!: ResolvedBaseline;
 
   /** @internal Construct via `t4.pageLayouts.get()` / `create()`. */
   constructor(
     raw: RawPageLayoutDetail,
     httpClient: HttpClient,
-    syntaxMap: Map<number, string>,
-    processorMap: Map<number, string>,
-    lookups: PageLayoutLookups,
+    syntax: string,
+    processor: string,
+    lookups: LayoutLookups,
   ) {
     this.id = raw.id;
     this.name = decodeHtmlEntities(raw.name);
@@ -169,11 +95,8 @@ export class PageLayout {
     this.headerCode = raw.headerCode ?? '';
     this.footerCode = raw.footerCode ?? '';
     this.fileExtension = raw.fileExtension ?? '';
-    this.syntax = syntaxMap.get(Number(raw.syntaxType ?? 0)) ?? `unknown (${raw.syntaxType})`;
-
-    const procName = processorMap.get(Number(raw.layoutProcessor ?? 0)) ?? '';
-    const procEntry = Object.entries(PAGE_PROCESSOR_MAP).find(([, apiName]) => apiName === procName);
-    this.processor = procEntry ? procEntry[0] : procName || `unknown (${raw.layoutProcessor})`;
+    this.syntax = syntax;
+    this.processor = processor;
     this.primaryGroup = readPrimaryGroup(raw.primaryGroup);
     this.sharedGroups = readSharedGroups(raw.sharedGroups);
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
@@ -201,10 +124,10 @@ export class PageLayout {
     const baseline = this._baseline;
     const syntaxId = this.syntax === baseline.syntax
       ? this._rawData.syntaxType
-      : resolveSyntaxId(await this._lookups.getSyntaxMap(), this.syntax);
+      : await resolveSyntaxId(this._lookups, this.syntax);
     const processorId = this.processor === baseline.processor
       ? this._rawData.layoutProcessor
-      : resolveProcessorId(await this._lookups.getProcessorMap(), this.processor);
+      : await resolveProcessorId(this._lookups, this.processor);
     const fileExtension = this.fileExtension === baseline.fileExtension
       ? this.fileExtension
       : await resolveFileExtension(this._lookups, this.fileExtension);
@@ -235,22 +158,6 @@ export class PageLayout {
 }
 
 /**
- * Returns the cached promise in `slot`, or starts `load()` and caches it.
- * A rejected promise is evicted so the next call refetches rather than
- * replaying the failure for the rest of the TTL.
- */
-function cachedLookup<T>(slot: TtlValue<Promise<T>>, load: () => Promise<T>): Promise<T> {
-  const cached = slot.get();
-  if (cached) return cached;
-  const promise = load();
-  slot.set(promise);
-  promise.catch(() => {
-    if (slot.get() === promise) slot.clear();
-  });
-  return promise;
-}
-
-/**
  * Resource for page layout operations.
  */
 /** Options accepted by `pageLayouts.update()`. */
@@ -273,42 +180,24 @@ export const PAGE_LAYOUT_UPDATE_OPTIONS = declareUpdateOptions<UpdatePageLayoutD
 
 export class PageLayoutResource {
   private readonly httpClient: HttpClient;
-  private readonly syntaxMapCache = new TtlValue<Promise<Map<number, string>>>();
-  private readonly processorMapCache = new TtlValue<Promise<Map<number, string>>>();
-  private readonly fileExtensionsCache = new TtlValue<Promise<string[]>>();
-  private readonly lookups: PageLayoutLookups;
+  private readonly lookups: LayoutLookups;
 
   constructor(httpClient: HttpClient) {
     this.httpClient = httpClient;
-    this.lookups = {
-      getSyntaxMap: () => this.getSyntaxMap(),
-      getProcessorMap: () => this.getProcessorMap(),
-      getFileExtensions: () => this.getFileExtensions(),
-    };
+    this.lookups = new LayoutLookups(httpClient, PAGE_LAYOUT_PROCESSOR_TYPE, PAGE_PROCESSOR_NAMES);
   }
 
-  private getSyntaxMap(): Promise<Map<number, string>> {
-    return cachedLookup(this.syntaxMapCache, () =>
-      this.httpClient.request<Array<{ id: number; name: string }>>({
-        method: 'GET',
-        path: '/syntaxType',
-      }).then((types) => new Map(types.map((t) => [t.id, t.name]))));
+  /** The syntaxes, processors and file extensions page layouts can use on this instance. */
+  options(): Promise<LayoutOptions> {
+    return this.lookups.options();
   }
 
-  private getProcessorMap(): Promise<Map<number, string>> {
-    return cachedLookup(this.processorMapCache, () =>
-      this.httpClient.request<Array<{ id: number; name: string }>>({
-        method: 'GET',
-        path: '/publishProcessor/10',
-      }).then((procs) => new Map(procs.map((p) => [p.id, p.name]))));
-  }
-
-  private getFileExtensions(): Promise<string[]> {
-    return cachedLookup(this.fileExtensionsCache, () =>
-      this.httpClient.request<Array<{ extension: string }>>({
-        method: 'GET',
-        path: '/fileExtension',
-      }).then((exts) => exts.map((e) => e.extension)));
+  private async buildPageLayout(raw: RawPageLayoutDetail): Promise<PageLayout> {
+    const [syntax, processor] = await Promise.all([
+      this.lookups.readSyntax(raw.syntaxType),
+      this.lookups.readProcessor(raw.layoutProcessor),
+    ]);
+    return new PageLayout(raw, this.httpClient, syntax, processor, this.lookups);
   }
 
   /** Lists all page layouts. */
@@ -328,12 +217,8 @@ export class PageLayoutResource {
 
   /** Gets a single page layout by ID. Returns a mutable PageLayout object. */
   async get(id: number): Promise<PageLayout> {
-    const [raw, syntaxMap, processorMap] = await Promise.all([
-      this.httpClient.request<RawPageLayoutDetail>({ method: 'GET', path: `/pageLayout/${id}` }),
-      this.getSyntaxMap(),
-      this.getProcessorMap(),
-    ]);
-    return new PageLayout(raw, this.httpClient, syntaxMap, processorMap, this.lookups);
+    const raw = await this.httpClient.request<RawPageLayoutDetail>({ method: 'GET', path: `/pageLayout/${id}` });
+    return this.buildPageLayout(raw);
   }
 
   /**
@@ -379,13 +264,8 @@ export class PageLayoutResource {
     assertRequired(data.name, 'Page layout name');
     assertGroupsValid(data.primaryGroup ?? 0, data.sharedGroups);
 
-    const [syntaxMap, processorMap] = await Promise.all([
-      this.getSyntaxMap(),
-      this.getProcessorMap(),
-    ]);
-
-    const syntaxId = resolveSyntaxId(syntaxMap, data.syntax || DEFAULT_PAGE_SYNTAX);
-    const processorId = resolveProcessorId(processorMap, data.processor ?? DEFAULT_PAGE_PROCESSOR);
+    const syntaxId = await resolveSyntaxId(this.lookups, data.syntax || DEFAULT_PAGE_SYNTAX);
+    const processorId = await resolveProcessorId(this.lookups, data.processor ?? DEFAULT_PAGE_PROCESSOR);
     const fileExtension = await resolveFileExtension(this.lookups, data.fileExtension ?? '');
 
     const raw = await this.httpClient.request<RawPageLayoutDetail>({
@@ -404,7 +284,7 @@ export class PageLayoutResource {
       },
     });
 
-    return new PageLayout(raw, this.httpClient, syntaxMap, processorMap, this.lookups);
+    return this.buildPageLayout(raw);
   }
 
   /** Deletes a page layout by ID. */
