@@ -682,4 +682,32 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
       expect(countPath('/publishProcessor/10')).toBe(1);
     });
   });
+
+  describe('syntax and processor lookup invalidation', () => {
+    const lastPost = () => calls.filter((c) => c.method === 'POST').pop();
+
+    beforeEach(() => {
+      invalidateAllCaches();
+    });
+
+    it('re-fetches /syntaxType after invalidateAllCaches()', async () => {
+      route();
+      await resource.create({ name: 'A' });
+      invalidateAllCaches();
+      route({ syntaxTypes: [{ id: 9, name: 'HTML/XML' }] });
+      await resource.create({ name: 'B' });
+      expect(countPath('/syntaxType')).toBe(2);
+      expect(lastPost()!.body!.syntaxType).toBe('9');
+    });
+
+    it('re-fetches /publishProcessor/10 after invalidateAllCaches()', async () => {
+      route();
+      await resource.create({ name: 'A' });
+      invalidateAllCaches();
+      route({ processors: [{ id: 84, name: 'Handlebars Page' }] });
+      await resource.create({ name: 'B' });
+      expect(countPath('/publishProcessor/10')).toBe(2);
+      expect(lastPost()!.body!.layoutProcessor).toBe('84');
+    });
+  });
 });

@@ -600,6 +600,56 @@ describe('SectionRef', () => {
       const result = await ref.metaDatas();
       expect(result).toEqual({});
     });
+
+    describe('meta tag cache invalidation', () => {
+      type RecordedCall = {
+        method: string;
+        path: string;
+        body?: Record<string, unknown>;
+      };
+
+      const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
+
+      const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((c) => c.path === path);
+
+      const metaTagsV2 = metaTags.map((tag) => (tag.id === 19 ? { ...tag, name: 'twitter:title' } : tag));
+
+      function mockMeta(metaResponses: unknown[]): RecordedCall[] {
+        const calls: RecordedCall[] = [];
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method?: string; path: string; body?: Record<string, unknown> }) => {
+          const method = opts.method ?? 'GET';
+          calls.push({ method, path: opts.path, body: opts.body });
+          if (opts.path === '/hierarchy/233/en') return sectionWithMeta;
+          if (opts.path === '/meta') {
+            return nth(metaResponses, fetchesOf(calls, '/meta').length - 1);
+          }
+          throw new Error(`Unexpected: ${method} ${opts.path}`);
+        });
+        return calls;
+      }
+
+      beforeEach(() => {
+        invalidateAllCaches();
+      });
+
+      it('re-fetches GET /meta after invalidateAllCaches()', async () => {
+        const calls = mockMeta([metaTags, metaTagsV2]);
+
+        const first = await ref.metaDatas();
+        invalidateAllCaches();
+        const second = await ref.metaDatas();
+
+        expect(first).toEqual({
+          'og:title': 'My Title',
+          description: 'My Description',
+        });
+        expect(second).toEqual({
+          'twitter:title': 'My Title',
+          description: 'My Description',
+        });
+        expect(fetchesOf(calls, '/meta')).toHaveLength(2);
+      });
+    });
   });
 
   describe('setMetaDatas()', () => {
