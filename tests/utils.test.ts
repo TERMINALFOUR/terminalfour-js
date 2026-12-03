@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual } from '../src/utils.js';
+import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput } from '../src/utils.js';
 
 describe('resolveLanguage', () => {
   it('returns override when provided', () => {
@@ -740,5 +740,30 @@ describe('isDeepEqual', () => {
     [{ a: [1] }, { a: [2] }],
   ])('treats %j and %j as different', (a, b) => {
     expect(isDeepEqual(a, b)).toBe(false);
+  });
+});
+
+describe('parseDateInput', () => {
+  const TIMESTAMP = Date.parse('2026-12-01T00:00:00Z');
+
+  it.each([
+    ['a Date', new Date(TIMESTAMP)],
+    ['a number', TIMESTAMP],
+    ['a string', '2026-12-01T00:00:00Z'],
+  ])('converts %s to a Date', (_label, input) => {
+    expect(parseDateInput(input, 'publishDate')).toEqual(new Date(TIMESTAMP));
+  });
+
+  it.each([null, undefined])('returns null for %s', (input) => {
+    expect(parseDateInput(input, 'publishDate')).toBeNull();
+  });
+
+  it('returns a copy of a Date instead of the same instance', () => {
+    const original = new Date(TIMESTAMP);
+    expect(parseDateInput(original, 'publishDate')).not.toBe(original);
+  });
+
+  it.each(['not a date', '', NaN, new Date('nope')])('throws a labelled error for %j', (input) => {
+    expect(() => parseDateInput(input as string, 'reviewDate')).toThrow('Invalid reviewDate');
   });
 });
