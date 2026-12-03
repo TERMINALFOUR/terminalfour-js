@@ -342,3 +342,91 @@ describe('UserResource', () => {
     });
   });
 });
+
+describe('UserResource custom fields', () => {
+  const USER_ID = 73;
+  const CONTENT_TYPE_ID = 5;
+  const NO_CUSTOM_FIELDS_ERROR = 'No user custom fields are configured on this Terminalfour instance';
+  const baseUser = {
+    id: USER_ID, username: 'j.smith', firstName: 'Jane', lastName: 'Smith',
+    emailAddress: 'jane@example.com', userLevel: 2, defaultLanguage: 'en', enabled: true, groupUser: [],
+  };
+  const userWithCustomFields = {
+    ...baseUser,
+    userExtensibleObjectDto: {
+      contentTypeID: CONTENT_TYPE_ID,
+      elements: { 'Name#1:1': 'Jane', 'Department#2:1': 'Support', 'Location#3:1': 'Dublin' },
+    },
+  };
+  const template = {
+    contentTypeElements: [
+      { name: 'Department', alias: 'Department' },
+      { name: 'Location', alias: 'Office' },
+    ],
+  };
+  let http: HttpClient;
+  let resource: UserResource;
+  let request: ReturnType<typeof vi.fn>;
+
+  const writeCalls = () => request.mock.calls.filter(([call]) => call.method === 'PUT');
+
+  beforeEach(() => {
+    http = mockHttpClient();
+    request = http.request as ReturnType<typeof vi.fn>;
+    resource = new UserResource(http);
+  });
+
+  const mockConfiguredUser = () => {
+    request.mockResolvedValueOnce(userWithCustomFields).mockResolvedValueOnce(template).mockResolvedValue(undefined);
+  };
+
+  it('get() leaves customFields null when none are configured', async () => {
+    request.mockResolvedValueOnce(baseUser);
+    const user = await resource.get(USER_ID);
+    expect(user.customFields).toBeNull();
+  });
+
+  it('update() throws and sends no write when customFields are passed but none are configured', async () => {
+    request.mockResolvedValueOnce(baseUser);
+    await expect(resource.update(USER_ID, { customFields: { Department: 'Support' } })).rejects.toThrow(NO_CUSTOM_FIELDS_ERROR);
+    expect(writeCalls()).toHaveLength(0);
+  });
+
+  it('update() without customFields still works when none are configured', async () => {
+    request.mockResolvedValueOnce(baseUser).mockResolvedValueOnce(undefined);
+    await resource.update(USER_ID, { firstName: 'Janet' });
+    expect(writeCalls()).toHaveLength(1);
+  });
+
+  it('update() throws on an unknown custom field name and lists the valid names', async () => {
+    mockConfiguredUser();
+    const failure = resource.update(USER_ID, { customFields: { Departmnet: 'Support' } });
+    await expect(failure).rejects.toThrow('Unknown user custom field "Departmnet". Valid fields are: Department, Office');
+    expect(writeCalls()).toHaveLength(0);
+  });
+
+  it('save() throws on an unknown custom field name and lists the valid names', async () => {
+    mockConfiguredUser();
+    const user = await resource.get(USER_ID);
+    user.customFields!['Departmnet'] = 'Support';
+    await expect(user.save()).rejects.toThrow('Unknown user custom field "Departmnet". Valid fields are: Department, Office');
+    expect(writeCalls()).toHaveLength(0);
+  });
+
+  it('update() saves valid custom field changes', async () => {
+    mockConfiguredUser();
+    await resource.update(USER_ID, { customFields: { Department: 'Sales', office: 'Cork' } });
+    const [{ body }] = writeCalls()[0];
+    expect(body.userExtensibleObjectDto.elements['Department#2:1']).toBe('Sales');
+    expect(body.userExtensibleObjectDto.elements['Location#3:1']).toBe('Cork');
+  });
+
+  it('save() saves valid custom field changes made through the mutable pattern', async () => {
+    mockConfiguredUser();
+    const user = await resource.get(USER_ID);
+    user.customFields!['Department'] = 'Sales';
+    await user.save();
+    const [{ body }] = writeCalls()[0];
+    expect(body.userExtensibleObjectDto.elements['Department#2:1']).toBe('Sales');
+  });
+});
