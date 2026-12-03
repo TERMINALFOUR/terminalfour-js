@@ -80,72 +80,59 @@ function bumpVersion(version: string): string {
  */
 export class MediaItem {
   readonly id: number;
-  name: string;
-  description: string;
-  readonly fileName: string;
-  readonly fileSize: string;
-  readonly mediaType: string;
-  mediaTypeId: number;
-  readonly language: string;
-  readonly version: string;
-  readonly status: string;
-  readonly downloadUrl: string;
-  readonly thumbnailUrl: string;
-  readonly path: string | null;
-  readonly categories: number[];
+  name!: string;
+  description!: string;
+  readonly fileName!: string;
+  readonly fileSize!: string;
+  readonly mediaType!: string;
+  mediaTypeId!: number;
+  readonly language!: string;
+  readonly version!: string;
+  readonly status!: string;
+  readonly downloadUrl!: string;
+  readonly thumbnailUrl!: string;
+  readonly path!: string | null;
+  readonly categories!: number[];
   /** User-editable metadata fields (e.g. Photo Credit, keywords). */
   fields: Record<string, unknown>;
   /** Set to replace the media file. Accepts a file path, URL, Blob, or { file, filename }. For binary media only. */
   file: MediaFileInput | null;
   /** Text content of non-binary media (CSS, JS, etc.). Null for binary media (images, documents). */
-  content: string | null;
+  content!: string | null;
   /** Syntax type for non-binary media: 'none', 'javascript', 'css', 'html', 'php', 'java'. Null for binary media. */
-  syntaxType: string | null;
+  syntaxType!: string | null;
 
   private readonly _httpClient!: HttpClient;
   private _rawData!: RawMediaDTO;
   private _fieldKeyMap: Map<string, string>;
+  private _lastStoredContent!: string | null;
 
   constructor(raw: RawMediaDTO, mediaTypeName: string, httpClient: HttpClient) {
     this.id = raw.id;
-    this.name = raw.name ?? '';
-    this.description = raw.description ?? '';
-    this.fileName = raw.fileName ?? '';
-    this.fileSize = formatFileSize(raw.mediaSize ?? 0);
-    this.mediaType = mediaTypeName;
-    this.mediaTypeId = this.extractMediaTypeId(raw);
-    this.language = raw.binaryLanguage ?? raw.language ?? 'smxx';
-    this.version = raw.version ?? '';
-    this.status = STATUS_MAP[raw.status] ?? `unknown (${raw.status})`;
-    this.downloadUrl = raw.mediaURL ?? '';
-    this.thumbnailUrl = raw.thumbnailURL ?? '';
-    this.path = raw.mediaPath
-      ? raw.mediaPath.replace(/&raquo;/g, '»').replace(/\n/g, '').trim()
-      : null;
-    this.categories = raw.categories ?? [];
     this.file = null;
-
-    // Non-binary media (CSS, JS, etc.) has text content inline
-    const syntaxId = Number(raw.syntax) || 0;
-    const isBinary = syntaxId === 0;
-    this.content = !isBinary && typeof raw.text === 'string' ? raw.text : null;
-    this.syntaxType = !isBinary ? (SYNTAX_TYPE_MAP[syntaxId] ?? 'none') : null;
-
-    // Build user-editable fields from elements, excluding internal ones
     this.fields = {};
     this._fieldKeyMap = new Map();
-    this.buildFields(raw);
-
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
     Object.defineProperty(this, '_rawData', { value: raw, enumerable: false, writable: true });
     Object.defineProperty(this, '_fieldKeyMap', { value: this._fieldKeyMap, enumerable: false });
+    Object.defineProperty(this, '_lastStoredContent', { value: null, enumerable: false, writable: true });
+    this.applyStoredState(raw, mediaTypeName);
   }
 
   /**
-   * Persists current property values to the server.
+   * Persists current property values to the server, then re-reads the item and refreshes
+   * this object from what is stored (version, fileName, fileSize, content, syntaxType,
+   * mediaType, mediaTypeId, downloadUrl, thumbnailUrl, fields), so it can be saved again
+   * straight away. The object can be reused after a file replacement without writing
+   * stale text back over the new file.
+   *
    * Uses multipart POST to /media/category/{categoryId}/{language}/{mediaId}.
-   * If `file` is set, the media file is replaced and the version is bumped.
-   * If `content` has changed on non-binary media, the version is bumped.
+   * If `file` is set, the media file is replaced. `file` is cleared after saving.
+   * The text of non-binary media is sent only when `content` was changed since it was
+   * last read, because the server keeps the stored text when `text` is omitted.
+   * The server assigns the new version itself on every save; the version sent is ignored.
+   *
+   * @throws Error with the original error as `cause` if the update succeeded but the re-read failed.
    */
   async save(): Promise<void> {
     assertRequired(this.name, 'Media name');
@@ -224,8 +211,7 @@ export class MediaItem {
       formData.append('version', this.version);
     }
 
-    // Non-binary media: always send text content (even alongside file replacement)
-    if (this.content !== null) {
+    if (this.content !== null && this.content !== this._lastStoredContent) {
       formData.append('text', this.content);
     }
 
@@ -236,8 +222,65 @@ export class MediaItem {
       formData,
     });
 
-    // Reset file after save
     this.file = null;
+    await this.refreshFromServer();
+  }
+
+  private async refreshFromServer(): Promise<void> {
+    const { name, description } = this;
+    try {
+      const raw = await this._httpClient.request<RawMediaDTO>({
+        method: 'GET',
+        path: `/media/${this.id}/${this.language}`,
+      });
+      const mediaTypeName = raw.typeName ?? await this.lookupMediaTypeName(this.extractMediaTypeId(raw));
+      this.applyStoredState(raw, mediaTypeName);
+      this.name = name;
+      this.description = description;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Media item ${this.id} was saved but could not be re-read: ${reason}`, { cause: error });
+    }
+  }
+
+  private async lookupMediaTypeName(mediaTypeId: number): Promise<string> {
+    const mediaTypes = await this._httpClient.request<Array<{ id: number; name: string }>>({
+      method: 'GET',
+      path: '/mediaType',
+    });
+    return mediaTypes.find((type) => type.id === mediaTypeId)?.name ?? 'Unknown';
+  }
+
+  /** Assigns every server-derived property from a raw media response. */
+  private applyStoredState(raw: RawMediaDTO, mediaTypeName: string): void {
+    const syntaxId = Number(raw.syntax) || 0;
+    const isBinary = syntaxId === 0;
+    const storedContent = !isBinary && typeof raw.text === 'string' ? raw.text : null;
+    const path = raw.mediaPath
+      ? raw.mediaPath.replace(/&raquo;/g, '»').replace(/\n/g, '').trim()
+      : null;
+    Object.assign(this, {
+      fileName: raw.fileName ?? '',
+      fileSize: formatFileSize(raw.mediaSize ?? 0),
+      mediaType: mediaTypeName,
+      language: raw.binaryLanguage ?? raw.language ?? 'smxx',
+      version: raw.version ?? '',
+      status: STATUS_MAP[raw.status] ?? `unknown (${raw.status})`,
+      downloadUrl: raw.mediaURL ?? '',
+      thumbnailUrl: raw.thumbnailURL ?? '',
+      path,
+      categories: raw.categories ?? [],
+    });
+    this.name = raw.name ?? '';
+    this.description = raw.description ?? '';
+    this.mediaTypeId = this.extractMediaTypeId(raw);
+    this.content = storedContent;
+    this.syntaxType = isBinary ? null : (SYNTAX_TYPE_MAP[syntaxId] ?? 'none');
+    this._lastStoredContent = storedContent;
+    this._rawData = raw;
+    this.fields = {};
+    this._fieldKeyMap.clear();
+    this.buildFields(raw);
   }
 
   private extractMediaTypeId(raw: RawMediaDTO): number {
