@@ -53,7 +53,7 @@ These values are instance-specific, so the SDK always resolves them against what
 | `syntax` | Any syntax name on the instance (case-insensitive) | `'HTML/XML'` | Throws `Unknown syntax "x". Valid options: ...` |
 | `fileExtension` | Any extension on the instance (case-insensitive; the instance's casing is used) | None (`''`), with no lookup | Throws `Unknown extension "x". Valid options: ...` |
 
-If the list of valid file extensions can't be fetched, the SDK throws `Could not validate file extension "html": <reason>` rather than creating or saving the layout without the extension you asked for. The original error is available as `error.cause`:
+If the list of valid file extensions, syntaxes or processors can't be fetched, the SDK throws `Could not validate file extension "html": <reason>` (or `syntax "x"`, `processor "x"`) rather than creating or saving the layout without the value you asked for. The original error is available as `error.cause`:
 
 ```typescript
 try {
@@ -67,6 +67,17 @@ try {
 The same rules apply on `save()` and `update()`, but only to values you change. A field you don't touch is sent back exactly as it was read, so you can still rename a layout that uses a processor outside the three supported keys. Setting `fileExtension` to `''` clears it (None) without a lookup.
 
 The lists of processors, syntaxes, and file extensions are cached for five minutes. `t4.clearCache()` clears them. A failed lookup is never cached, so the next call tries again.
+
+## List the valid choices
+
+`t4.pageLayouts.options()` returns the syntaxes, processors and file extensions your instance accepts, for example to fill a form. Page layouts have their own processors, so the result differs from `contentType.layouts.options()`. `''` (None) is always a valid file extension and is not listed.
+
+```typescript
+const options = await t4.pageLayouts.options();
+// { syntaxes: ['HTML/XML', 'JSON'], processors: ['t4-tags', 'handlebars', 'programmable-layouts'], extensions: ['html', 'json'] }
+```
+
+`processors` only includes the keys whose processor exists on the instance. The lookups are the cached ones used by `create()` and `save()`.
 
 ## Group and visibility
 
