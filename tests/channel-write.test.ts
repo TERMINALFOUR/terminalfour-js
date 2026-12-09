@@ -87,6 +87,7 @@ function notFound(path: string): T4ApiError {
 
 interface Instance {
   channels: Record<number, unknown>;
+  channelList?: unknown;
   createResponse?: unknown;
 }
 
@@ -97,6 +98,7 @@ function mockInstance(http: HttpClient, instance: Instance): RecordedRequest[] {
     const { method, path } = options;
     if (method === 'GET' && path === '/language') return [ENGLISH, SPANISH];
     if (method === 'GET' && path === '/pageLayout') return PAGE_LAYOUTS;
+    if (method === 'GET' && path === '/channel') return instance.channelList ?? [];
     if (method === 'GET' && path.startsWith('/channel/')) {
       const channel = instance.channels[Number(path.split('/')[2])];
       if (!channel) throw notFound(path);
@@ -570,6 +572,69 @@ describe('channel writes', () => {
       channel.description = 'Second';
       await channel.save();
       expect(requests.map((r) => r.method)).toEqual(['PUT']);
+    });
+  });
+
+  describe('save() moving the root of a channel that has microsites', () => {
+    const MICROSITE_ID = 9;
+    const NESTED_MICROSITE_ID = 10;
+
+    const listWith = (microsites: unknown[]) => [{ id: 8, name: 'Dummy Channel', rootSectionID: PARENT_ROOT, microSites: microsites }];
+    const micrositeNode = (id: number, rootSectionID: number, microSites: unknown[] = []) => ({ id, name: `Microsite ${id}`, rootSectionID, microSites });
+
+    beforeEach(() => {
+      instance.channels[8] = rawChannel({ microSites: [{ id: MICROSITE_ID, name: 'Microsite 9' }] });
+      instance.channelList = listWith([micrositeNode(MICROSITE_ID, MICROSITE_ROOT)]);
+    });
+
+    it('throws when the new root leaves a microsite outside it', async () => {
+      const channel = await resource.get(8);
+      channel.rootSectionId = UNRELATED_ROOT;
+      await expect(channel.save()).rejects.toThrow(
+        `Root section ${UNRELATED_ROOT} must be at or above the root section of every microsite. Microsite "Microsite 9" (9) has root section ${MICROSITE_ROOT}`,
+      );
+      expect(writesOf(requests)).toHaveLength(0);
+    });
+
+    it('accepts a new root that is an ancestor of the microsite roots', async () => {
+      const channel = await resource.get(8);
+      channel.rootSectionId = 1;
+      await expect(channel.save()).resolves.toBeUndefined();
+    });
+
+    it('accepts a new root equal to a microsite root', async () => {
+      const channel = await resource.get(8);
+      channel.rootSectionId = MICROSITE_ROOT;
+      await expect(channel.save()).resolves.toBeUndefined();
+    });
+
+    it('checks microsites nested under other microsites', async () => {
+      instance.channelList = listWith([micrositeNode(MICROSITE_ID, MICROSITE_ROOT, [micrositeNode(NESTED_MICROSITE_ID, UNRELATED_ROOT)])]);
+      const channel = await resource.get(8);
+      channel.rootSectionId = MICROSITE_ROOT;
+      await expect(channel.save()).rejects.toThrow(`Microsite "Microsite ${NESTED_MICROSITE_ID}" (${NESTED_MICROSITE_ID}) has root section ${UNRELATED_ROOT}`);
+    });
+
+    it('makes no microsite lookup when the root is unchanged', async () => {
+      const channel = await resource.get(8);
+      requests.length = 0;
+      channel.description = 'Edited';
+      await channel.save();
+      expect(requests.map((r) => r.method)).toEqual(['PUT']);
+    });
+
+    it('makes no microsite lookup for a channel without microsites', async () => {
+      instance.channels[8] = rawChannel();
+      const channel = await resource.get(8);
+      requests.length = 0;
+      channel.rootSectionId = UNRELATED_ROOT;
+      await channel.save();
+      expect(requests.some((r) => r.path === '/channel')).toBe(false);
+    });
+
+    it('applies through update()', async () => {
+      await expect(resource.update(8, { rootSection: UNRELATED_ROOT })).rejects.toThrow('must be at or above the root section of every microsite');
+      expect(writesOf(requests)).toHaveLength(0);
     });
   });
 

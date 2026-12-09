@@ -115,7 +115,7 @@ await existing.save();
 | `defaultFullTextLayout`, `fullTextExtension` | Same name |
 | `pageLayout` | Same name |
 
-`update()` and `save()` apply the same checks as `create()`, but only to values you change. Settings you don't touch, including ones the SDK doesn't expose, are sent back as they were read. A microsite can't change the settings it inherits from its parent.
+`update()` and `save()` apply the same checks as `create()`, but only to values you change. Settings you don't touch, including ones the SDK doesn't expose, are sent back as they were read. A channel's root section can only move to a section that is at or above the root section of each of its microsites. A microsite can't change the settings it inherits from its parent.
 
 ## Delete a channel
 

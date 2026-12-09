@@ -36,6 +36,26 @@ interface RawChannelRoot {
   rootSectionID: number;
 }
 
+interface RawChannelTreeNode {
+  id: number;
+  name: string;
+  rootSectionID: number;
+  microSites?: RawChannelTreeNode[];
+}
+
+function findChannelNode(nodes: RawChannelTreeNode[], channelId: number): RawChannelTreeNode | undefined {
+  for (const node of nodes) {
+    if (node.id === channelId) return node;
+    const nested = findChannelNode(node.microSites ?? [], channelId);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+function collectMicrosites(node: RawChannelTreeNode): RawChannelTreeNode[] {
+  return (node.microSites ?? []).flatMap((microsite) => [microsite, ...collectMicrosites(microsite)]);
+}
+
 /** Returns the code of a language selection. */
 export function languageCodeOf(language: ChannelLanguageInput): string {
   return typeof language === 'string' ? language : language.code;
@@ -140,6 +160,24 @@ export class ChannelLookups {
     if (ancestorId === undefined) return;
     if (!(await this.isSelfOrDescendant(section, ancestorId))) {
       throw new Error(`Root section ${sectionId} must be at or below the parent channel's root section ${ancestorId}`);
+    }
+  }
+
+  /**
+   * Throws unless the section is the root section of every microsite under the channel, or one of
+   * their ancestors, so a channel's root can't move to a section that leaves a microsite outside it.
+   */
+  async assertRootSectionAboveMicrosites(channelId: number, rootSectionId: number): Promise<void> {
+    const channels = await this.httpClient.request<RawChannelTreeNode[]>({ method: 'GET', path: '/channel' });
+    const channel = findChannelNode(channels, channelId);
+    for (const microsite of channel ? collectMicrosites(channel) : []) {
+      const section = await this.findSection(microsite.rootSectionID);
+      if (section && !(await this.isSelfOrDescendant(section, rootSectionId))) {
+        throw new Error(
+          `Root section ${rootSectionId} must be at or above the root section of every microsite. `
+          + `Microsite "${microsite.name}" (${microsite.id}) has root section ${microsite.rootSectionID}`,
+        );
+      }
     }
   }
 

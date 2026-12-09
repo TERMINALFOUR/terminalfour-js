@@ -285,6 +285,11 @@ export class Channel {
       ? undefined
       : await this._lookups.requireChannelRootSection(this.parentId, 'Parent channel');
     await this._lookups.assertRootSection(this.rootSectionId, parentRootSectionId);
+    if (this.hasMicrosites) await this._lookups.assertRootSectionAboveMicrosites(this.id, this.rootSectionId);
+  }
+
+  private get hasMicrosites(): boolean {
+    return this.microSites !== undefined;
   }
 
   private buildSharedSaveBody(pageLayoutId: number): ApiChannelDetail {
@@ -315,8 +320,9 @@ export class Channel {
    * The whole channel is sent back, because the server rejects a partial body. Everything that
    * can be checked is checked before the request: required settings (including a page layout, which
    * a channel read without one must be given before it can be saved), changed languages, a changed
-   * page layout, and a changed root section (which must exist, and for a microsite sit at or below
-   * its parent's root section). A microsite can't change settings inherited from its parent.
+   * page layout, and a changed root section (which must exist, sit at or below the parent's root
+   * section for a microsite, and stay at or above the root sections of any microsites). A microsite
+   * can't change settings inherited from its parent.
    */
   async save(): Promise<void> {
     this.assertRequiredSettings();
