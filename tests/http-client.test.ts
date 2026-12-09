@@ -29,9 +29,27 @@ describe('HttpClient', () => {
       status,
       statusText,
       headers: { get: (name: string) => (name.toLowerCase() === 'retry-after' ? retryAfter ?? null : null) },
-      json: () => Promise.resolve(body ?? {}),
-      text: () => Promise.resolve(''),
+      text: () => Promise.resolve(JSON.stringify(body ?? {})),
     });
+  }
+
+  function mockFetchErrorText(status: number, bodyText: string) {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status,
+      statusText: 'Error',
+      headers: { get: () => null },
+      text: () => Promise.resolve(bodyText),
+    });
+  }
+
+  async function captureThrownError(): Promise<T4ApiError> {
+    try {
+      await client.request({ method: 'GET', path: '/bad' });
+    } catch (e) {
+      return e as T4ApiError;
+    }
+    throw new Error('expected request to throw');
   }
 
   it('prepends baseUrl to path', async () => {
@@ -189,25 +207,54 @@ describe('HttpClient', () => {
     }
   });
 
-  it('falls back to text() when json() throws on error response', async () => {
-    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-      ok: false,
-      status: 500,
-      statusText: 'Internal Server Error',
-      headers: { get: () => null },
-      json: () => Promise.reject(new Error('invalid json')),
-      text: () => Promise.resolve('raw error text'),
+  describe('error response bodies', () => {
+    it.each([
+      ['plain text', 502, 'Bad Gateway: upstream timed out'],
+      ['HTML', 503, '<html><body>Service Unavailable</body></html>'],
+    ])('keeps a %s error body as raw text', async (_label, status, bodyText) => {
+      mockFetchErrorText(status, bodyText);
+      const error = await captureThrownError();
+      expect(error.statusCode).toBe(status);
+      expect(error.responseBody).toBe(bodyText);
     });
 
-    try {
-      await client.request({ method: 'GET', path: '/bad' });
-      expect.fail('should have thrown');
-    } catch (e) {
-      const err = e as T4ApiError;
-      expect(err).toBeInstanceOf(T4ApiError);
-      expect(err.statusCode).toBe(500);
-      expect(err.responseBody).toBe('raw error text');
-    }
+    it('parses a JSON error body into an object', async () => {
+      mockFetchErrorText(400, '{"message":"bad"}');
+      const error = await captureThrownError();
+      expect(error.responseBody).toEqual({ message: 'bad' });
+    });
+
+    it('returns an empty string for an empty error body', async () => {
+      mockFetchErrorText(500, '');
+      const error = await captureThrownError();
+      expect(error.responseBody).toBe('');
+    });
+
+    it('returns null when the error body cannot be read', async () => {
+      (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ok: false,
+        status: 500,
+        statusText: 'Error',
+        headers: { get: () => null },
+        text: () => Promise.reject(new Error('stream broken')),
+      });
+      const error = await captureThrownError();
+      expect(error.responseBody).toBeNull();
+    });
+  });
+
+  describe('concurrency validation', () => {
+    it.each([0, -1, NaN, 1.5, Infinity])('rejects concurrency %s', (value) => {
+      expect(() => new HttpClient(baseUrl, apiToken, value)).toThrow(/concurrency must be a positive integer/);
+    });
+
+    it('accepts a positive integer', () => {
+      expect(() => new HttpClient(baseUrl, apiToken, 3)).not.toThrow();
+    });
+
+    it('uses the default when concurrency is undefined', () => {
+      expect(() => new HttpClient(baseUrl, apiToken, undefined)).not.toThrow();
+    });
   });
 
   it('GET request does not send body (body should be undefined)', async () => {
@@ -291,7 +338,7 @@ describe('HttpClient', () => {
       (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(async () => {
         callCount++;
         if (callCount === 1) {
-          return { ok: false, status: 500, statusText: 'Error', headers: { get: () => null }, json: () => Promise.resolve({}), text: () => Promise.resolve('') };
+          return { ok: false, status: 500, statusText: 'Error', headers: { get: () => null }, text: () => Promise.resolve('{}') };
         }
         return { ok: true, text: () => Promise.resolve('{"ok":true}') };
       });

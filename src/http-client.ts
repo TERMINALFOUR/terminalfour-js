@@ -1,6 +1,6 @@
 import { HttpRequestOptions, RetryConfig, ResolvedRetryConfig } from './types.js';
 import { T4ApiError } from './errors.js';
-import { debugWarn, sleep } from './utils.js';
+import { assertValidConcurrency, debugWarn, sleep } from './utils.js';
 import { resolveRetryConfig, computeBackoff, isRetryableError, retryAfterDelay } from './retry.js';
 
 /** Default maximum concurrent requests */
@@ -41,6 +41,7 @@ export class HttpClient {
     this.baseUrl = baseUrl;
     this.apiToken = apiToken;
     this.maxConcurrency = concurrency ?? DEFAULT_CONCURRENCY;
+    assertValidConcurrency(this.maxConcurrency);
     this.userAgent = userAgent;
     this.retryConfig = resolveRetryConfig(retry);
     this.sleep = hooks?.sleep ?? sleep;
@@ -167,12 +168,7 @@ export class HttpClient {
     }
 
     if (!response.ok) {
-      let responseBody: unknown;
-      try {
-        responseBody = await response.json();
-      } catch {
-        responseBody = await response.text().catch(() => null);
-      }
+      const responseBody = await this.readErrorBody(response);
 
       throw new T4ApiError({
         statusCode: response.status,
@@ -198,6 +194,26 @@ export class HttpClient {
     } catch {
       debugWarn(`Response from ${options.method} ${options.path} is not valid JSON, returning raw text`);
       return text as T;
+    }
+  }
+
+  /**
+   * Reads an error response body exactly once as text, then returns the parsed
+   * JSON when it parses and the raw text otherwise (plain-text or HTML bodies
+   * from gateways and proxies). Returns `null` only when the body stream itself
+   * cannot be read.
+   */
+  private async readErrorBody(response: Response): Promise<unknown> {
+    let text: string;
+    try {
+      text = await response.text();
+    } catch {
+      return null;
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
     }
   }
 

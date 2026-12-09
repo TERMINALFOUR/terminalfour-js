@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SectionItem } from '../src/models/section-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { invalidateAllCaches } from '../src/utils.js';
+import { ELEMENT_TYPES } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -223,6 +224,116 @@ describe('SectionItem', () => {
 
       const contentUpdate = calls.find((c) => c.method === 'POST' && c.path === '/content/233/42/en');
       expect(contentUpdate).toBeDefined();
+    });
+
+    it('should send only the changed customFields and leave an empty Media field untouched', async () => {
+      const http = mockHttpClient();
+      const metaElements = [
+        { id: 1, name: 'Name', type: 1, sequence: 0 },
+        { id: 2, name: 'Title', type: 1, sequence: 1 },
+        { id: 3, name: 'Media Test', type: 11, sequence: 2 },
+      ];
+      const storedElements = { 'Title#2:1': 'Old', 'Media Test#3:11': '' };
+      const calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }> = [];
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
+        calls.push(opts);
+        if (opts.method === 'GET' && opts.path === '/content/233/42/en') {
+          return { id: 42, contentTypeID: 75, name: '', elements: storedElements, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+        }
+        if (opts.method === 'GET' && opts.path === '/content/type/75/233') {
+          return { contentType: { id: 75, contentTypeElements: metaElements }, channels: [], canPublishNow: true, canSaveAndApprove: true };
+        }
+        if (opts.method === 'GET' && opts.path === '/contenttype/75') return { id: 75, contentTypeElements: metaElements };
+        if (opts.method === 'POST' && opts.path === '/content/233/42/en') {
+          return { id: 42, contentTypeID: 75, name: '', elements: { ...storedElements, 'Title#2:1': 'Changed' }, version: 2, owner: { id: 0, type: 'USER' }, channels: [] };
+        }
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        return undefined;
+      });
+      const item = new SectionItem(rawWithMeta, http, 'en', { Title: 'Old', 'Media Test': null });
+      item.customFields!['Title'] = 'Changed';
+      await item.save();
+      const contentUpdate = calls.find((c) => c.method === 'POST' && c.path === '/content/233/42/en');
+      expect(contentUpdate?.body.elements['Media Test#3:11']).toBe('');
+      expect(contentUpdate?.body.elements['Title#2:1']).toBe('Changed');
+    });
+    describe('in-place edits to list and date customFields', () => {
+      const listElements = [
+        { id: 1, name: 'Name', type: 1, sequence: 0 },
+        { id: 2, name: 'Title', type: 1, sequence: 1 },
+        { id: 3, name: 'Tags', type: 1, sequence: 2 },
+      ];
+
+      function mockMetaContent(http: HttpClient, calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }>) {
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: { elements: Record<string, unknown> } }) => {
+          calls.push(opts);
+          const content = { id: 42, contentTypeID: 75, name: '', elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+          if (opts.method === 'GET' && opts.path === '/content/233/42/en') return content;
+          if (opts.method === 'GET' && opts.path === '/content/type/75/233') {
+            return { contentType: { id: 75, contentTypeElements: listElements }, channels: [], canPublishNow: true, canSaveAndApprove: true };
+          }
+          if (opts.method === 'GET' && opts.path === '/contenttype/75') return { id: 75, contentTypeElements: listElements };
+          if (opts.method === 'POST' && opts.path === '/content/233/42/en') return content;
+          if (opts.path === '/type/') return ELEMENT_TYPES;
+          return undefined;
+        });
+      }
+
+      function findContentUpdate(calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }>) {
+        return calls.find((c) => c.method === 'POST' && c.path === '/content/233/42/en');
+      }
+
+      it('should save a list field changed by push without reassigning it', async () => {
+        const http = mockHttpClient();
+        const calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }> = [];
+        mockMetaContent(http, calls);
+        const item = new SectionItem(rawWithMeta, http, 'en', { Title: 'Old', Tags: ['News'] });
+        (item.customFields!['Tags'] as string[]).push('Events');
+        await item.save();
+        expect(findContentUpdate(calls)?.body?.elements['Tags#3:1']).toEqual(['News', 'Events']);
+      });
+
+      it('should send only the pushed list field when another field is untouched', async () => {
+        const http = mockHttpClient();
+        const calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }> = [];
+        mockMetaContent(http, calls);
+        const item = new SectionItem(rawWithMeta, http, 'en', { Title: 'Old', Tags: ['News'] });
+        (item.customFields!['Tags'] as string[]).push('Events');
+        await item.save();
+        expect(findContentUpdate(calls)?.body?.elements).not.toHaveProperty('Title#2:1');
+      });
+
+      it('should save a Date field mutated in place', async () => {
+        const http = mockHttpClient();
+        const calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }> = [];
+        mockMetaContent(http, calls);
+        const item = new SectionItem(rawWithMeta, http, 'en', { Title: new Date(0) });
+        (item.customFields!['Title'] as Date).setTime(86_400_000);
+        await item.save();
+        expect(findContentUpdate(calls)).toBeDefined();
+      });
+
+      it('should not save when a list field is replaced with an equal list', async () => {
+        const http = mockHttpClient();
+        const calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }> = [];
+        mockMetaContent(http, calls);
+        const item = new SectionItem(rawWithMeta, http, 'en', { Title: 'Old', Tags: ['News'] });
+        item.customFields!['Tags'] = ['News'];
+        await item.save();
+        expect(findContentUpdate(calls)).toBeUndefined();
+      });
+
+      it('should not treat the saved list as changed on a second save', async () => {
+        const http = mockHttpClient();
+        const calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }> = [];
+        mockMetaContent(http, calls);
+        const item = new SectionItem(rawWithMeta, http, 'en', { Title: 'Old', Tags: ['News'] });
+        (item.customFields!['Tags'] as string[]).push('Events');
+        await item.save();
+        calls.length = 0;
+        await item.save();
+        expect(findContentUpdate(calls)).toBeUndefined();
+      });
     });
 
     it('should not update metadata content when customFields are unchanged', async () => {
