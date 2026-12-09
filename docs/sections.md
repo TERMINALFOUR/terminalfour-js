@@ -68,6 +68,8 @@ await section.save();
 
 The SDK will throw when no metadata content type is configured on the instance and you attempt add customFields.
 
+`save()` writes only the custom fields you changed. Changing a list in place (`section.customFields.Tags.push('Events')`) counts as a change, as does assigning a new value.
+
 ### Field length limits
 
 T4 limits how long a section's name, filename, and output URI can be. The SDK checks these lengths before it sends anything and throws a clear error instead, so a too-long value fails fast:

@@ -116,6 +116,10 @@ describe('T4Client', () => {
     expect(client).toBeDefined();
   });
 
+  it.each([0, -1, NaN, 2.5])('throws for invalid concurrency %s', (concurrency) => {
+    expect(() => new T4Client({ ...validConfig, concurrency })).toThrow(/concurrency must be a positive integer/);
+  });
+
   describe('User-Agent', () => {
     function userAgentOf(client: T4Client): string | undefined {
       const httpClient = (client as unknown as { httpClient: HttpClient }).httpClient;
