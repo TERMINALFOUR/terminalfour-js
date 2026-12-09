@@ -3,6 +3,7 @@ import { SectionRef } from '../src/section-ref.js';
 import { SectionItem } from '../src/models/section-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { assertSectionNotMirroredCached, invalidateAllCaches } from '../src/utils.js';
+import { ELEMENT_TYPES } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -1314,6 +1315,39 @@ describe('SectionRef', () => {
       expect(result.customFields?.Title).toBe('Updated');
     });
 
+    it('should write an empty Media customField as an empty string, never "null"', async () => {
+      const sectionWithMeta = {
+        id: 233, name: 'Home', parent: 100, status: '0', show: true,
+        metaData: { id: 42, type: 75, enabled: true, active: true },
+        channels: [{ id: 1, pageLayout: 5, inheritedPageLayout: 6 }],
+      };
+      const metaElements = [
+        { id: 1, name: 'Name', type: 1, sequence: 0 },
+        { id: 2, name: 'Title', type: 1, sequence: 1 },
+        { id: 3, name: 'Media Test', type: 11, sequence: 2 },
+      ];
+      const calls: Array<{ method: string; path: string; body?: any }> = [];
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
+        calls.push(opts);
+        if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return sectionWithMeta;
+        if (opts.method === 'PUT' && opts.path === '/hierarchy/233/en') return undefined;
+        if (opts.method === 'GET' && opts.path === '/content/233/42/en') {
+          return { id: 42, contentTypeID: 75, name: '', elements: { 'Title#2:1': 'Old', 'Media Test#3:11': '' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+        }
+        if (opts.method === 'GET' && opts.path === '/content/type/75/233') {
+          return { contentType: { id: 75, contentTypeElements: metaElements }, channels: [], canPublishNow: true, canSaveAndApprove: true };
+        }
+        if (opts.method === 'GET' && opts.path === '/contenttype/75') return { id: 75, contentTypeElements: metaElements };
+        if (opts.method === 'POST' && opts.path === '/content/233/42/en') {
+          return { id: 42, contentTypeID: 75, name: '', elements: { 'Title#2:1': 'Changed', 'Media Test#3:11': '' }, version: 2, owner: { id: 0, type: 'USER' }, channels: [] };
+        }
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        return undefined;
+      });
+      await ref.update({ customFields: { Title: 'Changed', 'Media Test': null } });
+      const contentUpdate = calls.find((c) => c.method === 'POST' && c.path === '/content/233/42/en');
+      expect(contentUpdate?.body.elements['Media Test#3:11']).toBe('');
+    });
     it('should create metadata content when metaData.id is 0 and customFields provided', async () => {
       const sectionNoContent = {
         id: 233, name: 'Home', parent: 100, status: '0', show: true,
