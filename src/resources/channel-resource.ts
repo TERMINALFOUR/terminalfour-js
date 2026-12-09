@@ -252,6 +252,7 @@ export class Channel {
   }
 
   private assertRequiredSettings(): void {
+    assertRequired(this.pageLayout, 'Page layout');
     if (this.isMicrosite) {
       assertRequired(this.name, 'Channel name');
       return;
@@ -271,9 +272,11 @@ export class Channel {
     }, existing);
   }
 
-  private async resolvePageLayoutIdForSave(): Promise<number | undefined> {
-    if (this.pageLayout === this._baseline.pageLayout) return this._rawData.appliedPageLayout?.pageLayoutID;
-    return this._lookups.resolvePageLayoutId(this.pageLayout);
+  private async resolvePageLayoutIdForSave(): Promise<number> {
+    if (this.pageLayout !== this._baseline.pageLayout) return this._lookups.resolvePageLayoutId(this.pageLayout);
+    const existingId = this._rawData.appliedPageLayout?.pageLayoutID;
+    if (existingId === undefined) throw new Error('Page layout is required');
+    return existingId;
   }
 
   private async assertRootSectionForSave(): Promise<void> {
@@ -284,7 +287,7 @@ export class Channel {
     await this._lookups.assertRootSection(this.rootSectionId, parentRootSectionId);
   }
 
-  private buildSharedSaveBody(pageLayoutId: number | undefined): ApiChannelDetail {
+  private buildSharedSaveBody(pageLayoutId: number): ApiChannelDetail {
     const raw = this._rawData;
     const body: ApiChannelDetail = {
       ...raw,
@@ -299,13 +302,7 @@ export class Channel {
       fullTextExtension: this.fullTextExtension,
       rootSectionID: this.rootSectionId,
     };
-    if (raw.appliedPageLayout) {
-      body.appliedPageLayout = {
-        ...raw.appliedPageLayout,
-        sectionID: this.rootSectionId,
-        pageLayoutID: pageLayoutId ?? raw.appliedPageLayout.pageLayoutID,
-      };
-    }
+    body.appliedPageLayout = { ...raw.appliedPageLayout, sectionID: this.rootSectionId, pageLayoutID: pageLayoutId };
     if (raw.channelFullTextDisplayPeriod) {
       body.channelFullTextDisplayPeriod = { ...raw.channelFullTextDisplayPeriod, filter: this.defaultFullTextLayout };
     }
@@ -316,7 +313,8 @@ export class Channel {
    * Persists the current property values.
    *
    * The whole channel is sent back, because the server rejects a partial body. Everything that
-   * can be checked is checked before the request: required settings, changed languages, a changed
+   * can be checked is checked before the request: required settings (including a page layout, which
+   * a channel read without one must be given before it can be saved), changed languages, a changed
    * page layout, and a changed root section (which must exist, and for a microsite sit at or below
    * its parent's root section). A microsite can't change settings inherited from its parent.
    */
@@ -452,9 +450,9 @@ export class ChannelResource {
   private readonly httpClient: HttpClient;
   private readonly lookups: ChannelLookups;
 
-  constructor(httpClient: HttpClient) {
+  constructor(httpClient: HttpClient, defaultLanguage?: string) {
     this.httpClient = httpClient;
-    this.lookups = new ChannelLookups(httpClient);
+    this.lookups = new ChannelLookups(httpClient, defaultLanguage);
   }
 
   /** Lists all channels. */

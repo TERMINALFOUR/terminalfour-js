@@ -506,6 +506,62 @@ describe('channel writes', () => {
       expect(writesOf(requests)).toHaveLength(0);
     });
 
+    describe('a channel read without a page layout', () => {
+      const withoutPageLayout = () => {
+        const { appliedPageLayout: _omitted, ...rest } = rawChannel();
+        return rest;
+      };
+
+      it('reads an empty page layout', async () => {
+        instance.channels[8] = withoutPageLayout();
+        const channel = await resource.get(8);
+        expect(channel.pageLayout).toBe('');
+      });
+
+      it('throws before any request when saved without one', async () => {
+        instance.channels[8] = withoutPageLayout();
+        const channel = await resource.get(8);
+        requests.length = 0;
+        channel.description = 'Edited';
+        await expect(channel.save()).rejects.toThrow('Page layout is required');
+        expect(requests).toHaveLength(0);
+      });
+
+      it('sends the page layout once one is set', async () => {
+        instance.channels[8] = withoutPageLayout();
+        const channel = await resource.get(8);
+        channel.pageLayout = 'Campaign';
+        await channel.save();
+        expect(bodyOf(writesOf(requests)[0]).appliedPageLayout)
+          .toEqual({ sectionID: PARENT_ROOT, pageLayoutID: MICROSITE_LAYOUT_ID });
+      });
+
+      it('sends the page layout through update()', async () => {
+        instance.channels[8] = withoutPageLayout();
+        await resource.update(8, { pageLayout: 'Homepage' });
+        expect(bodyOf(writesOf(requests)[0]).appliedPageLayout)
+          .toEqual({ sectionID: PARENT_ROOT, pageLayoutID: HOMEPAGE_LAYOUT_ID });
+      });
+
+      it('throws when the page layout is blanked on a channel that has one', async () => {
+        const channel = await resource.get(8);
+        channel.pageLayout = '';
+        await expect(channel.save()).rejects.toThrow('Page layout is required');
+        expect(writesOf(requests)).toHaveLength(0);
+      });
+    });
+
+    it('looks up sections in the client default language', async () => {
+      const frenchResource = new ChannelResource(http, 'fr');
+      const channel = await frenchResource.get(8);
+      requests.length = 0;
+      channel.rootSectionId = UNRELATED_ROOT;
+      await channel.save();
+      const sectionLookups = requests.filter((r) => r.path.startsWith('/hierarchy/'));
+      expect(sectionLookups.length).toBeGreaterThan(0);
+      expect(sectionLookups.every((r) => r.path.endsWith('/fr'))).toBe(true);
+    });
+
     it('can save again after a successful save', async () => {
       const channel = await resource.get(8);
       channel.description = 'First';

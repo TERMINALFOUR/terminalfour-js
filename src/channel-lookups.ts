@@ -3,7 +3,7 @@ import { T4ApiError } from './errors.js';
 import { decodeHtmlEntities } from './utils.js';
 
 const NOT_FOUND_STATUS = 404;
-const LOOKUP_LANGUAGE = 'en';
+const FALLBACK_LANGUAGE = 'en';
 const NO_PARENT_SECTION = 0;
 
 /** A language as stored on a channel. */
@@ -57,10 +57,13 @@ export interface LanguageSettings {
 /**
  * Looks up the instance values a channel refers to, so every write can be validated before any
  * request that changes data is sent. Nothing is cached: each lookup runs only when the value it
- * validates is being set or changed.
+ * validates is being set or changed. Section lookups use the client's default language.
  */
 export class ChannelLookups {
-  constructor(private readonly httpClient: HttpClient) {}
+  constructor(
+    private readonly httpClient: HttpClient,
+    private readonly language: string = FALLBACK_LANGUAGE,
+  ) {}
 
   private async getOrUndefinedWhenMissing<T>(path: string): Promise<T | undefined> {
     try {
@@ -141,7 +144,7 @@ export class ChannelLookups {
   }
 
   private findSection(sectionId: number): Promise<RawSectionSummary | undefined> {
-    return this.getOrUndefinedWhenMissing<RawSectionSummary>(`/hierarchy/${sectionId}/${LOOKUP_LANGUAGE}`);
+    return this.getOrUndefinedWhenMissing<RawSectionSummary>(`/hierarchy/${sectionId}/${this.language}`);
   }
 
   private async isSelfOrDescendant(section: RawSectionSummary, ancestorId: number): Promise<boolean> {

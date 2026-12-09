@@ -47,7 +47,7 @@ const channel = await t4.channels.get(1);
 | `pageLayout` | Name of the page layout applied to the root section, such as `'Homepage'` |
 | `parentId` | The parent channel's ID for a microsite, otherwise `undefined` |
 
-A page layout the instance doesn't recognise reads as `unknown (<id>)`.
+A page layout the instance doesn't recognise reads as `unknown (<id>)`. A channel with no page layout reads as `''` and must be given one before it can be saved.
 
 ## Create a channel
 
