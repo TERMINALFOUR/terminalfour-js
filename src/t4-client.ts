@@ -62,7 +62,7 @@ export class T4Client {
     this.defaultLanguage = config.language ?? 'en';
 
     this.contentTypes = new ContentTypeResource(this.httpClient);
-    this.channels = new ChannelResource(this.httpClient);
+    this.channels = new ChannelResource(this.httpClient, this.defaultLanguage);
     this.media = new MediaResource(this.httpClient);
     this.mediaLibrary = new MediaLibrary(this.httpClient);
     this.siteStructure = new SiteStructure(this.httpClient, this.defaultLanguage);
