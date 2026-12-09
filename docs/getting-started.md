@@ -28,7 +28,7 @@ const t4 = new T4Client({
 | `baseUrl` | `string` | required | T4 instance REST API URL |
 | `apiToken` | `string` | required | API authentication token |
 | `language` | `string` | `'en'` | Default language for supported operations |
-| `concurrency` | `number` | `10` | Maximum parallel HTTP requests |
+| `concurrency` | `number` | `10` | Maximum parallel HTTP requests. Must be a positive integer; anything else throws at construction |
 | `userAgent` | `string` | — | Identifier prepended to the SDK's `User-Agent` header |
 | `retry` | `RetryConfig \| false` | on (conservative) | Automatic retry with backoff for transient GET failures. See [Automatic retry](#automatic-retry-for-transient-failures) |
 
