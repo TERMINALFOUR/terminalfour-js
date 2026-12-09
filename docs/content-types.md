@@ -304,6 +304,7 @@ await contentType.save();
 ```
 
 Set an HTML field's `editor` to `null` when you want to use the instance default.
+The same type rules apply as for `updateFields`: `editor` is only valid on HTML fields, `useAsFilename` only on Plain Text fields, and `minRepeats` / `maxRepeats` only on Repeater fields. `save()` throws an error naming the field, and nothing is sent to T4.
 
 ## Waiting for writes to be readable
 
