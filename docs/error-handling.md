@@ -29,7 +29,7 @@ try {
 | `statusText` | HTTP status text |
 | `requestMethod` | Request method |
 | `requestUrl` | Full request URL |
-| `responseBody` | Parsed response body |
+| `responseBody` | Parsed JSON when the error body is JSON, otherwise the raw text (e.g. a plain-text or HTML `502` from a proxy) |
 | `cause` | Original error for network failures |
 | `bodyReadFailed` | `true` when response headers arrived but reading the body failed |
 
