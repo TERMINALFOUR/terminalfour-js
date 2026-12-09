@@ -278,6 +278,18 @@ export function assertGroupsValid(primaryGroup: number, sharedGroups?: number[])
 }
 
 /**
+ * Asserts that a concurrency limit is a positive integer.
+ *
+ * A limit of `0`, a negative, `NaN`, `Infinity` or a fraction would leave
+ * every request queued forever waiting for a slot, so it fails fast instead.
+ */
+export function assertValidConcurrency(value: number): void {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`concurrency must be a positive integer (received ${value})`);
+  }
+}
+
+/**
  * Asserts that a required string value is present and not blank.
  *
  * Use on create paths where the field must always be provided. Throws
@@ -824,4 +836,22 @@ export function parseDuplicatedSectionId(responseBody: unknown): number {
   }
 
   return parseInt(match[1], 10);
+}
+
+/**
+ * Structural equality for values read from or written to the API: primitives,
+ * `Date`s, arrays and plain objects, compared recursively. Used to detect
+ * in-place edits against a deep-copied snapshot, where `===` cannot tell.
+ */
+export function isDeepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keysOfA = Object.keys(a);
+  if (keysOfA.length !== Object.keys(b).length) return false;
+  const recordB = b as Record<string, unknown>;
+  return keysOfA.every(
+    (key) => Object.hasOwn(recordB, key) && isDeepEqual((a as Record<string, unknown>)[key], recordB[key]),
+  );
 }
