@@ -12,6 +12,7 @@ import { MEDIA_TYPE_UPDATE_OPTIONS } from '../src/resources/media-type-resource.
 import { NAVIGATION_UPDATE_OPTIONS } from '../src/resources/navigation-resource.js';
 import { MEDIA_CATEGORY_UPDATE_OPTIONS } from '../src/media-category-ref.js';
 import { HANDLEBARS_UPDATE_OPTIONS } from '../src/handlebars.js';
+import { CHANNEL_UPDATE_OPTIONS } from '../src/resources/channel-resource.js';
 
 interface ParitySpec {
   mutableClass: string;
@@ -95,6 +96,13 @@ const specs: ParitySpec[] = [
     mutableClass: 'HandlebarsItem',
     sourceFile: 'src/handlebars.ts',
     updateOptions: HANDLEBARS_UPDATE_OPTIONS,
+  },
+  {
+    mutableClass: 'Channel',
+    sourceFile: 'src/resources/channel-resource.ts',
+    updateOptions: CHANNEL_UPDATE_OPTIONS,
+    mutatorOptions: { rootSectionId: 'rootSection' },
+    notMutations: ['publish'],
   },
 ];
 
