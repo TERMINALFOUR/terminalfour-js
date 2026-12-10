@@ -118,12 +118,26 @@ export interface MediaElementUpload {
 /** Function that creates a media item and returns its ID */
 export type MediaCreateFn = (data: MediaElementUpload) => Promise<number>;
 
-/** The blank value T4 stores for a Media element with no media selected. */
-const EMPTY_MEDIA_VALUE = '';
+const EMPTY_TEXT_VALUE = '';
 
-/** Whether a Media element value means "no media": `null` or `undefined`. */
-function isEmptyMediaValue(value: unknown): boolean {
-  return value === null || value === undefined;
+/** The file value T4 accepts to clear an Image or File element. */
+const CLEARED_FILE_VALUE = { existingFile: false, code: '' } as const;
+
+/**
+ * `null`, `undefined` and `""` all mean "clear this field" to {@link ElementResolver.resolveValue}.
+ * The write paths (`buildElements()` and `ContentItem.save()`) skip `undefined`
+ * before it gets here, because for a field they mean "leave it unchanged".
+ */
+export function isClearValue(value: unknown): boolean {
+  return value === null || value === undefined || value === '';
+}
+
+function isNameElement(element: TemplateElement): boolean {
+  return element.name.toLowerCase() === 'name';
+}
+
+function pluralise(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 /** Checks if a value is a MediaElementUpload */
@@ -156,6 +170,10 @@ export class ElementResolver {
   /**
    * Resolves a single field value based on its element type.
    * Uses the TypeRegistry to look up type names instead of hardcoded IDs.
+   *
+   * `null`, `""` and `undefined` resolve to the type's cleared value (see
+   * {@link isClearValue}). Callers that mean "leave unchanged" for `undefined`
+   * must skip the field before calling, as `buildElements()` and `ContentItem.save()` do.
    */
   async resolveValue(
     value: unknown,
@@ -165,6 +183,7 @@ export class ElementResolver {
     context?: ResolveContext,
   ): Promise<unknown> {
     const typeName = await this.typeRegistry.getNameById(element.type);
+    if (isClearValue(value)) return this.resolveClearedValue(typeName, element);
 
     switch (typeName) {
       case 'Plain Text':
@@ -201,7 +220,7 @@ export class ElementResolver {
           const mediaId = await this.mediaCreateFn(value);
           return String(mediaId);
         }
-        return isEmptyMediaValue(value) ? EMPTY_MEDIA_VALUE : String(value);
+        return String(value);
 
       case 'Decimal Number':
         return value;
@@ -233,6 +252,51 @@ export class ElementResolver {
   }
 
   /**
+   * Returns the value T4 accepts to clear an element of the given type: `null` for
+   * Date, `{ existingFile: false, code: '' }` for Image and File, `[]` for a
+   * Repeater (after checking its minimum), and `''` for every other type.
+   * Name can never be cleared.
+   */
+  private resolveClearedValue(typeName: string | undefined, element: TemplateElement): unknown {
+    if (isNameElement(element)) throw new Error('Name cannot be empty');
+    switch (typeName) {
+      case 'Date':
+        return null;
+      case 'Image':
+      case 'File':
+        return { ...CLEARED_FILE_VALUE };
+      case 'Repeater':
+        this.assertRepeaterItemCount(element, 0);
+        return [];
+      default:
+        return EMPTY_TEXT_VALUE;
+    }
+  }
+
+  /**
+   * Throws when `itemCount` falls outside the repeater's `minRepeats` and
+   * `maxRepeats`. A maximum of 0 means no maximum. T4 does not enforce the
+   * minimum on the server (8.4.4), so the SDK does.
+   */
+  private assertRepeaterItemCount(element: TemplateElement, itemCount: number): void {
+    const config = element.contentTypeElementConfiguration;
+    if (!config) return;
+    const { minRepeats, maxRepeats } = config;
+    const friendlyName = element.alias || element.name;
+    const limits = `minimum repeats: ${minRepeats}, maximum repeats: ${maxRepeats}`;
+    if (minRepeats > 0 && itemCount < minRepeats) {
+      throw new Error(
+        `Field "${friendlyName}" needs at least ${pluralise(minRepeats, 'item')} (${limits}), received ${itemCount}`,
+      );
+    }
+    if (maxRepeats > 0 && itemCount > maxRepeats) {
+      throw new Error(
+        `Field "${friendlyName}" allows at most ${pluralise(maxRepeats, 'item')} (${limits}), received ${itemCount}`,
+      );
+    }
+  }
+
+  /**
    * Builds the T4 elements map from developer-friendly field names and values.
    * Resolves list values, dates, repeaters, etc. automatically.
    *
@@ -252,7 +316,7 @@ export class ElementResolver {
     const result: Record<string, unknown> = {};
 
     // Name element
-    const nameEl = elements.find((el) => el.name.toLowerCase() === 'name');
+    const nameEl = elements.find(isNameElement);
     if (nameEl) {
       result[`${nameEl.name}#${nameEl.id}:${nameEl.type}`] = name;
     }
@@ -265,13 +329,15 @@ export class ElementResolver {
       );
       if (!element) {
         const validNames = elements
-          .filter((el) => el.name.toLowerCase() !== 'name')
+          .filter((el) => !isNameElement(el))
           .map((el) => `"${el.alias || el.name}"`)
           .join(', ');
         throw new Error(
           `Unknown field "${fieldName}" on this content type. Valid fields are: ${validNames}`,
         );
       }
+
+      if (value === undefined) continue;
 
       const key = `${element.name}#${element.id}:${element.type}`;
 
@@ -290,7 +356,7 @@ export class ElementResolver {
       const resolved = await this.resolveValue(value, element, language, elements, context);
 
       // Validate maxSize on the resolved value (what actually gets sent to the API)
-      if (element.maxSize) {
+      if (element.maxSize && !isClearValue(value)) {
         const resolvedStr = String(resolved ?? '');
         if (resolvedStr.length > element.maxSize) {
           const friendlyName = element.alias || element.name;
@@ -317,6 +383,7 @@ export class ElementResolver {
     language: string,
     sectionId: number,
   ): Promise<unknown[]> {
+    this.assertRepeaterItemCount(element, items.length);
     const config = element.contentTypeElementConfiguration;
     const repeaterElements = config?.contentTypeDTO?.contentTypeElements;
     if (!repeaterElements || repeaterElements.length === 0) return items;
