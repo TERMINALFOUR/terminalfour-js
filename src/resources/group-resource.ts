@@ -100,13 +100,17 @@ export class Group {
     Object.defineProperty(this, '_removedMemberIds', { value: new Set(), enumerable: false, writable: true });
   }
 
-  /** Adds users to this group by ID. Takes effect on save(). */
+  /**
+   * Adds users to this group by ID. Takes effect on save().
+   * Adding a current member who was marked for removal only cancels the removal, so the member is never duplicated.
+   */
   addMembers(userIds: number[]): void {
     for (const userId of userIds) {
-      if (this.members.some((m) => m.id === userId) && !this._removedMemberIds.has(userId)) {
+      const isCurrentMember = this.members.some((m) => m.id === userId);
+      if (isCurrentMember) {
+        this._removedMemberIds.delete(userId);
         continue;
       }
-      this._removedMemberIds.delete(userId);
       this._addedMemberIds.add(userId);
     }
   }

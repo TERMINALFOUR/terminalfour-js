@@ -190,6 +190,11 @@ const LIST_ITEM_UPDATE_OPTIONS = declareUpdateOptions<UpdateListItemData>({
   name: true, value: true, selected: true, sublistId: true,
 });
 
+function assertItemEntries(entries: unknown[] | undefined, option: string): void {
+  const allObjects = entries === undefined || entries.every((entry) => typeof entry === 'object' && entry !== null && !Array.isArray(entry));
+  if (!allObjects) throw new Error(`${option} must be an array of item objects`);
+}
+
 /**
  * Resource for list operations.
  */
@@ -252,6 +257,8 @@ export class ListResource {
   /** Updates a list's properties (immutable pattern). */
   async update(id: number, data: UpdateListData, options?: LanguageOption): Promise<List> {
     assertKnownKeys(data, LIST_UPDATE_OPTIONS, 'lists.update()');
+    assertItemEntries(data.addItems, 'addItems');
+    assertItemEntries(data.updateItems, 'updateItems');
     data.updateItems?.forEach((entry) => assertKnownKeys(entry, LIST_ITEM_UPDATE_OPTIONS, 'lists.update() updateItems entry'));
     const list = await this.get(id, options);
     if (data.name !== undefined) list.name = data.name;

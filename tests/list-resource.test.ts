@@ -431,6 +431,16 @@ describe('ListResource', () => {
       expect(requestMock()).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['updateItems', null],
+      ['updateItems', 'Medium'],
+      ['addItems', null],
+      ['addItems', 'Large'],
+    ])('rejects a non-object entry in %s (%s) without a request', async (option, entry) => {
+      await expect(resource.update(LIST_ID, { [option]: [entry] } as never)).rejects.toThrow(`${option} must be an array of item objects`);
+      expect(requestMock()).not.toHaveBeenCalled();
+    });
+
     it('rejects an unsupported top-level key', async () => {
       await expect(resource.update(LIST_ID, { items: [] } as never)).rejects.toThrow('items');
       expect(requestMock()).not.toHaveBeenCalled();

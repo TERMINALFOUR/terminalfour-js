@@ -292,6 +292,19 @@ describe('GroupResource', () => {
       expect(putBody().members.map((m: { id: number }) => m.id)).toEqual([EXISTING_MEMBER.id, NEW_USER.id]);
     });
 
+    it('removing and re-adding a current member keeps a single entry', async () => {
+      await resource.update(GROUP_ID, { removeMembers: [SECOND_MEMBER.id], addMembers: [SECOND_MEMBER.id] });
+      expect(putBody().members.map((m: { id: number }) => m.id)).toEqual([EXISTING_MEMBER.id, SECOND_MEMBER.id]);
+    });
+
+    it('Group.removeMembers() then addMembers() for a current member does not duplicate it', async () => {
+      const group = await resource.get(GROUP_ID);
+      group.removeMembers([SECOND_MEMBER.id]);
+      group.addMembers([SECOND_MEMBER.id]);
+      await group.save();
+      expect(putBody().members.map((m: { id: number }) => m.id)).toEqual([EXISTING_MEMBER.id, SECOND_MEMBER.id]);
+    });
+
     it('throws for an unknown user in addMembers without writing', async () => {
       await expect(resource.update(GROUP_ID, { addMembers: [999] })).rejects.toThrow('User not found');
       expect(putCalls()).toHaveLength(0);

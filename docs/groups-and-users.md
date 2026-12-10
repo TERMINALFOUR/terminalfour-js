@@ -52,7 +52,7 @@ await t4.groups.update(1, { name: 'Renamed', enabled: false });
 await t4.groups.update(1, { addMembers: [62, 63], removeMembers: [66] });
 ```
 
-`addMembers` and `removeMembers` take user ids and behave like the mutable methods: unknown users and removing every member throw before anything is written.
+`addMembers` and `removeMembers` take user ids and behave like the mutable methods: unknown users and removing every member throw before anything is written. Removing a user who is not in the group is ignored rather than rejected, unlike `removeItems` on lists. Removing and re-adding the same current member leaves a single entry.
 
 #### Mutable item
 
