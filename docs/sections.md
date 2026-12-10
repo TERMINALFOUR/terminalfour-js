@@ -73,6 +73,8 @@ await section.save();
 
 The SDK will throw when no metadata content type is configured on the instance and you attempt add customFields.
 
+The section and its custom fields are written in two steps: the section is saved first, then the custom fields. If the custom fields step fails (for example `Cannot save customFields: no Section Meta Data content type is configured on this T4 instance`), the section changes have already been saved and are not rolled back. This applies to both `update()` and `save()`.
+
 `save()` writes only the custom fields you changed. Changing a list in place (`section.customFields.Tags.push('Events')`) counts as a change, as does assigning a new value.
 
 ### Field length limits

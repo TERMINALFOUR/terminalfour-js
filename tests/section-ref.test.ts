@@ -2660,6 +2660,12 @@ describe('SectionRef — length validation (#49)', () => {
       expect(item.archive).toBe(true);
     });
 
+    it('keeps an unmapped stored status code when only the name changes', async () => {
+      currentSection = { ...storedSection, status: '5' };
+      await ref.update({ name: 'Renamed' });
+      expect(sectionWrite()).toMatchObject({ name: 'Renamed', status: '5' });
+    });
+
     it('keeps the stored values of omitted options', async () => {
       await ref.update({ name: 'Renamed' });
       expect(sectionWrite()).toMatchObject({
@@ -2694,7 +2700,9 @@ describe('SectionRef — length validation (#49)', () => {
 
     it('rejects a mirrored section without a write', async () => {
       currentSection = { ...mirrorSection };
-      await expect(ref.update({ name: 'Renamed' })).rejects.toThrow();
+      await expect(ref.update({ name: 'Renamed' })).rejects.toThrow(
+        'Cannot modify section 233: it is a mirror of section 8817 and is read-only.',
+      );
       expect(writes()).toHaveLength(0);
     });
 

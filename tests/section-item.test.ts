@@ -231,6 +231,55 @@ describe('SectionItem', () => {
       item.name = storedLongName;
       await expect(item.save()).rejects.toThrow('Section name is too long (60 characters). The maximum is 50.');
     });
+
+    it('rejects a changed filename that is over the limit', async () => {
+      const http = mockHttpClient();
+      mockSectionWrites(http);
+      const item = new SectionItem(rawSection, http, 'en');
+      item.filename = storedLongName;
+      await expect(item.save()).rejects.toThrow('Section filename is too long (60 characters). The maximum is 50.');
+    });
+
+    it('rejects a changed outputUri that is over the limit', async () => {
+      const http = mockHttpClient();
+      mockSectionWrites(http);
+      const item = new SectionItem(rawSection, http, 'en');
+      item.outputUri = storedLongName;
+      await expect(item.save()).rejects.toThrow('Section output URI is too long (60 characters). The maximum is 50.');
+    });
+
+    it('still saves a section whose stored filename and outputUri are already over the limit', async () => {
+      const http = mockHttpClient();
+      mockSectionWrites(http);
+      const rawWithLongValues = { ...rawSection, 'file-name': storedLongName, 'output-uri': storedLongName };
+      const item = new SectionItem(rawWithLongValues, http, 'en');
+      item.show = false;
+      await item.save();
+      const paths = (http.request as ReturnType<typeof vi.fn>).mock.calls.map(([opts]) => opts.path);
+      expect(paths).not.toContain(rulesPath);
+    });
+
+    it('treats a missing filename and outputUri as unchanged', async () => {
+      const http = mockHttpClient();
+      mockSectionWrites(http);
+      const item = new SectionItem(rawSection, http, 'en');
+      item.show = false;
+      await item.save();
+      const paths = (http.request as ReturnType<typeof vi.fn>).mock.calls.map(([opts]) => opts.path);
+      expect(paths).not.toContain(rulesPath);
+    });
+  });
+
+  describe('save() with a status code the SDK does not map', () => {
+    const UNMAPPED_STATUS_CODE = 5;
+
+    it('keeps the stored status code when the status is not touched', async () => {
+      const http = mockHttpClient();
+      const item = new SectionItem({ ...rawSection, status: UNMAPPED_STATUS_CODE }, http, 'en');
+      item.show = false;
+      await item.save();
+      expect(findPut(http).body.status).toBe(String(UNMAPPED_STATUS_CODE));
+    });
   });
 
   describe('save() with customFields', () => {
