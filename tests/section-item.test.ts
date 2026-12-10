@@ -280,6 +280,23 @@ describe('SectionItem', () => {
       await item.save();
       expect(findPut(http).body.status).toBe(String(UNMAPPED_STATUS_CODE));
     });
+
+    it('never writes NaN when the stored status is not a number', async () => {
+      const http = mockHttpClient();
+      const item = new SectionItem({ ...rawSection, status: 'not-a-number' }, http, 'en');
+      item.show = false;
+      await item.save();
+      expect(findPut(http).body.status).toBe('0');
+    });
+
+    it('never writes NaN when an unrecognised status is assigned and none is stored', async () => {
+      const http = mockHttpClient();
+      const { status: _omitted, ...rawWithoutStatus } = rawSection;
+      const item = new SectionItem(rawWithoutStatus, http, 'en');
+      item.status = 'not-a-status';
+      await item.save();
+      expect(findPut(http).body.status).toBe('0');
+    });
   });
 
   describe('save() with customFields', () => {

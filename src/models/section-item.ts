@@ -94,7 +94,7 @@ export class SectionItem {
       await validateSectionFieldLengths(this._httpClient, changedLengthFields);
     }
 
-    const statusCode = STATUS_CODES[this.status] ?? Number(this._rawData.status) ?? 0;
+    const statusCode = STATUS_CODES[this.status] ?? (Number(this._rawData.status) || 0);
 
     const updated = {
       ...this._rawData,
