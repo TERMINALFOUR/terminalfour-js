@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ContentTypeResource, ValidationRules } from '../src/resources/content-type-resource.js';
 import { HttpClient } from '../src/http-client.js';
-import { getCacheEpoch } from '../src/utils.js';
-import { ELEMENT_TYPES, HTML_EDITORS } from './helpers.js';
+import { getCacheEpoch, invalidateAllCaches } from '../src/utils.js';
+import { ELEMENT_TYPES, HTML_EDITORS, RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -986,6 +986,98 @@ describe('ContentTypeResource', () => {
     });
   });
 
+  describe('contentTypes.update() updateFields editor, useAsFilename and repeat limits', () => {
+    const baseElement = { contentTypeID: 343, description: '', maxSize: 80, compulsory: false, listId: 0, shown: true, conditionalShown: true, binary: false };
+    const ctWithTypedFields = () => ({
+      ...fullContentType,
+      contentTypeElements: [
+        { ...baseElement, id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1 },
+        { ...baseElement, id: 2, name: 'Slug', alias: 'Slug', type: 1, sequence: 2 },
+        { ...baseElement, id: 3, name: 'Body', alias: 'Body', type: 3, sequence: 3, contentTypeElementConfiguration: { editorID: 2 } },
+        { ...baseElement, id: 4, name: 'Slides', alias: 'Slides', type: 19, sequence: 4,
+          contentTypeElementConfiguration: { contentTypeId: 67, layout: 'text/html', minRepeats: 2, maxRepeats: 50 } },
+      ],
+    });
+    const requestedMethods = () => (http.request as ReturnType<typeof vi.fn>).mock.calls.map((c: unknown[]) => (c[0] as { method: string }).method);
+    const putBodyOf = () => {
+      const putCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find((c: unknown[]) => (c[0] as { method: string }).method === 'PUT');
+      return (putCall![0] as { body: unknown }).body;
+    };
+    beforeEach(() => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        if (opts.path === '/htmlEditor') return HTML_EDITORS;
+        if (opts.method === 'GET' && opts.path === '/contenttype/343') return ctWithTypedFields();
+        if (opts.method === 'PUT' && opts.path === '/contenttype/343') return undefined;
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+    });
+    const putBodyAfterMutableChange = async (change: (fields: Record<string, { editor?: string | null; useAsFilename: boolean; config?: { minRepeats: number; maxRepeats: number } }>) => void) => {
+      const ct = await resource.get(343);
+      change(ct.fields as never);
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      await ct.save({ wait: false });
+      return putBodyOf();
+    };
+    const putBodyAfterUpdate = async (change: Record<string, unknown>) => {
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      await resource.update(343, { updateFields: [change as never] }, { wait: false });
+      return putBodyOf();
+    };
+
+    it('editor produces the same request body as the mutable change', async () => {
+      const mutable = await putBodyAfterMutableChange((f) => { f['Body'].editor = 'TinyMCE'; });
+      expect(await putBodyAfterUpdate({ name: 'Body', editor: 'TinyMCE' })).toEqual(mutable);
+    });
+
+    it('editor null removes the editor configuration', async () => {
+      const body = await putBodyAfterUpdate({ name: 'Body', editor: null }) as { contentTypeElements: Array<Record<string, unknown>> };
+      expect(body.contentTypeElements.find((el) => el.id === 3)!.contentTypeElementConfiguration).toBeUndefined();
+    });
+
+    it('an unknown editor lists the valid editors', async () => {
+      await expect(resource.update(343, { updateFields: [{ name: 'Body', editor: 'Nope' }] }))
+        .rejects.toThrow('Unknown editor "Nope". Valid options: "Standard Textarea", "TinyMCE"');
+    });
+
+    it('useAsFilename produces the same request body as the mutable change', async () => {
+      const mutable = await putBodyAfterMutableChange((f) => { f['Slug'].useAsFilename = true; });
+      const body = await putBodyAfterUpdate({ name: 'Slug', useAsFilename: true });
+      expect(body).toEqual(mutable);
+      expect((body as { elementIdforFilename: number }).elementIdforFilename).toBe(2);
+    });
+
+    it('minRepeats and maxRepeats produce the same request body as the mutable change', async () => {
+      const mutable = await putBodyAfterMutableChange((f) => {
+        f['Slides'].config!.minRepeats = 1;
+        f['Slides'].config!.maxRepeats = 10;
+      });
+      expect(await putBodyAfterUpdate({ name: 'Slides', minRepeats: 1, maxRepeats: 10 })).toEqual(mutable);
+    });
+
+    it('a single repeat limit leaves the other limit unchanged', async () => {
+      const body = await putBodyAfterUpdate({ name: 'Slides', maxRepeats: 10 }) as { contentTypeElements: Array<{ id: number; contentTypeElementConfiguration: Record<string, unknown> }> };
+      const config = body.contentTypeElements.find((el) => el.id === 4)!.contentTypeElementConfiguration;
+      expect(config.minRepeats).toBe(2);
+      expect(config.maxRepeats).toBe(10);
+    });
+
+    it.each([
+      ['editor on a non-HTML field', { name: 'Slug', editor: 'TinyMCE' }, 'Field "Slug" is type "Plain Text" — editor is only valid for HTML elements'],
+      ['editor null on a non-HTML field', { name: 'Slug', editor: null }, 'Field "Slug" is type "Plain Text" — editor is only valid for HTML elements'],
+      ['useAsFilename on a non-Plain Text field', { name: 'Body', useAsFilename: true }, 'Only Plain Text elements can be used as filename. "Body" is type "HTML"'],
+      ['minRepeats on a non-Repeater field', { name: 'Slug', minRepeats: 1 }, 'Field "Slug" is type "Plain Text" — minRepeats and maxRepeats are only valid for Repeater elements'],
+      ['maxRepeats on a non-Repeater field', { name: 'Body', maxRepeats: 5 }, 'Field "Body" is type "HTML" — minRepeats and maxRepeats are only valid for Repeater elements'],
+    ])('%s throws naming the field and sends no PUT', async (_label, change, message) => {
+      await expect(resource.update(343, { updateFields: [change as never] })).rejects.toThrow(message);
+      expect(requestedMethods()).not.toContain('PUT');
+    });
+
+    it('an unsupported key in an updateFields entry throws before any request', async () => {
+      await expect(resource.update(343, { updateFields: [{ name: 'Body', colour: 'red' } as never] })).rejects.toThrow(/colour/);
+      expect(http.request).not.toHaveBeenCalled();
+    });
+  });
   const ctWithElements = () => ({
     ...fullContentType,
     contentTypeElements: [
@@ -2814,6 +2906,87 @@ describe('ValidationRules', () => {
       await expect(
         rules.assertContentType({ name: 'n'.repeat(5000) }, [{ name: 'e'.repeat(5000) }]),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('cache invalidation and in-flight dedupe', () => {
+    const RESPONSE_DELAY_MS = 20;
+    const CONTENT_TYPE_PATH = '/validationrule/contenttype';
+    const TEMPLATE_ELEMENT_PATH = '/validationrule/templateElement';
+    const CONTENT_TYPE_RULES_V2 = {
+      name: [{ msgTemplate: 'maxLength', maxLength: 150 }],
+      description: [{ msgTemplate: 'maxLength', maxLength: 200 }],
+    };
+    const TEMPLATE_ELEMENT_RULES_V2 = {
+      name: [{ msgTemplate: 'maxLength', maxLength: 75 }],
+      description: [{ msgTemplate: 'maxLength', maxLength: 200 }],
+    };
+
+    /**
+     * Serves both rule endpoints from per-path response sequences, records every
+     * request, and delays the rule responses by `delayMs` when set.
+     */
+    const mockRuleEndpoints = (contentTypeResponses: unknown[], elementResponses: unknown[], delayMs = 0): RecordedCall[] => {
+      const calls: RecordedCall[] = [];
+      const responsesByPath: Record<string, unknown[]> = {
+        [CONTENT_TYPE_PATH]: contentTypeResponses,
+        [TEMPLATE_ELEMENT_PATH]: elementResponses,
+      };
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+        const callIndex = fetchesOf(calls, opts.path).length;
+        calls.push({ method: opts.method, path: opts.path, body: opts.body });
+        const responses = responsesByPath[opts.path];
+        if (opts.method !== 'GET' || !responses) throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+        if (delayMs > 0) await delay(delayMs);
+        return nth(responses, callIndex);
+      });
+      return calls;
+    };
+
+    beforeEach(() => {
+      invalidateAllCaches();
+    });
+
+    it('re-fetches GET /validationrule/contenttype after invalidateAllCaches()', async () => {
+      const calls = mockRuleEndpoints([CONTENT_TYPE_RULES, CONTENT_TYPE_RULES_V2], [TEMPLATE_ELEMENT_RULES]);
+
+      expect(await rules.contentType()).toEqual(CONTENT_TYPE_RULES);
+      invalidateAllCaches();
+      const refetched = await rules.contentType();
+
+      expect(refetched).toEqual(CONTENT_TYPE_RULES_V2);
+      expect(fetchesOf(calls, CONTENT_TYPE_PATH)).toHaveLength(2);
+    });
+
+    it('re-fetches GET /validationrule/templateElement after invalidateAllCaches()', async () => {
+      const calls = mockRuleEndpoints([CONTENT_TYPE_RULES], [TEMPLATE_ELEMENT_RULES, TEMPLATE_ELEMENT_RULES_V2]);
+
+      expect(await rules.templateElement()).toEqual(TEMPLATE_ELEMENT_RULES);
+      invalidateAllCaches();
+      const refetched = await rules.templateElement();
+
+      expect(refetched).toEqual(TEMPLATE_ELEMENT_RULES_V2);
+      expect(fetchesOf(calls, TEMPLATE_ELEMENT_PATH)).toHaveLength(2);
+    });
+
+    it('shares one in-flight GET /validationrule/contenttype across concurrent callers', async () => {
+      const calls = mockRuleEndpoints([CONTENT_TYPE_RULES, CONTENT_TYPE_RULES_V2], [TEMPLATE_ELEMENT_RULES], RESPONSE_DELAY_MS);
+
+      const [first, second] = await Promise.all([rules.contentType(), rules.contentType()]);
+
+      expect(fetchesOf(calls, CONTENT_TYPE_PATH)).toHaveLength(1);
+      expect(first).toEqual(CONTENT_TYPE_RULES);
+      expect(second).toEqual(CONTENT_TYPE_RULES);
+    });
+
+    it('shares one in-flight GET /validationrule/templateElement across concurrent callers', async () => {
+      const calls = mockRuleEndpoints([CONTENT_TYPE_RULES], [TEMPLATE_ELEMENT_RULES, TEMPLATE_ELEMENT_RULES_V2], RESPONSE_DELAY_MS);
+
+      const [first, second] = await Promise.all([rules.templateElement(), rules.templateElement()]);
+
+      expect(fetchesOf(calls, TEMPLATE_ELEMENT_PATH)).toHaveLength(1);
+      expect(first).toEqual(TEMPLATE_ELEMENT_RULES);
+      expect(second).toEqual(TEMPLATE_ELEMENT_RULES);
     });
   });
 });
