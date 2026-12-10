@@ -59,6 +59,24 @@ export const CONTENT_UPDATE_OPTIONS = declareUpdateOptions<UpdateContentData>({
   reviewDate: true, archiveSection: true, owner: true,
 });
 
+/**
+ * Applies the options of `content.update()` onto a loaded item. `undefined`
+ * options are left alone. Field values are assigned onto `item.fields` so the
+ * item's dirty tracking records them for `save()`.
+ */
+function applyUpdateData(item: ContentItem, data: UpdateContentData): void {
+  if (data.name !== undefined) item.name = data.name;
+  if (data.status !== undefined) item.status = data.status;
+  if (data.publishDate !== undefined) item.publishDate = data.publishDate;
+  if (data.expiryDate !== undefined) item.expiryDate = data.expiryDate;
+  if (data.reviewDate !== undefined) item.reviewDate = data.reviewDate;
+  if (data.archiveSection !== undefined) item.archiveSection = data.archiveSection;
+  if (data.owner !== undefined) item.owner = data.owner;
+  for (const [fieldName, value] of Object.entries(data.fields ?? {})) {
+    item.fields[fieldName] = value;
+  }
+}
+
 export class ContentResource {
   private readonly httpClient: HttpClient;
   private readonly sectionId: number;
@@ -172,7 +190,7 @@ export class ContentResource {
     });
     const items = await Promise.all(
       (response.children ?? []).map((child) =>
-        createContentItem(child.content, this.httpClient, this.sectionId, null, null, null, this.loadContentItem),
+        createContentItem(child.content, this.httpClient, this.sectionId, null, null, null, { loadContent: this.loadContentItem }),
       ),
     );
     return ContentList.create(items, this.httpClient, this.sectionId, language);
@@ -181,14 +199,19 @@ export class ContentResource {
   /** Retrieves a single content item by ID. */
   async get(id: number, options?: LanguageOption): Promise<ContentItem> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
-    const dto = await this.httpClient.request<ContentDTO>({
+    return this.load(id, language, { resolveFields: true });
+  }
+
+  private async load(id: number, language: string, itemOptions: { resolveFields: boolean }): Promise<ContentItem> {
+    const fetched = await this.httpClient.request<ContentDTO>({
       method: 'GET',
       path: `/content/${this.sectionId}/${id}/${language}`,
     });
-    // Fetch template to get alias and list info for friendly field resolution
+    const dto: ContentDTO = { ...fetched, language: fetched.language ?? language };
     const template = await this.getTemplate(dto.contentTypeID);
     return createContentItem(
-      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry, this.loadContentItem,
+      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry,
+      { ...itemOptions, loadContent: this.loadContentItem },
     );
   }
 
@@ -239,86 +262,32 @@ export class ContentResource {
       },
     });
     return createContentItem(
-      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry, this.loadContentItem,
+      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry, { loadContent: this.loadContentItem },
     );
   }
 
-  /** Updates an existing content item's fields. */
+  /**
+   * Updates an existing content item.
+   *
+   * Loads the item, applies the given options, and persists it through
+   * {@link ContentItem.save}, so this and the mutable `get()` → modify → `save()`
+   * pattern accept the same options and send the same request. Options left
+   * `undefined` keep the stored value; `null` clears fields and dates. When no
+   * `status` is given the item goes back to `pending`.
+   *
+   * The item is read without resolving friendly field values, since `save()`
+   * re-resolves only the fields assigned here.
+   */
   async update(id: number, data: UpdateContentData, options?: LanguageOption): Promise<ContentItem> {
     assertKnownKeys(data, CONTENT_UPDATE_OPTIONS, 'content.update()');
     assertNotEmptyIfPresent(data.name, 'Content name');
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     await assertSectionNotMirroredCached(this.httpClient, this.sectionId, language);
 
-    // 1. Fetch the existing content (full body needed for the POST)
-    const existing = await this.httpClient.request<ContentDTO>({
-      method: 'GET',
-      path: `/content/${this.sectionId}/${id}/${language}`,
-    });
-
-    // 2. Get the template for element resolution
-    const template = await this.getTemplate(existing.contentTypeID);
-
-    // 3. Resolve changed fields from friendly names → raw element keys
-    const mergedElements = { ...existing.elements };
-    if (data.fields && Object.keys(data.fields).length > 0) {
-      const context: ResolveContext = {
-        fromSectionId: this.sectionId,
-        fromContentId: id,
-      };
-      const resolved = await this.buildElements(
-        data.fields,
-        template.contentType.contentTypeElements,
-        data.name ?? existing.name,
-        language,
-        context,
-      );
-      // Merge resolved fields into existing elements (overwrite only changed keys)
-      Object.assign(mergedElements, resolved);
-    }
-
-    // 4. If name changed, update the Name element in mergedElements too
-    const name = data.name ?? existing.name;
-    if (data.name) {
-      const nameEl = template.contentType.contentTypeElements.find(
-        (el) => el.name.toLowerCase() === 'name',
-      );
-      if (nameEl) {
-        mergedElements[`${nameEl.name}#${nameEl.id}:${nameEl.type}`] = data.name;
-      }
-    }
-
-    // 5. Resolve status
-    const statusCode = data.status ? (STATUS_CODES[data.status] ?? 1) : 1;
-
-    // 6. POST the full body back
-    const dto = await this.httpClient.request<ContentDTO>({
-      method: 'POST',
-      path: `/content/${this.sectionId}/${id}/${language}`,
-      body: {
-        id: existing.id,
-        contentTypeID: existing.contentTypeID,
-        name,
-        language,
-        status: statusCode,
-        elements: mergedElements,
-        channels: existing.channels,
-        canPublishNow: true,
-        canSaveAndApprove: true,
-        publishDate: data.publishDate !== undefined ? toTimestamp(data.publishDate) : (existing.publishDate ?? null),
-        expiryDate: data.expiryDate !== undefined ? toTimestamp(data.expiryDate) : (existing.expiryDate ?? null),
-        reviewDate: data.reviewDate !== undefined ? toTimestamp(data.reviewDate) : (existing.reviewDate ?? null),
-        archiveSection: data.archiveSection !== undefined ? (data.archiveSection ?? null) : (existing.archiveSection ?? null),
-        owner: { id: data.owner ?? existing.owner?.id ?? 0, type: 'USER' },
-        excludedMirrorSectionIds: [],
-        sectionIDs: [this.sectionId],
-        version: existing.version,
-        lastModified: existing.lastModified,
-      },
-    });
-    return createContentItem(
-      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry, this.loadContentItem,
-    );
+    const item = await this.load(id, language, { resolveFields: false });
+    applyUpdateData(item, data);
+    await item.save();
+    return item;
   }
 
   /** Deletes a content item by ID. */

@@ -82,17 +82,19 @@ export class SectionItem {
    * Rejects mirrored sections and over-length name, filename, or outputUri
    * values (issue #49) before any write. The mirror guard runs first and uses
    * the in-memory DTO, so a mirrored section is rejected with no network call.
+   * Only name, filename and outputUri values that changed since they were read
+   * are length-checked, so unrelated edits still save a section that already
+   * holds an over-length value and no rules request is made when none changed.
    */
   async save(): Promise<void> {
     assertRequired(this.name, 'Section name');
     assertSectionNotMirrored(this._httpClient, this.id, this._rawData);
-    await validateSectionFieldLengths(this._httpClient, {
-      name: this.name,
-      filename: this.filename,
-      outputUri: this.outputUri,
-    });
+    const changedLengthFields = this._changedLengthValidatedFields();
+    if (Object.keys(changedLengthFields).length > 0) {
+      await validateSectionFieldLengths(this._httpClient, changedLengthFields);
+    }
 
-    const statusCode = STATUS_CODES[this.status] ?? Number(this._rawData.status) ?? 0;
+    const statusCode = STATUS_CODES[this.status] ?? (Number(this._rawData.status) || 0);
 
     const updated = {
       ...this._rawData,
@@ -214,6 +216,14 @@ export class SectionItem {
       result[key] = value;
     }
     return result;
+  }
+
+  private _changedLengthValidatedFields(): { name?: string; filename?: string; outputUri?: string } {
+    const changed: { name?: string; filename?: string; outputUri?: string } = {};
+    if (this.name !== this._rawData.name) changed.name = this.name;
+    if (this.filename !== (this._rawData['file-name'] ?? '')) changed.filename = this.filename;
+    if (this.outputUri !== (this._rawData['output-uri'] ?? '')) changed.outputUri = this.outputUri;
+    return changed;
   }
 
   /**

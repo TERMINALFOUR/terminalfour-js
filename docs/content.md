@@ -45,10 +45,11 @@ console.log(item.publishDate); // Date object or null
 | `status` | `string` | yes | `'approved'`, `'pending'`, `'draft'`, or `'inactive'` |
 | `version` | `number` | no | Version number |
 | `lastModified` | `Date \| null` | no | Last modification date |
-| `publishDate` | `Date \| null` | yes | Publish date |
-| `expiryDate` | `Date \| null` | yes | Expiry date |
-| `reviewDate` | `Date \| null` | yes | Review date |
+| `publishDate` | `Date \| null` | yes | Publish date. Assign a `Date`, a timestamp (ms), a date string, or `null` to clear |
+| `expiryDate` | `Date \| null` | yes | Expiry date. Accepts the same values as `publishDate` |
+| `reviewDate` | `Date \| null` | yes | Review date. Accepts the same values as `publishDate` |
 | `archiveSection` | `number \| null` | yes | Archive section ID |
+| `owner` | `number` | yes | Content owner's user ID |
 | `fields` | `Record<string, unknown>` | yes | Resolved content fields |
 
 ## Create content
@@ -105,7 +106,7 @@ Each field includes `name`, `type`, `required`, `maxSize`, `listId`, `listName`,
 
 Unknown options throw before any request is sent. Supported options: `name`, `fields`, `status`, `publishDate`, `expiryDate`, `reviewDate`, `archiveSection`, `owner`.
 
-Pass only the values to change. `update()` fetches the existing item, merges your changes, and posts the full body:
+Pass only the values to change. `update()` loads the item, applies your changes, and saves it exactly as the [mutable item](#mutable-item) pattern does, so both accept the same options and send the same request. An option you leave out (or set to `undefined`) keeps its stored value. `update()` does not resolve the values it doesn't change, so it stays cheap for bulk updates:
 
 ```typescript
 await t4.section(482).content.update(9132, {
@@ -115,10 +116,40 @@ await t4.section(482).content.update(9132, {
   publishDate: new Date('2025-08-01'),
   expiryDate: null,     // clear the value
   archiveSection: null, // clear the value
+  owner: 38,
 });
 ```
 
 > **Omitting `status` resets the item to `pending`.** `update()` does not preserve the item's current status — like T4's UI, saving without explicit approval moves the item back to pending (awaiting approval). Pass `status: 'approved'` whenever the item must stay approved after the update.
+
+### Clear a field
+
+Set a field to `null` or `""` to clear it. Set it to `undefined`, or leave it out, to keep its current value:
+```typescript
+await t4.section(482).content.update(9132, {
+  fields: {
+    'Publish Date': null,
+    'Hero Image': null,
+    Brochure: '',
+    'Related Media': null,
+    Slides: [],
+  },
+});
+```
+The same applies to `create()` and to `item.fields.Title = null` followed by `item.save()`. Never pass the text `"null"`.
+
+| Element type | Value written to Terminalfour |
+|---|---|
+| Date | `null` |
+| Image, File | no file |
+| Repeater | no items |
+| Every other type, including Radio Button and Cascading List | empty |
+
+- Whole Number, Decimal Number and Content Owner cannot be empty in Terminalfour. They read back as `0`, `0.0` and `0`.
+- An empty Image or File never reads a file or uploads anything.
+- An empty string (`""`) clears a list field such as Select Box or Radio Button. It used to throw `Invalid list value ""`.
+- Name cannot be cleared. The SDK throws `Name cannot be empty`.
+- A Repeater cannot go below its minimum or above its maximum number of items. The SDK throws before sending anything and names both limits. Terminalfour only checks the minimum in its editor, not in the API.
 
 ### Mutable item
 
@@ -129,7 +160,10 @@ const article = await t4.section(482).content.get(9132);
 article.name = 'Updated Name';
 article.fields['Title'] = 'New Title';
 article.status = 'approved';
+article.publishDate = '2025-08-01'; // a Date, a timestamp, or a date string
+article.expiryDate = null;          // clear the value
 article.archiveSection = 236;
+article.owner = 38;
 await article.save();
 ```
 
@@ -141,7 +175,7 @@ article.fields = { Title: 'New Title', Summary: 'Rewritten' };
 await article.save();
 ```
 
-Both styles are tracked and validated the same way. Every field you assign is persisted on `save()`, and assigning a field that doesn't exist on the content type throws `Unknown field "X" on this content type. Valid fields are: ...` — exactly as `content.update()` and single-field mutation do.
+An invalid date such as `article.publishDate = 'not a date'` throws `Invalid publishDate ...` immediately and leaves the previous value in place. Both styles are tracked and validated the same way. Every field you assign is persisted on `save()`, and assigning a field that doesn't exist on the content type throws `Unknown field "X" on this content type. Valid fields are: ...` — exactly as `content.update()` and single-field mutation do.
 
 `save()` defaults the status to `'pending'` to match T4's approval workflow, so an item you don't explicitly keep approved is held for review and is **not published**. Set `item.status = 'approved'` before saving (or use `approve()`) if the item must remain approved.
 
