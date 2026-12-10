@@ -41,5 +41,4 @@ describe('TypeRegistry cache invalidation', () => {
     expect(await registry.getNameById(1)).toBe('Text');
     expect(fetchesOf(calls, '/type/')).toHaveLength(2);
   });
-
 });

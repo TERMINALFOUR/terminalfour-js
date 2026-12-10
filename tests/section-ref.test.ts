@@ -640,7 +640,6 @@ describe('SectionRef', () => {
         });
         expect(fetchesOf(calls, '/meta')).toHaveLength(2);
       });
-
     });
   });
 

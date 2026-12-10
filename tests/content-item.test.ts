@@ -1022,7 +1022,6 @@ describe('ContentItem – additional coverage', () => {
         expect(second.fields['Group Select']).toEqual([{ id: 41, name: 'Renamed Group', selected: true }]);
         expect(fetchesOf(calls, '/group/topLevelGroups')).toHaveLength(2);
       });
-
     });
   });
 
