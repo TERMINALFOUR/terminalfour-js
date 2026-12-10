@@ -254,12 +254,32 @@ export interface UpdateSectionData {
   name?: string;
   show?: boolean;
   status?: 'approved' | 'pending' | 'inactive';
+  /** Output URI of the section (the `output-uri` the API stores). */
+  outputUri?: string;
+  /** Output filename of the section (the `file-name` the API stores). */
+  filename?: string;
+  archive?: boolean;
+  /** Only the custom fields passed are changed; the others keep their values. */
   customFields?: Record<string, unknown>;
 }
 
 export const SECTION_UPDATE_OPTIONS = declareUpdateOptions<UpdateSectionData>({
-  name: true, show: true, status: true, customFields: true,
+  name: true, show: true, status: true, outputUri: true, filename: true, archive: true, customFields: true,
 });
+
+/**
+ * Applies the options of `section.update()` onto a loaded section. `undefined`
+ * options are left alone so the stored values are kept.
+ */
+function applySectionUpdate(section: SectionItem, data: UpdateSectionData): void {
+  if (data.name !== undefined) section.name = data.name;
+  if (data.show !== undefined) section.show = data.show;
+  if (data.status !== undefined) section.status = data.status;
+  if (data.outputUri !== undefined) section.outputUri = data.outputUri;
+  if (data.filename !== undefined) section.filename = data.filename;
+  if (data.archive !== undefined) section.archive = data.archive;
+  if (data.customFields !== undefined) section.customFields = { ...data.customFields };
+}
 
 export class SectionRef {
   readonly content: ContentResource;
@@ -285,6 +305,16 @@ export class SectionRef {
   /** Returns a mutable section object. Modify properties and call save() to persist. */
   async get(options?: LanguageOption): Promise<SectionItem> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
+    return this.load(language, { readCustomFields: true });
+  }
+
+  /**
+   * Loads the section as a mutable {@link SectionItem}. With
+   * `readCustomFields: false` the metadata content is not fetched and the item's
+   * `customFields` is `null`, which is what `update()` needs: it assigns only the
+   * custom fields it was given and `save()` writes just those.
+   */
+  private async load(language: string, loadOptions: { readCustomFields: boolean }): Promise<SectionItem> {
     const raw = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
@@ -293,7 +323,7 @@ export class SectionRef {
     // Fetch custom fields from metadata content if configured
     let customFields: Record<string, unknown> | null = null;
     const meta = raw.metaData as { id?: number; type?: number; enabled?: boolean } | undefined;
-    if (meta?.enabled && meta.id) {
+    if (loadOptions.readCustomFields && meta?.enabled && meta.id) {
       try {
         const metaContent = new ContentResource(this.httpClient, this.sectionId, this.defaultLanguage, this.mediaCreateFn, this.cache);
         const item = await metaContent.get(meta.id, { language });
@@ -1294,72 +1324,24 @@ export class SectionRef {
   }
 
   /**
-   * Updates section properties. Fetches the current section, merges your
-   * changes, and PUTs the full body back. Only pass the fields you want to change.
-   * Returns the updated SectionItem.
+   * Updates section properties.
+   *
+   * Loads the section, assigns the options you pass, and persists it through
+   * {@link SectionItem.save}, so this and the mutable `get()` → modify → `save()`
+   * pattern accept the same options, apply the same validation and write the
+   * same request. Options you leave out keep their stored values, and only the
+   * `customFields` you pass are changed. Returns the freshly read SectionItem.
    */
   async update(
     data: UpdateSectionData,
     options?: LanguageOption,
   ): Promise<SectionItem> {
     assertKnownKeys(data, SECTION_UPDATE_OPTIONS, 'section.update()');
-    // This path PUTs directly (it does not go through SectionItem.save()), so
-    // guard the name here. Present-only: omitting name is valid, but setting it
-    // blank is not.
     assertNotEmptyIfPresent(data.name, 'Section name');
-    if (data.name !== undefined) {
-      await validateSectionFieldLengths(this.httpClient, { name: data.name });
-    }
     const language = resolveLanguage(options?.language, this.defaultLanguage);
-
-    const section = await this.httpClient.request<ApiSectionDTO>({
-      method: 'GET',
-      path: `/hierarchy/${this.sectionId}/${language}`,
-    });
-    // A mirror is read-only. There is no bypass: delete() now uses the server's
-    // DELETE endpoint rather than a status PUT, so update() always guards.
-    assertSectionNotMirrored(this.httpClient, this.sectionId, section);
-
-    const updated = {
-      ...section,
-      ...(data.name !== undefined && { name: data.name }),
-      ...(data.show !== undefined && { show: data.show }),
-      ...(data.status !== undefined && { status: String(STATUS_CODES[data.status] ?? section.status) }),
-    };
-
-    await this.httpClient.request<void>({
-      method: 'PUT',
-      path: `/hierarchy/${this.sectionId}/${language}`,
-      body: updated,
-    });
-
-    // Update custom fields if provided
-    if (data.customFields !== undefined) {
-      const meta = section.metaData as { id?: number; type?: number; enabled?: boolean } | undefined;
-      const metaDataTypeId = await resolveMetaDataTypeId(this.httpClient, meta?.type ?? 0);
-
-      if (!metaDataTypeId) {
-        throw new Error(
-          'Cannot update customFields: no Section Meta Data content type is configured on this T4 instance',
-        );
-      }
-
-      const contentResource = new ContentResource(this.httpClient, this.sectionId, this.defaultLanguage, this.mediaCreateFn, this.cache);
-      const metaContentId = meta?.id ?? 0;
-
-      if (metaContentId > 0) {
-        await contentResource.update(metaContentId, { fields: data.customFields });
-      } else {
-        // Create the metadata content. The Name element mirrors the section name.
-        await contentResource.create({
-          type: metaDataTypeId,
-          name: section.name,
-          fields: data.customFields,
-          status: 'pending',
-        });
-      }
-    }
-
+    const section = await this.load(language, { readCustomFields: false });
+    applySectionUpdate(section, data);
+    await section.save();
     return this.get(options);
   }
 
