@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MediaResource } from '../src/resources/media-resource.js';
 import { MediaItem } from '../src/models/media-item.js';
 import { HttpClient } from '../src/http-client.js';
+import { invalidateAllCaches } from '../src/utils.js';
+import { RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -797,6 +799,65 @@ describe('MediaResource', () => {
       );
       const fd = (postCall![0] as { formData: FormData }).formData;
       expect(fd.get('syntaxType')).toBe('0');
+    });
+  });
+
+  describe('media types cache', () => {
+    const RESPONSE_DELAY_MS = 20;
+    const MEDIA_TYPES_V2 = mediaTypes.map((t) => (t.id === 1 ? { ...t, name: 'Picture' } : t));
+
+    const rawMediaWithoutTypeNameToForceLookup = { ...rawMediaResponse, typeName: undefined };
+
+    function mockMediaGet(mediaTypeResponses: unknown[], delayMs = 0): RecordedCall[] {
+      const calls: RecordedCall[] = [];
+      let mediaTypeFetches = 0;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: Record<string, unknown> }) => {
+        calls.push({ method: opts.method, path: opts.path, body: opts.body });
+        if (opts.path === '/media/10928/smxx') return rawMediaWithoutTypeNameToForceLookup;
+        if (opts.path === '/mediaType') {
+          const response = nth(mediaTypeResponses, mediaTypeFetches++);
+          if (delayMs > 0) await delay(delayMs);
+          return response;
+        }
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+      return calls;
+    }
+
+    beforeEach(() => {
+      invalidateAllCaches();
+    });
+
+    it('re-fetches GET /mediaType after invalidateAllCaches()', async () => {
+      const calls = mockMediaGet([mediaTypes, MEDIA_TYPES_V2]);
+
+      const first = await resource.get(10928);
+      invalidateAllCaches();
+      const second = await resource.get(10928);
+
+      expect(first.mediaType).toBe('Image');
+      expect(second.mediaType).toBe('Picture');
+      expect(fetchesOf(calls, '/mediaType')).toHaveLength(2);
+    });
+
+    it('shares one in-flight GET /mediaType across concurrent get() calls', async () => {
+      const calls = mockMediaGet([mediaTypes, MEDIA_TYPES_V2], RESPONSE_DELAY_MS);
+
+      const [a, b] = await Promise.all([resource.get(10928), resource.get(10928)]);
+
+      expect(fetchesOf(calls, '/mediaType')).toHaveLength(1);
+      expect(a.mediaType).toBe('Image');
+      expect(b.mediaType).toBe('Image');
+    });
+
+    it('does not keep media types whose request resolves after invalidateAllCaches()', async () => {
+      const calls = mockMediaGet([mediaTypes, MEDIA_TYPES_V2], RESPONSE_DELAY_MS);
+      const inFlight = resource.get(10928);
+      invalidateAllCaches();
+      await inFlight;
+      const afterInvalidation = await resource.get(10928);
+      expect(afterInvalidation.mediaType).toBe('Picture');
+      expect(fetchesOf(calls, '/mediaType')).toHaveLength(2);
     });
   });
 });
