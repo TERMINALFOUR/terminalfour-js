@@ -178,13 +178,14 @@ const t4 = new T4Client({ baseUrl, apiToken, retry: false });
 
 ## Inspect the T4 instance
 
-The client provides four read-only platform methods:
+The client provides five read-only platform methods:
 
 | Method | Returned data | Example property |
 |---|---|---|
 | `about()` | T4 version, uptime, OS, Java, and servlet details | `info.t4.version` is `'8.4.2-FINAL'`; `info.t4.uptime` is a `Date`; `info.os.name` is `'Linux'`; `info.java.version` is `'11.0.18'` |
 | `database()` | Database connection details | `db.name` is `'MySQL'`; `db.version` is `'8.0.32'` |
 | `environment()` | Environment configuration | `env['max_upload_size']` is `'50000'` |
+| `config()` | Preview & Publish and advanced settings, typed | `config.retainFullFilenames` is `true`; `config.advanced.fileManagement.maximumUploadSize` is `50000` |
 | `licence()` | Licence usage | `lic.remaining` may be `14121` content items |
 
 ```typescript
@@ -192,7 +193,33 @@ const info = await t4.about();
 const db = await t4.database();
 const env = await t4.environment();
 const lic = await t4.licence();
+const config = await t4.config();
 ```
+
+### Instance configuration
+
+`config()` returns every option on the Preview & Publish configuration page, plus the Advanced configuration page, as one read-only object with friendly names and typed values (booleans, numbers, strings and arrays). It cannot change settings.
+
+```typescript
+const config = await t4.config();
+
+config.retainFullFilenames;              // true
+config.avoidFilenameClashes;             // true
+config.generateMediaCategories;          // true
+config.mediaOutputDirectory;             // ''
+config.replaceSpacesInFilenamesWith;     // '-'
+config.filenameMaxNumberChars;           // 0
+config.ignoreNamesOnPublish;             // ['T4 Footer', 'Sidebar']
+config.instantPublish.enabledChannels;   // [1]
+config.advanced.fileManagement.maximumUploadSize;  // 50000
+```
+
+- Preview & Publish options sit at the top level. The `publish`, `general`, `preview`, `schedule` and `notifications` group names are dropped. `instantPublish` stays nested.
+- Advanced options are nested under `advanced` by group.
+- An option your T4 version does not have is `undefined`.
+- Options the SDK cannot map are returned under `other`, keyed by their original names, so nothing is lost.
+- `ignoreNamesOnPublish` returns the one list that has entries.
+- The result is cached for 5 minutes. `t4.clearCache()` forces a fresh read.
 
 ## Content approval and default status
 
