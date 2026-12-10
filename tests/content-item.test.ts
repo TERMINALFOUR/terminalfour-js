@@ -1397,6 +1397,13 @@ describe('ContentItem – additional coverage', () => {
       children: entries.map((entry) => ({ content: entry })),
     });
     const copyDto = (entry: Entry): ContentDTO => ({ ...sourceDto, id: entry.id, name: entry.name });
+    let sectionOwnedContent: { metaData?: { id: number }; accessControl?: { id: number } };
+    beforeEach(() => {
+      sectionOwnedContent = {};
+    });
+    const requestsWithMethod = (method: string) => (http.request as ReturnType<typeof vi.fn>).mock.calls
+      .map((c: unknown[]) => c[0] as { method: string; path: string })
+      .filter((call) => call.method === method);
 
     function mockSection(sectionId: number, before: Entry[], after: Entry[]) {
       let copied = false;
@@ -1415,7 +1422,7 @@ describe('ContentItem – additional coverage', () => {
           if (entry) return copyDto(entry);
         }
         if (opts.method === 'GET' && opts.path.startsWith('/hierarchy/')) {
-          return { id: Number(opts.path.split('/')[2]), name: 'Section', parent: 1 };
+          return { id: Number(opts.path.split('/')[2]), name: 'Section', parent: 1, ...sectionOwnedContent };
         }
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
@@ -1486,20 +1493,77 @@ describe('ContentItem – additional coverage', () => {
       const result = await (await sourceItem()).duplicate();
       expect(result.id).toBe(102);
     });
-
     it('throws naming the item and destination when no new item appears', async () => {
       const original = { id: 100, name: SOURCE_NAME };
       mockSection(OTHER_SECTION, [original], [original]);
       await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(
-        /content item 100 \("Test Content Item"\) into section 500.*may still have been created/,
+        /content item 100 \("Test Content Item"\) into section 500.*could not identify.*may already exist/,
       );
     });
-
+    it('throws when a single new item has an unrelated name', async () => {
+      mockSection(OTHER_SECTION, [], [{ id: 801, name: 'Created by someone else' }]);
+      await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/could not identify the new copy \(0 new items/);
+    });
+    it('throws when several new items have the expected name', async () => {
+      const first = { id: 801, name: SOURCE_NAME };
+      const second = { id: 802, name: SOURCE_NAME };
+      mockSection(OTHER_SECTION, [], [first, second]);
+      await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/could not identify the new copy \(2 new items/);
+    });
     it('throws when several new items appear and none has the expected name', async () => {
       mockSection(OTHER_SECTION, [], [{ id: 801, name: 'Other A' }, { id: 802, name: 'Other B' }]);
       await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/section 500/);
     });
-
+    it.each([
+      ['metadata', { metaData: { id: 100 } }],
+      ['access control', { accessControl: { id: 100 } }],
+    ])('throws before COPY when the item is the section %s content', async (_label, owned) => {
+      sectionOwnedContent = owned;
+      mockSection(SOURCE_SECTION, [], []);
+      await expect((await sourceItem()).duplicate()).rejects.toThrow(/metadata or access control content of section 10/);
+      expect(requestsWithMethod('COPY')).toHaveLength(0);
+    });
+    it('keeps the listing error as cause when the destination cannot be read after COPY', async () => {
+      const listingFailure = new Error('listing unavailable');
+      let copied = false;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'COPY') {
+          copied = true;
+          return undefined;
+        }
+        if (opts.path.startsWith(`/hierarchy/${OTHER_SECTION}/en/contents`)) {
+          if (copied) throw listingFailure;
+          return asChildren([]);
+        }
+        return { id: OTHER_SECTION, name: 'Section', parent: 1 };
+      });
+      const error = await (await sourceItem()).duplicate(OTHER_SECTION).catch((caught: Error) => caught);
+      expect(error.message).toMatch(/content item 100 \("Test Content Item"\) into section 500.*could not list the destination.*check the destination before retrying/);
+      expect(error.cause).toBe(listingFailure);
+    });
+    it('names the copy id and keeps the load error as cause when the copy cannot be loaded', async () => {
+      const copy = { id: 700, name: SOURCE_NAME };
+      const loadFailure = new Error('read failed');
+      mockSection(OTHER_SECTION, [], [copy]);
+      const defaultMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'GET' && opts.path === `/content/${OTHER_SECTION}/700/en`) throw loadFailure;
+        return defaultMock(opts);
+      });
+      const error = await (await sourceItem()).duplicate(OTHER_SECTION).catch((caught: Error) => caught);
+      expect(error.message).toMatch(/could not load the new copy \(content item 700\)/);
+      expect(error.cause).toBe(loadFailure);
+    });
+    it('loads the copy through the supplied loader instead of the source template', async () => {
+      const copy = { id: 700, name: SOURCE_NAME };
+      mockSection(OTHER_SECTION, [], [copy]);
+      const loaded = await createContentItem(copyDto(copy), http, OTHER_SECTION);
+      const loadContent = vi.fn().mockResolvedValue(loaded);
+      const item = await createContentItem(sourceDto, http, SOURCE_SECTION, null, null, null, loadContent);
+      const result = await item.duplicate(OTHER_SECTION);
+      expect(loadContent).toHaveBeenCalledWith(OTHER_SECTION, 700, 'en');
+      expect(result).toBe(loaded);
+    });
     it('uses the item language in the COPY request', async () => {
       const frenchDto: ContentDTO = { ...sourceDto, language: 'fr' };
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {

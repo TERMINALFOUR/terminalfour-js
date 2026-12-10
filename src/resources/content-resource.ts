@@ -6,7 +6,7 @@ import {
   ContentDTO,
 } from '../types.js';
 import { resolveLanguage, toTimestamp, STATUS_CODES, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirroredCached, assertKnownKeys, declareUpdateOptions } from '../utils.js';
-import { ContentItem, createContentItem } from '../models/content-item.js';
+import { ContentItem, ContentItemLoader, createContentItem } from '../models/content-item.js';
 import { ContentList } from '../models/content-list.js';
 import { ElementResolver, TemplateElement, ResolveContext, MediaCreateFn } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
@@ -64,6 +64,7 @@ export class ContentResource {
   private readonly sectionId: number;
   private readonly defaultLanguage: string;
   private readonly cache: ContentCache;
+  private readonly loadContentItem: ContentItemLoader;
 
   constructor(
     httpClient: HttpClient,
@@ -80,6 +81,8 @@ export class ContentResource {
     // constructed standalone (e.g. in tests), fall back to a private cache so
     // behaviour is unchanged.
     this.cache = cache ?? new ContentCache(httpClient, defaultLanguage, mediaCreateFn);
+    this.loadContentItem = (loadSectionId, contentId, language) =>
+      new ContentResource(httpClient, loadSectionId, defaultLanguage, mediaCreateFn, this.cache).get(contentId, { language });
   }
 
   private get resolver(): ElementResolver {
@@ -169,7 +172,7 @@ export class ContentResource {
     });
     const items = await Promise.all(
       (response.children ?? []).map((child) =>
-        createContentItem(child.content, this.httpClient, this.sectionId),
+        createContentItem(child.content, this.httpClient, this.sectionId, null, null, null, this.loadContentItem),
       ),
     );
     return ContentList.create(items, this.httpClient, this.sectionId, language);
@@ -185,7 +188,7 @@ export class ContentResource {
     // Fetch template to get alias and list info for friendly field resolution
     const template = await this.getTemplate(dto.contentTypeID);
     return createContentItem(
-      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry,
+      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry, this.loadContentItem,
     );
   }
 
@@ -236,7 +239,7 @@ export class ContentResource {
       },
     });
     return createContentItem(
-      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry,
+      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry, this.loadContentItem,
     );
   }
 
@@ -314,7 +317,7 @@ export class ContentResource {
       },
     });
     return createContentItem(
-      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry,
+      dto, this.httpClient, this.sectionId, this.resolver, template.contentType.contentTypeElements, this.typeRegistry, this.loadContentItem,
     );
   }
 

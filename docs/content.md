@@ -228,7 +228,11 @@ await copy.save();
 
 `duplicate()` returns the new `ContentItem`. For duplicates in the same section, the SDK checks existing names and chooses the next available `(n)` suffix.
 
-If the SDK can't identify the new copy, `duplicate()` throws an error naming the item and the destination section. The copy may still have been created, so check the destination before retrying.
+The copy is loaded like `content.get()`, so it has editable `fields` even when you duplicated an item from `content.list()`.
+
+If the SDK can't identify or load the new copy, `duplicate()` throws an error naming the item and the destination section. The copy may already exist, so check the destination before retrying. When the failure came from a request, the original error is on `error.cause`.
+
+A section's own metadata and access control content can't be duplicated. `duplicate()` throws before sending anything.
 
 ### Delete, purge, move, or mirror
 
