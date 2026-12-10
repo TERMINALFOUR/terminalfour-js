@@ -86,6 +86,190 @@ describe('ContentItem', () => {
     });
   });
 
+  describe('owner', () => {
+    const savedBody = () => {
+      const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        ([opts]: [{ method: string; path: string }]) => opts.method === 'POST' && opts.path.includes('/content/'),
+      );
+      return (saveCall![0] as { body: { owner: { id: number; type: string } } }).body;
+    };
+
+    it('is initialised from the owner that was read', () => {
+      const item = new ContentItem({ ...contentDTO, owner: { id: 38, type: 'USER' } }, http, 10);
+      expect(item.owner).toBe(38);
+    });
+
+    it('is written back unchanged when untouched', async () => {
+      const item = await createContentItem({ ...contentDTO, owner: { id: 38, type: 'USER' } }, http, 10, resolver, templateElements, typeRegistry);
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...contentDTO, owner: { id: 38, type: 'USER' } });
+      await item.save();
+      expect(savedBody().owner).toEqual({ id: 38, type: 'USER' });
+    });
+
+    it('can be changed through save() and is written as a user', async () => {
+      const dto = { ...contentDTO, owner: { id: 38, type: 'USER' } };
+      const item = await createContentItem(dto, http, 10, resolver, templateElements, typeRegistry);
+      item.owner = 41;
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...dto, owner: { id: 41, type: 'USER' } });
+      await item.save();
+      expect(savedBody().owner).toEqual({ id: 41, type: 'USER' });
+      expect(item.owner).toBe(41);
+    });
+  });
+
+  describe('dates', () => {
+    const PUBLISH_TIMESTAMP = Date.parse('2026-12-01T00:00:00Z');
+    const savedBody = () => {
+      const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        ([opts]: [{ method: string; path: string }]) => opts.method === 'POST' && opts.path.includes('/content/'),
+      );
+      return (saveCall![0] as { body: Record<string, number | null> }).body;
+    };
+
+    it.each([
+      ['a Date', new Date(PUBLISH_TIMESTAMP)],
+      ['a number', PUBLISH_TIMESTAMP],
+      ['a string', '2026-12-01T00:00:00Z'],
+    ])('reads back a Date after assigning %s', (_label, input) => {
+      const item = new ContentItem(contentDTO, http, 10);
+      item.publishDate = input;
+      expect(item.publishDate).toEqual(new Date(PUBLISH_TIMESTAMP));
+    });
+
+    it('clears a date assigned null', () => {
+      const item = new ContentItem({ ...contentDTO, expiryDate: PUBLISH_TIMESTAMP }, http, 10);
+      item.expiryDate = null;
+      expect(item.expiryDate).toBeNull();
+    });
+
+    it.each(['publishDate', 'expiryDate', 'reviewDate'] as const)('rejects an invalid value for %s', (property) => {
+      const item = new ContentItem(contentDTO, http, 10);
+      expect(() => { item[property] = 'not a date'; }).toThrow(`Invalid ${property}`);
+    });
+
+    it('keeps the previous date when an invalid one is rejected', () => {
+      const item = new ContentItem({ ...contentDTO, publishDate: PUBLISH_TIMESTAMP }, http, 10);
+      expect(() => { item.publishDate = 'not a date'; }).toThrow();
+      expect(item.publishDate).toEqual(new Date(PUBLISH_TIMESTAMP));
+    });
+
+    it('writes string, number and Date dates as timestamps from save()', async () => {
+      const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
+      item.publishDate = '2026-12-01T00:00:00Z';
+      item.expiryDate = PUBLISH_TIMESTAMP + 1000;
+      item.reviewDate = new Date(PUBLISH_TIMESTAMP + 2000);
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(contentDTO);
+      await item.save();
+      expect(savedBody()).toMatchObject({
+        publishDate: PUBLISH_TIMESTAMP,
+        expiryDate: PUBLISH_TIMESTAMP + 1000,
+        reviewDate: PUBLISH_TIMESTAMP + 2000,
+      });
+    });
+
+    it('includes the dates and owner in JSON output', () => {
+      const item = new ContentItem({ ...contentDTO, publishDate: PUBLISH_TIMESTAMP, owner: { id: 7, type: 'USER' } }, http, 10);
+      const json = item.toJSON();
+      expect(json.publishDate).toEqual(new Date(PUBLISH_TIMESTAMP));
+      expect(json.owner).toBe(7);
+    });
+  });
+
+  describe('save() name validation', () => {
+    it('allows saving unchanged content that is stored with an empty name', async () => {
+      const unnamedDTO: ContentDTO = { ...contentDTO, name: '' };
+      const item = await createContentItem(unnamedDTO, http, 10, resolver, templateElements, typeRegistry);
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(unnamedDTO);
+      await expect(item.save()).resolves.toBeUndefined();
+    });
+
+    it('rejects renaming content to an empty name', async () => {
+      const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
+      item.name = '';
+      await expect(item.save()).rejects.toThrow('Content name is required');
+    });
+  });
+
+  describe('created without resolving fields', () => {
+    const respondToContentWriteWith = (dto: ContentDTO) => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'POST') return dto;
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        if (opts.path.startsWith('/list/1/')) return sizeList;
+        throw new Error(`Unexpected request: ${opts.path}`);
+      });
+    };
+
+    it('saves an assigned field and writes every other value back as it was read', async () => {
+      const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry, { resolveFields: false });
+      item.fields.Title = 'Changed';
+      respondToContentWriteWith(contentDTO);
+      await item.save();
+      const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        ([opts]: [{ method: string }]) => opts.method === 'POST',
+      );
+      const { elements } = (saveCall![0] as { body: { elements: Record<string, unknown> } }).body;
+      expect(elements['Title#2:1']).toBe('Changed');
+      expect(elements['Radio#12:9']).toBe('1:1');
+    });
+
+    it('makes no lookup requests while being created', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry, { resolveFields: false });
+      expect(http.request).not.toHaveBeenCalled();
+    });
+
+    it('accepts a field the server left out of the elements', async () => {
+      const dtoWithoutTitle: ContentDTO = { ...contentDTO, elements: { 'Name#1:1': 'Test' } };
+      const item = await createContentItem(dtoWithoutTitle, http, 10, resolver, templateElements, typeRegistry, { resolveFields: false });
+      item.fields.Title = 'Added';
+      respondToContentWriteWith(contentDTO);
+      await expect(item.save()).resolves.toBeUndefined();
+    });
+
+    it('still rejects an unknown field', async () => {
+      const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry, { resolveFields: false });
+      item.fields.Nope = 'x';
+      await expect(item.save()).rejects.toThrow('Unknown field "Nope"');
+    });
+
+    describe('when one element alias equals another element raw name', () => {
+      const SHORT_MAX_SIZE = 3;
+      const elementNamedTitle: TemplateElement = { id: 5, name: 'Title', alias: 'Headline', type: 1, sequence: 2, listId: 0, maxSize: SHORT_MAX_SIZE };
+      const elementAliasedTitle: TemplateElement = { id: 6, name: 'Summary', alias: 'Title', type: 1, sequence: 3, listId: 0 };
+      const collidingElements: TemplateElement[] = [templateElements[0], elementNamedTitle, elementAliasedTitle];
+      const NAMED_TITLE_KEY = 'Title#5:1';
+      const ALIASED_TITLE_KEY = 'Summary#6:1';
+
+      const savedElements = () => {
+        const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+          ([opts]: [{ method: string }]) => opts.method === 'POST',
+        );
+        return (saveCall![0] as { body: { elements: Record<string, unknown> } }).body.elements;
+      };
+
+      it('writes to the element whose alias matches, using that element rules', async () => {
+        const dto: ContentDTO = { ...contentDTO, elements: { 'Name#1:1': 'Test', [NAMED_TITLE_KEY]: 'a', [ALIASED_TITLE_KEY]: 'b' } };
+        const item = await createContentItem(dto, http, 10, resolver, collidingElements, typeRegistry, { resolveFields: false });
+        item.fields.Title = 'Longer than the other element allows';
+        respondToContentWriteWith(dto);
+        await item.save();
+        expect(savedElements()[ALIASED_TITLE_KEY]).toBe('Longer than the other element allows');
+        expect(savedElements()[NAMED_TITLE_KEY]).toBe('a');
+      });
+
+      it('prefers the alias when neither element key was returned by the server', async () => {
+        const dto: ContentDTO = { ...contentDTO, elements: { 'Name#1:1': 'Test' } };
+        const item = await createContentItem(dto, http, 10, resolver, collidingElements, typeRegistry, { resolveFields: false });
+        item.fields.Title = 'Added';
+        respondToContentWriteWith(dto);
+        await item.save();
+        expect(savedElements()[ALIASED_TITLE_KEY]).toBe('Added');
+        expect(savedElements()).not.toHaveProperty(NAMED_TITLE_KEY);
+      });
+    });
+  });
+
   describe('_init', () => {
     it('parses element keys into friendly names using alias', async () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);

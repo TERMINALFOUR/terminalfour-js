@@ -28,6 +28,23 @@ export function toTimestamp(value: Date | number | string | null | undefined): n
 }
 
 
+/**
+ * Converts a `Date`, millisecond timestamp or date string to a `Date`, and
+ * `null` or `undefined` to `null` (clears the date). Throws a clear error when
+ * the value is not a valid date. Unlike `toTimestamp()`, an unparseable value is
+ * never silently turned into `null`.
+ *
+ * @param label - Property name used in the error message, e.g. `'publishDate'`.
+ */
+export function parseDateInput(value: Date | number | string | null | undefined, label: string): Date | null {
+  if (value == null) return null;
+  const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`Invalid ${label} ${JSON.stringify(String(value))}: expected a Date, a millisecond timestamp, or a date string`);
+  }
+  return date;
+}
+
 const HTML_ENTITIES: Record<string, string> = {
   '&amp;': '&',
   '&lt;': '<',

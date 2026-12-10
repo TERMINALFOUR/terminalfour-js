@@ -710,6 +710,187 @@ describe('ContentResource', () => {
     });
   });
 
+  describe('update() delegates to the mutable save path', () => {
+    const contentWritePath = '/content/233/999/en';
+    type RecordedCall = { method: string; path: string; body?: Record<string, unknown> };
+
+    const recordedCalls = (): RecordedCall[] =>
+      (http.request as ReturnType<typeof vi.fn>).mock.calls.map(([options]) => options as RecordedCall);
+
+    const contentWriteBody = (): Record<string, unknown> => {
+      const write = recordedCalls().find((call) => call.method === 'POST' && call.path === contentWritePath);
+      return write!.body!;
+    };
+
+    const bodyWrittenByUpdate = async (data: Parameters<ContentResource['update']>[1]) => {
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      await resource.update(999, data);
+      return contentWriteBody();
+    };
+
+    const bodyWrittenByMutableSave = async (change: (item: Awaited<ReturnType<ContentResource['get']>>) => void) => {
+      const item = await resource.get(999);
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      change(item);
+      await item.save();
+      return contentWriteBody();
+    };
+
+    const publishDateInputs: Array<[string, Date | number | string]> = [
+      ['a Date', new Date('2026-12-01T00:00:00Z')],
+      ['a number', Date.parse('2026-12-01T00:00:00Z')],
+      ['a string', '2026-12-01T00:00:00Z'],
+    ];
+
+    const parityCases: Array<[string, Parameters<ContentResource['update']>[1], Parameters<typeof bodyWrittenByMutableSave>[0]]> = [
+      ['name', { name: 'Renamed' }, (item) => { item.name = 'Renamed'; }],
+      ['fields', { fields: { Title: 'Changed' } }, (item) => { item.fields.Title = 'Changed'; }],
+      ['a list field', { fields: { 'Select Box': 'Large' } }, (item) => { item.fields['Select Box'] = 'Large'; }],
+      ['status', { status: 'approved' }, (item) => { item.status = 'approved'; }],
+      ['expiryDate', { expiryDate: new Date('2027-01-01T00:00:00Z') }, (item) => { item.expiryDate = new Date('2027-01-01T00:00:00Z'); }],
+      ['reviewDate', { reviewDate: new Date('2027-02-01T00:00:00Z') }, (item) => { item.reviewDate = new Date('2027-02-01T00:00:00Z'); }],
+      ['a cleared date', { publishDate: null }, (item) => { item.publishDate = null; }],
+      ['archiveSection', { archiveSection: 500 }, (item) => { item.archiveSection = 500; }],
+      ['a cleared archiveSection', { archiveSection: null }, (item) => { item.archiveSection = null; }],
+      ['owner', { owner: 38 }, (item) => { item.owner = 38; }],
+      ['several options together', {
+        name: 'Renamed',
+        fields: { Title: 'Changed', 'Select Box': 'Large' },
+        status: 'approved',
+        publishDate: new Date('2027-03-01T00:00:00Z'),
+        expiryDate: null,
+        archiveSection: 500,
+        owner: 38,
+      }, (item) => {
+        item.name = 'Renamed';
+        item.fields.Title = 'Changed';
+        item.fields['Select Box'] = 'Large';
+        item.status = 'approved';
+        item.publishDate = new Date('2027-03-01T00:00:00Z');
+        item.expiryDate = null;
+        item.archiveSection = 500;
+        item.owner = 38;
+      }],
+      ['nothing', {}, () => undefined],
+    ];
+
+    it.each(parityCases)('sends the same request body for %s on both paths', async (_label, data, change) => {
+      const updateBody = await bodyWrittenByUpdate(data);
+      const mutableBody = await bodyWrittenByMutableSave(change);
+      expect(updateBody).toEqual(mutableBody);
+    });
+
+    it.each(publishDateInputs)('accepts %s for publishDate on both paths', async (_label, input) => {
+      const expected = new Date(input).getTime();
+      const updateBody = await bodyWrittenByUpdate({ publishDate: input });
+      const mutableBody = await bodyWrittenByMutableSave((item) => { item.publishDate = input; });
+      expect(updateBody.publishDate).toBe(expected);
+      expect(mutableBody.publishDate).toBe(expected);
+    });
+
+    it('rejects an invalid date on both paths without writing', async () => {
+      await expect(resource.update(999, { publishDate: 'not a date' })).rejects.toThrow('Invalid publishDate');
+      const item = await resource.get(999);
+      expect(() => { item.expiryDate = 'not a date'; }).toThrow('Invalid expiryDate');
+      expect(recordedCalls().filter((call) => call.method === 'POST')).toHaveLength(0);
+    });
+
+    it('defaults the status to pending on both paths when none is given', async () => {
+      const approvedDTO = { ...createdDTO, status: 0 };
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'GET' && opts.path === contentWritePath) return approvedDTO;
+        if (opts.method === 'POST' && opts.path === contentWritePath) return approvedDTO;
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        if (opts.path === '/content/type/44/233') return mockTemplate;
+        if (opts.path === '/contenttype/44') return mockRawContentType;
+        if (opts.path.startsWith('/list/1/')) return sizeList;
+        throw new Error(`Unexpected request: ${opts.method} ${opts.path}`);
+      });
+      const PENDING_STATUS_CODE = 1;
+      const updateBody = await bodyWrittenByUpdate({ fields: { Title: 'Changed' } });
+      const mutableBody = await bodyWrittenByMutableSave((item) => { item.fields.Title = 'Changed'; });
+      expect(updateBody.status).toBe(PENDING_STATUS_CODE);
+      expect(mutableBody.status).toBe(PENDING_STATUS_CODE);
+    });
+
+    it('falls back to pending for an unrecognised status on both paths', async () => {
+      const PENDING_STATUS_CODE = 1;
+      const unrecognisedStatus = 'bogus' as unknown as 'approved';
+      const updateBody = await bodyWrittenByUpdate({ status: unrecognisedStatus });
+      const mutableBody = await bodyWrittenByMutableSave((item) => { item.status = unrecognisedStatus; });
+      expect(updateBody.status).toBe(PENDING_STATUS_CODE);
+      expect(mutableBody.status).toBe(PENDING_STATUS_CODE);
+    });
+
+    it('clears a field assigned null through update() the same way as through save()', async () => {
+      const updateBody = await bodyWrittenByUpdate({ fields: { Title: null } });
+      const mutableBody = await bodyWrittenByMutableSave((item) => { item.fields.Title = null; });
+      expect((updateBody.elements as Record<string, unknown>)['Title#2:1']).toBe('');
+      expect(updateBody).toEqual(mutableBody);
+    });
+
+    it('rejects an unknown field before writing', async () => {
+      await expect(resource.update(999, { fields: { Nope: 'x' } })).rejects.toThrow('Unknown field "Nope"');
+      expect(recordedCalls().filter((call) => call.method === 'POST')).toHaveLength(0);
+    });
+
+    it('rejects an unsupported option before any request', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      await expect(
+        resource.update(999, { bogus: true } as unknown as Parameters<ContentResource['update']>[1]),
+      ).rejects.toThrow('content.update()');
+      expect(http.request).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty name before any request', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      await expect(resource.update(999, { name: '  ' })).rejects.toThrow('Content name cannot be empty');
+      expect(http.request).not.toHaveBeenCalled();
+    });
+
+    describe('request cost', () => {
+      const MEDIA_ID = 10928;
+      const mediaTemplate = {
+        ...mockTemplate,
+        contentType: {
+          ...mockTemplate.contentType,
+          contentTypeElements: [
+            ...mockTemplate.contentType.contentTypeElements,
+            { id: 20, name: 'Hero', alias: 'Hero', type: 11, sequence: 4, listId: 0 },
+          ],
+        },
+      };
+      const mediaDTO: ContentDTO = {
+        ...createdDTO,
+        elements: { ...createdDTO.elements, 'Hero#20:11': String(MEDIA_ID) },
+      };
+
+      beforeEach(() => {
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+          if (opts.path === '/type/') return ELEMENT_TYPES;
+          if (opts.path === '/content/type/44/233') return mediaTemplate;
+          if (opts.path === '/contenttype/44') return mockRawContentType;
+          if (opts.path.startsWith('/list/1/')) return sizeList;
+          if (opts.path.startsWith('/media/')) return { id: MEDIA_ID, name: 'Hero image' };
+          if (opts.path === contentWritePath) return mediaDTO;
+          throw new Error(`Unexpected request: ${opts.method} ${opts.path}`);
+        });
+      });
+
+      it('looks each unchanged media element up once, only for the returned item', async () => {
+        await resource.update(999, { fields: { Title: 'Changed' } });
+        const mediaLookups = recordedCalls().filter((call) => call.path.startsWith('/media/'));
+        expect(mediaLookups).toHaveLength(1);
+      });
+
+      it('makes exactly one read and one write of the content item', async () => {
+        await resource.update(999, { fields: { Title: 'Changed' } });
+        const contentCalls = recordedCalls().filter((call) => call.path === contentWritePath);
+        expect(contentCalls.map((call) => call.method)).toEqual(['GET', 'POST']);
+      });
+    });
+  });
+
   describe('delete()', () => {
     it('calls DELETE /content/{section}/{id}/{language}', async () => {
       await resource.delete(999);
