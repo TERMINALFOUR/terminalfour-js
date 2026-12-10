@@ -138,13 +138,14 @@ The same applies to `create()` and to `item.fields.Title = null` followed by `it
 
 | Element type | Value written to Terminalfour |
 |---|---|
-| Date | cleared |
+| Date | `null` |
 | Image, File | no file |
 | Repeater | no items |
 | Every other type, including Radio Button and Cascading List | empty |
 
 - Whole Number, Decimal Number and Content Owner cannot be empty in Terminalfour. They read back as `0`, `0.0` and `0`.
 - An empty Image or File never reads a file or uploads anything.
+- An empty string (`""`) clears a list field such as Select Box or Radio Button. It used to throw `Invalid list value ""`.
 - Name cannot be cleared. The SDK throws `Name cannot be empty`.
 - A Repeater cannot go below its minimum or above its maximum number of items. The SDK throws before sending anything and names both limits. Terminalfour only checks the minimum in its editor, not in the API.
 

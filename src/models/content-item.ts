@@ -1,6 +1,6 @@
 import { ContentDTO } from '../types.js';
 import { HttpClient } from '../http-client.js';
-import { ElementResolver, TemplateElement, ResolveContext, RepeaterInput } from '../element-resolver.js';
+import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
 import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached } from '../utils.js';
 
@@ -799,7 +799,7 @@ export class ContentItem {
       }
 
       // Validate maxSize on the resolved value (skip repeaters — they're arrays)
-      if (templateEl?.maxSize && !Array.isArray(resolved)) {
+      if (templateEl?.maxSize && !Array.isArray(resolved) && !isClearValue(value)) {
         const resolvedStr = String(resolved ?? '');
         if (resolvedStr.length > templateEl.maxSize) {
           throw new Error(

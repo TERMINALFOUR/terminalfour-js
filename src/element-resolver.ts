@@ -123,8 +123,12 @@ const EMPTY_TEXT_VALUE = '';
 /** The file value T4 accepts to clear an Image or File element. */
 const CLEARED_FILE_VALUE = { existingFile: false, code: '' } as const;
 
-/** `null`, `undefined` and `""` all mean "clear this field". */
-function isClearValue(value: unknown): boolean {
+/**
+ * `null`, `undefined` and `""` all mean "clear this field" to {@link ElementResolver.resolveValue}.
+ * The write paths (`buildElements()` and `ContentItem.save()`) skip `undefined`
+ * before it gets here, because for a field they mean "leave it unchanged".
+ */
+export function isClearValue(value: unknown): boolean {
   return value === null || value === undefined || value === '';
 }
 
@@ -166,6 +170,10 @@ export class ElementResolver {
   /**
    * Resolves a single field value based on its element type.
    * Uses the TypeRegistry to look up type names instead of hardcoded IDs.
+   *
+   * `null`, `""` and `undefined` resolve to the type's cleared value (see
+   * {@link isClearValue}). Callers that mean "leave unchanged" for `undefined`
+   * must skip the field before calling, as `buildElements()` and `ContentItem.save()` do.
    */
   async resolveValue(
     value: unknown,
@@ -308,7 +316,7 @@ export class ElementResolver {
     const result: Record<string, unknown> = {};
 
     // Name element
-    const nameEl = elements.find((el) => el.name.toLowerCase() === 'name');
+    const nameEl = elements.find(isNameElement);
     if (nameEl) {
       result[`${nameEl.name}#${nameEl.id}:${nameEl.type}`] = name;
     }
@@ -321,7 +329,7 @@ export class ElementResolver {
       );
       if (!element) {
         const validNames = elements
-          .filter((el) => el.name.toLowerCase() !== 'name')
+          .filter((el) => !isNameElement(el))
           .map((el) => `"${el.alias || el.name}"`)
           .join(', ');
         throw new Error(
@@ -348,7 +356,7 @@ export class ElementResolver {
       const resolved = await this.resolveValue(value, element, language, elements, context);
 
       // Validate maxSize on the resolved value (what actually gets sent to the API)
-      if (element.maxSize) {
+      if (element.maxSize && !isClearValue(value)) {
         const resolvedStr = String(resolved ?? '');
         if (resolvedStr.length > element.maxSize) {
           const friendlyName = element.alias || element.name;

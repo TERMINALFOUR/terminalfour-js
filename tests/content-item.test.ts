@@ -1078,6 +1078,23 @@ describe('ContentItem – additional coverage', () => {
       expect(elements['Cover#7:11']).toBe('');
     });
 
+    it.each([null, ''])('refuses to clear the Name field with %j', async (emptyInput) => {
+      const item = await createContentItem(clearableDTO, http, 10, resolver, clearableTemplate, typeRegistry);
+      item.fields.Name = emptyInput;
+      await expect(item.save()).rejects.toThrow('Name cannot be empty');
+      expect(http.request).not.toHaveBeenCalledWith(expect.objectContaining({ method: 'POST' }));
+    });
+
+    it('clears an Image with a small maxSize', async () => {
+      const SMALL_MAX_SIZE = 5;
+      const template = clearableTemplate.map((el) => (el.name === 'Hero' ? { ...el, maxSize: SMALL_MAX_SIZE } : el));
+      const item = await createContentItem(clearableDTO, http, 10, resolver, template, typeRegistry);
+      item.fields.Hero = null;
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...clearableDTO, version: 2 });
+      await item.save();
+      expect(savedBody().elements['Hero#9:2']).toEqual({ existingFile: false, code: '' });
+    });
+
     it('leaves a field assigned undefined out of the request', async () => {
       const item = await createContentItem(clearableDTO, http, 10, resolver, clearableTemplate, typeRegistry);
       item.fields.Cover = undefined;

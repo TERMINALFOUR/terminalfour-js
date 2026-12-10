@@ -848,6 +848,11 @@ describe('ElementResolver', () => {
       }
     });
 
+    it.each([['Check Box', 6], ['Multiple Select', 8]])('%s clears to its empty value for an empty array', async (_name, typeId) => {
+      const el = makeElement({ type: typeId, listId: 1 });
+      expect(await resolver.resolveValue([], el, 'en')).toBe('');
+    });
+
     it.each(clearedValueByType)('%s never resolves to the text "null"', async (_name, typeId) => {
       const el = makeElement({ type: typeId });
       for (const emptyInput of emptyInputs) {
@@ -896,6 +901,13 @@ describe('ElementResolver', () => {
           10,
         );
         expect(Object.keys(result)).toEqual(['Name#1:1']);
+      });
+
+      it.each(emptyInputs)('clears an Image or File with a small maxSize when given %j', async (emptyInput) => {
+        const SMALL_MAX_SIZE = 5;
+        const smallImage = makeElement({ id: 9, name: 'Hero', alias: 'Hero', type: 2, maxSize: SMALL_MAX_SIZE });
+        const result = await resolver.buildElements({ Hero: emptyInput }, [elements[0], smallImage], 'Item', 'en', 10);
+        expect(result['Hero#9:2']).toEqual({ existingFile: false, code: '' });
       });
 
       it.each(emptyInputs)('rejects clearing the Name element with %j', async (emptyInput) => {
