@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MediaLibrary } from '../src/media-library.js';
 import { HttpClient } from '../src/http-client.js';
+import { invalidateAllCaches } from '../src/utils.js';
+import { RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -190,6 +192,62 @@ describe('MediaLibrary', () => {
       // Leaf node should only have id and name
       const leaf = tree.children![1]; // Test & Delete
       expect(Object.keys(leaf)).toEqual(['id', 'name']);
+    });
+  });
+
+  describe('root id cache', () => {
+    const CONFIG_PATH = '/config/mediaLibrary.section';
+    const RESPONSE_DELAY_MS = 20;
+    function mockRootConfig(rootIds: string[], delayMs = 0): RecordedCall[] {
+      const calls: RecordedCall[] = [];
+      let configCount = 0;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (req: RecordedCall) => {
+        calls.push(req);
+        if (req.path === CONFIG_PATH) {
+          const value = nth(rootIds, configCount++);
+          if (delayMs > 0) await delay(delayMs);
+          return { name: 'mediaLibrary.section', type: 'section', value };
+        }
+        if (/^\/hierarchy\/\d+\/en\/subsections/.test(req.path)) return { children: [] };
+        throw new Error(`Unexpected: ${req.method} ${req.path}`);
+      });
+      return calls;
+    }
+
+    beforeEach(() => {
+      invalidateAllCaches();
+    });
+
+    it('re-fetches GET /config/mediaLibrary.section after invalidateAllCaches()', async () => {
+      const calls = mockRootConfig(['2', '5']);
+
+      const first = await library.tree();
+      invalidateAllCaches();
+      const second = await library.tree();
+
+      expect(first).toEqual({ id: 2, name: 'Media Library' });
+      expect(second).toEqual({ id: 5, name: 'Media Library' });
+      expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(2);
+    });
+
+    it('shares one in-flight root id fetch across concurrent tree() calls', async () => {
+      const calls = mockRootConfig(['2', '5'], RESPONSE_DELAY_MS);
+
+      const [a, b] = await Promise.all([library.tree(), library.tree()]);
+
+      expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(1);
+      expect(a.id).toBe(2);
+      expect(b.id).toBe(2);
+    });
+
+    it('does not keep a root id whose request resolves after invalidateAllCaches()', async () => {
+      const calls = mockRootConfig(['2', '5'], RESPONSE_DELAY_MS);
+      const inFlight = library.tree();
+      invalidateAllCaches();
+      await inFlight;
+      const afterInvalidation = await library.tree();
+      expect(afterInvalidation.id).toBe(5);
+      expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(2);
     });
   });
 });
