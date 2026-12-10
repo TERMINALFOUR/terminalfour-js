@@ -80,6 +80,10 @@ import type {
   // Channels
   ChannelSummary,
   ChannelLanguage,
+  ChannelLanguageInput,
+  CreateChannelData,
+  CreateMicrositeData,
+  UpdateChannelData,
   Microsite,
 
   // Lists
