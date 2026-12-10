@@ -120,6 +120,35 @@ await t4.section(482).content.update(9132, {
 
 > **Omitting `status` resets the item to `pending`.** `update()` does not preserve the item's current status — like T4's UI, saving without explicit approval moves the item back to pending (awaiting approval). Pass `status: 'approved'` whenever the item must stay approved after the update.
 
+### Clear a field
+
+Set a field to `null` or `""` to clear it. Set it to `undefined`, or leave it out, to keep its current value:
+```typescript
+await t4.section(482).content.update(9132, {
+  fields: {
+    'Publish Date': null,
+    'Hero Image': null,
+    Brochure: '',
+    'Related Media': null,
+    Slides: [],
+  },
+});
+```
+The same applies to `create()` and to `item.fields.Title = null` followed by `item.save()`. Never pass the text `"null"`.
+
+| Element type | Value written to Terminalfour |
+|---|---|
+| Date | `null` |
+| Image, File | no file |
+| Repeater | no items |
+| Every other type, including Radio Button and Cascading List | empty |
+
+- Whole Number, Decimal Number and Content Owner cannot be empty in Terminalfour. They read back as `0`, `0.0` and `0`.
+- An empty Image or File never reads a file or uploads anything.
+- An empty string (`""`) clears a list field such as Select Box or Radio Button. It used to throw `Invalid list value ""`.
+- Name cannot be cleared. The SDK throws `Name cannot be empty`.
+- A Repeater cannot go below its minimum or above its maximum number of items. The SDK throws before sending anything and names both limits. Terminalfour only checks the minimum in its editor, not in the API.
+
 ### Mutable item
 
 Retrieve an item when you need to inspect or change several current values:

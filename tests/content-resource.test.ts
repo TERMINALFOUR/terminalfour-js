@@ -92,6 +92,19 @@ describe('ContentResource', () => {
       expect(body.elements).not.toHaveProperty('Select Box#3:7');
     });
 
+    it('leaves a field set to undefined out of the request', async () => {
+      await resource.create({ type: 44, name: 'New Item', fields: { 'Select Box': undefined, Title: 'Kept' } });
+      const createCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => {
+          const o = c[0] as { method: string; path: string };
+          return o.method === 'POST' && o.path === '/content/233/en';
+        },
+      );
+      const { elements } = (createCall![0] as { body: { elements: Record<string, unknown> } }).body;
+      expect(elements).not.toHaveProperty('Select Box#10:7');
+      expect(elements['Title#2:1']).toBe('Kept');
+    });
+
     it('matches fields by alias (My Title alias maps to Title element)', async () => {
       await resource.create({ type: 44, name: 'New Item', fields: { 'My Title': 'Hello' } });
 
@@ -466,6 +479,31 @@ describe('ContentResource', () => {
       );
       const body = (postCall![0] as { body: { elements: Record<string, unknown> } }).body;
       expect(body.elements['Title#2:1']).toBe('Changed');
+    });
+
+    it('keeps the stored value of a field set to undefined', async () => {
+      await resource.update(999, { fields: { 'Select Box': undefined, Title: 'Changed' } });
+      const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => {
+          const o = c[0] as { method: string; path: string };
+          return o.method === 'POST' && o.path === '/content/233/999/en';
+        },
+      );
+      const { elements } = (postCall![0] as { body: { elements: Record<string, unknown> } }).body;
+      expect(elements['Select Box#10:7']).toBe('1:1');
+      expect(elements['Title#2:1']).toBe('Changed');
+    });
+
+    it('clears a list field set to null', async () => {
+      await resource.update(999, { fields: { 'Select Box': null } });
+      const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => {
+          const o = c[0] as { method: string; path: string };
+          return o.method === 'POST' && o.path === '/content/233/999/en';
+        },
+      );
+      const { elements } = (postCall![0] as { body: { elements: Record<string, unknown> } }).body;
+      expect(elements['Select Box#10:7']).toBe('');
     });
 
     it('preserves existing elements not in the update', async () => {
