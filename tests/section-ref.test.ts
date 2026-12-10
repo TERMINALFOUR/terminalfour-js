@@ -1394,7 +1394,7 @@ describe('SectionRef', () => {
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
 
-      await expect(ref.update({ customFields: { Title: 'Test' } })).rejects.toThrow('Cannot update customFields');
+      await expect(ref.update({ customFields: { Title: 'Test' } })).rejects.toThrow('Cannot save customFields');
     });
 
     it('falls back to the instance metadata type when the section has none', async () => {
@@ -2618,6 +2618,150 @@ describe('SectionRef — length validation (#49)', () => {
 
       await expect(ref.update({ status: 'pending' })).resolves.toBeDefined();
       expect(calls.some((c) => c.path === '/validationrule/section')).toBe(false);
+    });
+  });
+
+  describe('update() delegates to the mutable save path', () => {
+    const MAX_LENGTH = 50;
+    const overLength = 'x'.repeat(MAX_LENGTH + 1);
+    const storedSection = {
+      id: 233, name: 'Old', parent: 100, status: '0', show: true, channels: [],
+      'output-uri': 'old-uri', 'file-name': 'old-file', archive: false,
+    };
+    const mirrorSection = { ...storedSection, mirrorOf: 8817, sourceOfMirror: false };
+    type RecordedCall = { method: string; path: string; body?: Record<string, any> };
+
+    let calls: RecordedCall[];
+    let currentSection: Record<string, unknown>;
+
+    beforeEach(() => {
+      calls = [];
+      currentSection = { ...storedSection };
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+        calls.push(opts);
+        if (opts.path === '/validationrule/section') return SECTION_VALIDATION_RULES;
+        if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return currentSection;
+        if (opts.method === 'PUT' && opts.path === '/hierarchy/233/en') {
+          currentSection = { ...currentSection, ...opts.body };
+          return undefined;
+        }
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+    });
+
+    const sectionWrite = () => calls.find((call) => call.method === 'PUT')!.body!;
+    const writes = () => calls.filter((call) => call.method !== 'GET' && call.path !== '/validationrule/section');
+
+    it('writes outputUri, filename and archive and returns an item that reflects them', async () => {
+      const item = await ref.update({ outputUri: 'new-uri', filename: 'new-file', archive: true });
+      expect(sectionWrite()).toMatchObject({ 'output-uri': 'new-uri', 'file-name': 'new-file', archive: true });
+      expect(item.outputUri).toBe('new-uri');
+      expect(item.filename).toBe('new-file');
+      expect(item.archive).toBe(true);
+    });
+
+    it('keeps an unmapped stored status code when only the name changes', async () => {
+      currentSection = { ...storedSection, status: '5' };
+      await ref.update({ name: 'Renamed' });
+      expect(sectionWrite()).toMatchObject({ name: 'Renamed', status: '5' });
+    });
+
+    it('keeps the stored values of omitted options', async () => {
+      await ref.update({ name: 'Renamed' });
+      expect(sectionWrite()).toMatchObject({
+        name: 'Renamed', show: true, status: '0', 'output-uri': 'old-uri', 'file-name': 'old-file', archive: false,
+      });
+    });
+
+    it('sends the same section body as the equivalent get(), assign and save()', async () => {
+      await ref.update({ name: 'Renamed', show: false, status: 'pending', outputUri: 'u', filename: 'f', archive: true });
+      const updateBody = sectionWrite();
+      currentSection = { ...storedSection };
+      calls.length = 0;
+      const item = await ref.get();
+      Object.assign(item, { name: 'Renamed', show: false, status: 'pending', outputUri: 'u', filename: 'f', archive: true });
+      await item.save();
+      expect(sectionWrite()).toEqual(updateBody);
+    });
+
+    it.each([
+      ['name', { name: overLength }, 'Section name is too long (51 characters). The maximum is 50.'],
+      ['outputUri', { outputUri: overLength }, 'Section output URI is too long (51 characters). The maximum is 50.'],
+      ['filename', { filename: overLength }, 'Section filename is too long (51 characters). The maximum is 50.'],
+    ])('rejects an over-length %s before any write', async (_label, data, message) => {
+      await expect(ref.update(data)).rejects.toThrow(message);
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('rejects a blank name before any request', async () => {
+      await expect(ref.update({ name: '  ' })).rejects.toThrow('Section name cannot be empty');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('rejects a mirrored section without a write', async () => {
+      currentSection = { ...mirrorSection };
+      await expect(ref.update({ name: 'Renamed' })).rejects.toThrow(
+        'Cannot modify section 233: it is a mirror of section 8817 and is read-only.',
+      );
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('rejects an unsupported key before any request and lists the supported ones', async () => {
+      await expect(
+        ref.update({ nmae: 'typo' } as unknown as Parameters<SectionRef['update']>[0]),
+      ).rejects.toThrow('Unknown option "nmae" for section.update(). Supported options: name, show, status, outputUri, filename, archive, customFields');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('does not read the custom fields before writing when none are passed', async () => {
+      currentSection = { ...storedSection, metaData: { id: 42, type: 75, enabled: true, active: true } };
+      await ref.update({ name: 'Renamed' });
+      const callsBeforeWrite = calls.slice(0, calls.findIndex((call) => call.method === 'PUT'));
+      expect(callsBeforeWrite.some((call) => call.path.startsWith('/content'))).toBe(false);
+    });
+
+    describe('with customFields', () => {
+      const metaElements = [
+        { id: 1, name: 'Name', type: 1, sequence: 0 },
+        { id: 2, name: 'Title', type: 1, sequence: 1 },
+      ];
+      const metaTemplate = {
+        contentType: { id: 75, contentTypeElements: metaElements },
+        channels: [], canPublishNow: true, canSaveAndApprove: true,
+      };
+
+      beforeEach(() => {
+        const sectionHandler = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+          if (opts.path === '/type/') return ELEMENT_TYPES;
+          if (opts.path === '/content/type/75/233') return metaTemplate;
+          if (opts.path === '/contenttype/75') return { id: 75, contentTypeElements: metaElements };
+          if (opts.method === 'POST' && opts.path === '/content/233/en') {
+            calls.push(opts);
+            return { id: 77, contentTypeID: 75, name: opts.body!.name, language: 'en', status: 1, elements: opts.body!.elements, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+          }
+          return sectionHandler(opts);
+        });
+      });
+
+      it('creates the metadata content with the new name when renaming and passing customFields together', async () => {
+        currentSection = { ...storedSection, metaData: { id: 0, type: 75, enabled: true, active: true } };
+        await ref.update({ name: 'Renamed', customFields: { Title: 'New Title' } });
+        const create = calls.find((call) => call.method === 'POST' && call.path === '/content/233/en');
+        expect(create!.body!.name).toBe('Renamed');
+        expect(create!.body!.elements['Name#1:1']).toBe('Renamed');
+        expect(create!.body!.elements['Title#2:1']).toBe('New Title');
+      });
+
+      it('throws when no metadata content type is configured', async () => {
+        currentSection = { ...storedSection, metaData: { id: 0, type: 0, enabled: false, active: false } };
+        const sectionHandler = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+          if (opts.path === '/config/hierarchy.metaDataContentType') return { name: 'x', type: 'contentType', value: '0' };
+          return sectionHandler(opts);
+        });
+        await expect(ref.update({ customFields: { Title: 'x' } })).rejects.toThrow('no Section Meta Data content type is configured');
+      });
     });
   });
 

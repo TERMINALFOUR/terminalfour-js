@@ -32,7 +32,6 @@ const specs: ParitySpec[] = [
     mutableClass: 'SectionItem',
     sourceFile: 'src/models/section-item.ts',
     updateOptions: SECTION_UPDATE_OPTIONS,
-    knownGaps: { outputUri: '#66', filename: '#66', archive: '#66' },
   },
   {
     mutableClass: 'ContentItem',

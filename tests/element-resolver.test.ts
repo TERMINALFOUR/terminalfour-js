@@ -649,14 +649,9 @@ describe('ElementResolver', () => {
       expect(await resolver.resolveValue({}, el, 'en')).toBe(0);
     });
 
-    it('returns 0 for null', async () => {
+    it.each([null, undefined, ''])('returns null for %s so the date is cleared', async (emptyValue) => {
       const el = makeElement({ type: 5 });
-      expect(await resolver.resolveValue(null, el, 'en')).toBe(0);
-    });
-
-    it('returns 0 for undefined', async () => {
-      const el = makeElement({ type: 5 });
-      expect(await resolver.resolveValue(undefined, el, 'en')).toBe(0);
+      expect(await resolver.resolveValue(emptyValue, el, 'en')).toBeNull();
     });
   });
 
@@ -818,6 +813,167 @@ describe('ElementResolver', () => {
       expect(slides[0].repeaterContent.name).toBe('Slide 1');
       expect(slides[0].repeaterContent.elements['Heading#2:1']).toBe('H1');
       expect(slides[0].repeaterContent.elements['Name#1:1']).toBe('Slide 1');
+    });
+  });
+
+  describe('clearing field values', () => {
+    const FILE_CLEARED = { existingFile: false, code: '' };
+    const emptyInputs = [null, ''];
+    const clearedValueByType: Array<[string, number, unknown]> = [
+      ['Plain Text', 1, ''],
+      ['Image', 2, FILE_CLEARED],
+      ['HTML', 3, ''],
+      ['File', 4, FILE_CLEARED],
+      ['Date', 5, null],
+      ['Check Box', 6, ''],
+      ['Select Box', 7, ''],
+      ['Multiple Select', 8, ''],
+      ['Radio Button', 9, ''],
+      ['Cascading List', 10, ''],
+      ['Media', 11, ''],
+      ['Decimal Number', 12, ''],
+      ['Whole Number', 13, ''],
+      ['Section/Content Link', 14, ''],
+      ['Multi-select List', 15, ''],
+      ['Content Owner', 16, ''],
+      ['Group Select', 17, ''],
+      ['Keyword Selector', 18, ''],
+      ['Repeater', 19, []],
+    ];
+
+    it.each(clearedValueByType)('%s clears to its empty value for null and ""', async (_name, typeId, cleared) => {
+      const el = makeElement({ type: typeId });
+      for (const emptyInput of emptyInputs) {
+        expect(await resolver.resolveValue(emptyInput, el, 'en')).toEqual(cleared);
+      }
+    });
+
+    it.each([['Check Box', 6], ['Multiple Select', 8]])('%s clears to its empty value for an empty array', async (_name, typeId) => {
+      const el = makeElement({ type: typeId, listId: 1 });
+      expect(await resolver.resolveValue([], el, 'en')).toBe('');
+    });
+
+    it.each(clearedValueByType)('%s never resolves to the text "null"', async (_name, typeId) => {
+      const el = makeElement({ type: typeId });
+      for (const emptyInput of emptyInputs) {
+        expect(await resolver.resolveValue(emptyInput, el, 'en')).not.toBe('null');
+      }
+    });
+
+    it('clearing an Image or File never reads a file or calls the upload endpoint', async () => {
+      const el = makeElement({ type: 2 });
+      await resolver.resolveValue('', el, 'en');
+      await resolver.resolveValue(null, el, 'en');
+      const uploadCalls = (http.request as ReturnType<typeof vi.fn>).mock.calls
+        .filter(([opts]) => opts.path === '/upload/');
+      expect(uploadCalls).toHaveLength(0);
+    });
+
+    describe('in buildElements', () => {
+      const elements: TemplateElement[] = [
+        makeElement({ id: 1, name: 'Name', alias: 'Name', type: 1 }),
+        makeElement({ id: 2, name: 'Title', alias: 'Title', type: 1 }),
+        makeElement({ id: 4, name: 'Published', alias: 'Published', type: 5 }),
+        makeElement({ id: 9, name: 'Hero', alias: 'Hero', type: 2 }),
+        makeElement({ id: 12, name: 'Size', alias: 'Size', type: 9, listId: 1 }),
+      ];
+
+      it('sends the cleared value for each field set to null', async () => {
+        const result = await resolver.buildElements(
+          { Title: null, Published: null, Hero: null, Size: null },
+          elements,
+          'Item',
+          'en',
+          10,
+        );
+        expect(result['Title#2:1']).toBe('');
+        expect(result['Published#4:5']).toBeNull();
+        expect(result['Hero#9:2']).toEqual({ existingFile: false, code: '' });
+        expect(result['Size#12:9']).toBe('');
+      });
+
+      it('leaves fields set to undefined out of the request', async () => {
+        const result = await resolver.buildElements(
+          { Title: undefined, Published: undefined },
+          elements,
+          'Item',
+          'en',
+          10,
+        );
+        expect(Object.keys(result)).toEqual(['Name#1:1']);
+      });
+
+      it.each(emptyInputs)('clears an Image or File with a small maxSize when given %j', async (emptyInput) => {
+        const SMALL_MAX_SIZE = 5;
+        const smallImage = makeElement({ id: 9, name: 'Hero', alias: 'Hero', type: 2, maxSize: SMALL_MAX_SIZE });
+        const result = await resolver.buildElements({ Hero: emptyInput }, [elements[0], smallImage], 'Item', 'en', 10);
+        expect(result['Hero#9:2']).toEqual({ existingFile: false, code: '' });
+      });
+
+      it.each(emptyInputs)('rejects clearing the Name element with %j', async (emptyInput) => {
+        await expect(
+          resolver.buildElements({ Name: emptyInput }, elements, 'Item', 'en', 10),
+        ).rejects.toThrow('Name cannot be empty');
+      });
+    });
+
+    describe('repeater minimum and maximum', () => {
+      const repeaterSub: TemplateElement[] = [
+        makeElement({ id: 1, name: 'Name', alias: 'Name', type: 1 }),
+      ];
+      const repeaterWith = (minRepeats: number, maxRepeats: number) => [
+        makeElement({ id: 1, name: 'Name', alias: 'Name', type: 1 }),
+        makeElement({
+          id: 5, name: 'Slides', alias: 'Slides', type: 19,
+          contentTypeElementConfiguration: {
+            contentTypeId: 99,
+            contentTypeDTO: { id: 99, contentTypeElements: repeaterSub },
+            minRepeats,
+            maxRepeats,
+          },
+        }),
+      ];
+      const slide = (name: string) => ({ name, fields: {} });
+
+      it.each([[null], [''], [[]]])('clears a repeater with minimum 0 when given %j', async (emptyInput) => {
+        const result = await resolver.buildElements(
+          { Slides: emptyInput },
+          repeaterWith(0, 10),
+          'Deck',
+          'en',
+          10,
+        );
+        expect(result['Slides#5:19']).toEqual([]);
+      });
+
+      it.each([[null], [''], [[]]])('refuses to clear a repeater with minimum 1 when given %j', async (emptyInput) => {
+        await expect(
+          resolver.buildElements({ Slides: emptyInput }, repeaterWith(1, 10), 'Deck', 'en', 10),
+        ).rejects.toThrow('Field "Slides" needs at least 1 item (minimum repeats: 1, maximum repeats: 10), received 0');
+      });
+
+      it('refuses fewer items than the minimum', async () => {
+        await expect(
+          resolver.buildElements({ Slides: [slide('A')] }, repeaterWith(2, 10), 'Deck', 'en', 10),
+        ).rejects.toThrow('needs at least 2 items');
+      });
+
+      it('refuses more items than the maximum', async () => {
+        await expect(
+          resolver.buildElements({ Slides: [slide('A'), slide('B')] }, repeaterWith(0, 1), 'Deck', 'en', 10),
+        ).rejects.toThrow('allows at most 1 item');
+      });
+
+      it('does not enforce a maximum of 0', async () => {
+        const result = await resolver.buildElements(
+          { Slides: [slide('A'), slide('B')] },
+          repeaterWith(0, 0),
+          'Deck',
+          'en',
+          10,
+        );
+        expect(result['Slides#5:19']).toHaveLength(2);
+      });
     });
   });
 
