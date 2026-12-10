@@ -358,6 +358,10 @@ describe('UserResource custom fields', () => {
       elements: { 'Name#1:1': 'Jane', 'Department#2:1': 'Support', 'Location#3:1': 'Dublin' },
     },
   };
+  const userWithOnlyName = {
+    ...baseUser,
+    userExtensibleObjectDto: { contentTypeID: CONTENT_TYPE_ID, elements: { 'Name#1:1': 'Jane' } },
+  };
   const template = {
     contentTypeElements: [
       { name: 'Department', alias: 'Department' },
@@ -411,6 +415,41 @@ describe('UserResource custom fields', () => {
     user.customFields!['Departmnet'] = 'Support';
     await expect(user.save()).rejects.toThrow('Unknown user custom field "Departmnet". Valid fields are: Department, Office');
     expect(writeCalls()).toHaveLength(0);
+  });
+
+  it('save() throws when customFields are assigned but none are configured', async () => {
+    request.mockResolvedValueOnce(baseUser);
+    const user = await resource.get(USER_ID);
+    user.customFields = { Department: 'Support' };
+    await expect(user.save()).rejects.toThrow(NO_CUSTOM_FIELDS_ERROR);
+    expect(writeCalls()).toHaveLength(0);
+  });
+
+  it('save() without custom field values still works when none are configured', async () => {
+    request.mockResolvedValueOnce(baseUser).mockResolvedValueOnce(undefined);
+    const user = await resource.get(USER_ID);
+    user.customFields = {};
+    await user.save();
+    expect(writeCalls()).toHaveLength(1);
+  });
+
+  it('treats a user whose extensible object has only a Name element as having no custom fields', async () => {
+    request.mockResolvedValueOnce(userWithOnlyName).mockResolvedValueOnce(template).mockResolvedValue(undefined);
+    await expect(resource.update(USER_ID, { customFields: { Department: 'Support' } })).rejects.toThrow(NO_CUSTOM_FIELDS_ERROR);
+    expect(writeCalls()).toHaveLength(0);
+  });
+
+  it('save() throws the no-custom-fields error, not an empty valid list, when only a Name element exists', async () => {
+    request.mockResolvedValueOnce(userWithOnlyName).mockResolvedValueOnce(template);
+    const user = await resource.get(USER_ID);
+    user.customFields!['Departmnet'] = 'Support';
+    await expect(user.save()).rejects.toThrow(NO_CUSTOM_FIELDS_ERROR);
+  });
+
+  it('update() stores a differently cased name under the configured friendly name', async () => {
+    mockConfiguredUser();
+    const user = await resource.update(USER_ID, { customFields: { office: 'Cork' } });
+    expect(user.customFields).toEqual({ Department: 'Support', Office: 'Cork' });
   });
 
   it('update() saves valid custom field changes', async () => {

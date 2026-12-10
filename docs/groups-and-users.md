@@ -162,7 +162,7 @@ await user.save();
 
 #### Custom fields
 
-`user.customFields` is `null` when the Terminalfour instance has no user custom fields configured, so check it before assigning.
+`user.customFields` is `null` when the Terminalfour instance has no user custom fields configured, so check it before assigning. Saving a custom field value on an instance with none configured throws instead of dropping the value.
 
 Custom fields are never dropped silently:
 
