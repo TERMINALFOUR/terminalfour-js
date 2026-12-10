@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Handlebars, HandlebarsItem, HandlebarsContentResource } from '../src/handlebars.js';
 import { HttpClient } from '../src/http-client.js';
 import { ContentDTO } from '../src/types.js';
+import { invalidateAllCaches } from '../src/utils.js';
+import { RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -637,6 +639,164 @@ describe('Handlebars', () => {
       await expect(resource.get('formatDate')).rejects.toThrow(
         'Multiple helpers found with name "formatDate" (IDs: 100, 101). Use an ID instead.',
       );
+    });
+  });
+
+  describe('config id caches', () => {
+    const RESPONSE_DELAY_MS = 20;
+    const KINDS = [
+      {
+        kind: 'helpers' as const,
+        sectionPath: '/config/handlebars.helpersSectionId',
+        sectionOption: 'handlebars.helpersSectionId',
+        ctPath: '/config/handlebars.helpersContentTypeId',
+        ctOption: 'handlebars.helpersContentTypeId',
+        sectionIds: ['7777', '7778'],
+        contentTypeIds: ['298', '398'],
+        template: helpersTemplateResponse,
+        dto: helperDTO,
+      },
+      {
+        kind: 'partials' as const,
+        sectionPath: '/config/handlebars.partialsSectionId',
+        sectionOption: 'handlebars.partialsSectionId',
+        ctPath: '/config/handlebars.partialsContentTypeId',
+        ctOption: 'handlebars.partialsContentTypeId',
+        sectionIds: ['8888', '8889'],
+        contentTypeIds: ['299', '399'],
+        template: partialsTemplateResponse,
+        dto: partialDTO,
+      },
+    ];
+
+    type Kind = (typeof KINDS)[number];
+
+    function mockConfigIds(
+      k: Kind,
+      opts: {
+        sectionIds?: string[];
+        contentTypeIds?: string[];
+        delayMs?: number;
+        delayPath?: string;
+      } = {},
+    ): RecordedCall[] {
+      const sectionIds = opts.sectionIds ?? [k.sectionIds[0]];
+      const contentTypeIds = opts.contentTypeIds ?? [k.contentTypeIds[0]];
+      const delayMs = opts.delayMs ?? 0;
+      const calls: RecordedCall[] = [];
+
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (req: { method: string; path: string; body?: Record<string, unknown> }) => {
+        const n = fetchesOf(calls, req.path).length;
+        calls.push({ method: req.method, path: req.path, body: req.body });
+        if (delayMs > 0 && req.path === opts.delayPath) await delay(delayMs);
+
+        if (req.method === 'POST' && req.path === k.sectionPath) {
+          return {
+            options: [
+              {
+                name: k.sectionOption,
+                type: 'integer',
+                value: nth(sectionIds, n),
+              },
+            ],
+          };
+        }
+        if (req.method === 'POST' && req.path === k.ctPath) {
+          return {
+            options: [
+              {
+                name: k.ctOption,
+                type: 'integer',
+                value: nth(contentTypeIds, n),
+              },
+            ],
+          };
+        }
+        if (req.method === 'GET' && /^\/hierarchy\/\d+\/en\/contents/.test(req.path)) {
+          return {
+            children: [
+              {
+                id: k.dto.id,
+                content: k.dto,
+                printSequence: 1,
+                sortLock: 'UNLOCKED',
+              },
+            ],
+            sortType: 0,
+          };
+        }
+        if (req.method === 'GET' && /^\/content\/type\/\d+\/\d+$/.test(req.path)) return k.template;
+        if (req.method === 'POST' && /^\/content\/\d+\/en$/.test(req.path)) return k.dto;
+
+        throw new Error(`Unexpected: ${req.method} ${req.path}`);
+      });
+      return calls;
+    }
+
+    beforeEach(() => {
+      invalidateAllCaches();
+    });
+
+    describe.each(KINDS)('$kind', (k) => {
+      const resource = () => handlebars[k.kind];
+
+      it('re-fetches the section id after invalidateAllCaches()', async () => {
+        const calls = mockConfigIds(k, { sectionIds: k.sectionIds });
+
+        await resource().list();
+        invalidateAllCaches();
+        await resource().list();
+
+        expect(fetchesOf(calls, k.sectionPath)).toHaveLength(2);
+        const getPaths = calls.filter((c) => c.method === 'GET').map((c) => c.path);
+        expect(getPaths.some((p) => p.startsWith(`/hierarchy/${k.sectionIds[1]}/en/contents`))).toBe(true);
+      });
+
+      it('does not keep a section id whose request resolves after invalidateAllCaches()', async () => {
+        const calls = mockConfigIds(k, { sectionIds: k.sectionIds, delayMs: RESPONSE_DELAY_MS, delayPath: k.sectionPath });
+        const inFlight = resource().list();
+        invalidateAllCaches();
+        await inFlight;
+        await resource().list();
+        expect(fetchesOf(calls, k.sectionPath)).toHaveLength(2);
+        const getPaths = calls.filter((c) => c.method === 'GET').map((c) => c.path);
+        expect(getPaths.some((p) => p.startsWith(`/hierarchy/${k.sectionIds[1]}/en/contents`))).toBe(true);
+      });
+
+      it('re-fetches the content type id after invalidateAllCaches()', async () => {
+        const calls = mockConfigIds(k, { contentTypeIds: k.contentTypeIds });
+
+        await resource().create({ name: 'newItem', code: 'a' });
+        invalidateAllCaches();
+        await resource().create({ name: 'otherItem', code: 'b' });
+
+        expect(fetchesOf(calls, k.ctPath)).toHaveLength(2);
+        const lastPost = calls.filter((c) => c.method === 'POST' && c.path === `/content/${k.sectionIds[0]}/en`).pop();
+        expect(lastPost).toBeDefined();
+        expect(lastPost!.body!.contentTypeID).toBe(Number(k.contentTypeIds[1]));
+      });
+
+      it('shares one in-flight section id fetch across concurrent list() calls', async () => {
+        const calls = mockConfigIds(k, {
+          delayMs: RESPONSE_DELAY_MS,
+          delayPath: k.sectionPath,
+        });
+
+        await Promise.all([resource().list(), resource().list()]);
+
+        expect(fetchesOf(calls, k.sectionPath)).toHaveLength(1);
+      });
+
+      it('shares one in-flight content type id fetch across concurrent create() calls', async () => {
+        const calls = mockConfigIds(k, {
+          delayMs: RESPONSE_DELAY_MS,
+          delayPath: k.ctPath,
+        });
+
+        await Promise.all([resource().create({ name: 'a1', code: 'x' }), resource().create({ name: 'a2', code: 'y' })]);
+
+        expect(fetchesOf(calls, k.ctPath)).toHaveLength(1);
+      });
     });
   });
 });
