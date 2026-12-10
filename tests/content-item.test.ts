@@ -233,6 +233,42 @@ describe('ContentItem', () => {
       item.fields.Nope = 'x';
       await expect(item.save()).rejects.toThrow('Unknown field "Nope"');
     });
+
+    describe('when one element alias equals another element raw name', () => {
+      const SHORT_MAX_SIZE = 3;
+      const elementNamedTitle: TemplateElement = { id: 5, name: 'Title', alias: 'Headline', type: 1, sequence: 2, listId: 0, maxSize: SHORT_MAX_SIZE };
+      const elementAliasedTitle: TemplateElement = { id: 6, name: 'Summary', alias: 'Title', type: 1, sequence: 3, listId: 0 };
+      const collidingElements: TemplateElement[] = [templateElements[0], elementNamedTitle, elementAliasedTitle];
+      const NAMED_TITLE_KEY = 'Title#5:1';
+      const ALIASED_TITLE_KEY = 'Summary#6:1';
+
+      const savedElements = () => {
+        const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+          ([opts]: [{ method: string }]) => opts.method === 'POST',
+        );
+        return (saveCall![0] as { body: { elements: Record<string, unknown> } }).body.elements;
+      };
+
+      it('writes to the element whose alias matches, using that element rules', async () => {
+        const dto: ContentDTO = { ...contentDTO, elements: { 'Name#1:1': 'Test', [NAMED_TITLE_KEY]: 'a', [ALIASED_TITLE_KEY]: 'b' } };
+        const item = await createContentItem(dto, http, 10, resolver, collidingElements, typeRegistry, { resolveFields: false });
+        item.fields.Title = 'Longer than the other element allows';
+        respondToContentWriteWith(dto);
+        await item.save();
+        expect(savedElements()[ALIASED_TITLE_KEY]).toBe('Longer than the other element allows');
+        expect(savedElements()[NAMED_TITLE_KEY]).toBe('a');
+      });
+
+      it('prefers the alias when neither element key was returned by the server', async () => {
+        const dto: ContentDTO = { ...contentDTO, elements: { 'Name#1:1': 'Test' } };
+        const item = await createContentItem(dto, http, 10, resolver, collidingElements, typeRegistry, { resolveFields: false });
+        item.fields.Title = 'Added';
+        respondToContentWriteWith(dto);
+        await item.save();
+        expect(savedElements()[ALIASED_TITLE_KEY]).toBe('Added');
+        expect(savedElements()).not.toHaveProperty(NAMED_TITLE_KEY);
+      });
+    });
   });
 
   describe('_init', () => {

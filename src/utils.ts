@@ -29,9 +29,10 @@ export function toTimestamp(value: Date | number | string | null | undefined): n
 
 
 /**
- * Converts a `Date`, millisecond timestamp or date string (or `null` to clear) to a `Date` (or `null` to clear), throwing a clear
- * error when the value is not a valid date. Unlike `toTimestamp()`, an
- * unparseable value is never silently turned into `null`.
+ * Converts a `Date`, millisecond timestamp or date string to a `Date`, and
+ * `null` or `undefined` to `null` (clears the date). Throws a clear error when
+ * the value is not a valid date. Unlike `toTimestamp()`, an unparseable value is
+ * never silently turned into `null`.
  *
  * @param label - Property name used in the error message, e.g. `'publishDate'`.
  */

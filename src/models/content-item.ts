@@ -573,15 +573,30 @@ function completeKeyMap(
   keyMap: Map<string, string>,
   templateElements: TemplateElement[] | null,
 ): Map<string, string> {
-  for (const el of templateElements ?? []) {
-    const rawKey = `${el.name}#${el.id}:${el.type}`;
-    for (const addressableName of [el.alias || el.name, el.name]) {
-      if (!keyMap.has(addressableName.toLowerCase())) {
-        keyMap.set(addressableName.toLowerCase(), rawKey);
-      }
+  const elements = templateElements ?? [];
+  const addMissing = (nameOf: (el: TemplateElement) => string) => {
+    for (const el of elements) {
+      const addressableName = nameOf(el).toLowerCase();
+      if (!keyMap.has(addressableName)) keyMap.set(addressableName, `${el.name}#${el.id}:${el.type}`);
     }
-  }
+  };
+  addMissing((el) => el.alias || el.name);
+  addMissing((el) => el.name);
   return keyMap;
+}
+
+/**
+ * Finds the template element a friendly field name addresses. An alias match
+ * wins over a raw-name match, so an element's alias is never shadowed by another
+ * element whose raw name happens to be the same. Matching ignores case.
+ */
+function findTemplateElement(
+  templateElements: TemplateElement[] | null,
+  friendlyName: string,
+): TemplateElement | undefined {
+  const wanted = friendlyName.toLowerCase();
+  return templateElements?.find((el) => (el.alias || el.name).toLowerCase() === wanted)
+    ?? templateElements?.find((el) => el.name.toLowerCase() === wanted);
 }
 
 /**
@@ -605,7 +620,7 @@ export class ContentItem {
    * change the owner. Initialised from the owner that was read.
    */
   owner: number;
-/** Section ID where expired content is archived. `null` if not set. */
+  /** Section ID where expired content is archived. `null` if not set. */
   archiveSection: number | null;
   /**
    * Resolved fields with friendly names. Not present on summary items from `content.list()`.
@@ -694,6 +709,7 @@ export class ContentItem {
     Object.defineProperty(this, '_typeRegistry', { value: typeRegistry ?? null, enumerable: false, writable: false });
     Object.defineProperty(this, '_rawDTO', { value: data, enumerable: false, writable: true });
     Object.defineProperty(this, '_status', { value: mapStatus(data.status), enumerable: false, writable: true });
+    // Re-defines the already-assigned dates as non-enumerable; this must stay after their assignment above.
     Object.defineProperty(this, '_publishDate', { enumerable: false });
     Object.defineProperty(this, '_expiryDate', { enumerable: false });
     Object.defineProperty(this, '_reviewDate', { enumerable: false });
@@ -780,6 +796,7 @@ export class ContentItem {
       : { fields: {}, keyMap: buildKeyMap(data.elements ?? {}, this._templateElements) };
     this._keyMap = completeKeyMap(parsed.keyMap, this._templateElements);
     this._dirtyFields = new Set();
+
     // Remove the plain placeholder property set in the constructor, then install
     // the dirty-tracking accessor so both property-level mutation and wholesale
     // replacement are tracked.
@@ -836,9 +853,8 @@ export class ContentItem {
       if (value === undefined) continue;
 
       // Find the matching template element for this field
-      const templateEl = this._templateElements?.find(
-        (el) => [el.alias, el.name].some((name) => name?.toLowerCase() === friendlyName.toLowerCase()),
-      );
+      const templateEl = findTemplateElement(this._templateElements, friendlyName);
+
       // Validate maxSize for string values
       if (templateEl?.maxSize && typeof value === 'string' && value.length > templateEl.maxSize) {
         throw new Error(
@@ -944,6 +960,7 @@ export class ContentItem {
     );
     this._keyMap = completeKeyMap(parsed.keyMap, this._templateElements);
     this._dirtyFields = new Set();
+
     // Re-wrap fields in Proxy for dirty tracking. The accessor was already
     // installed in _init(); just refresh the backing store.
     this._fields = this._wrapFields(parsed.fields);

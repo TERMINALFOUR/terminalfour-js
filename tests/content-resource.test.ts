@@ -753,6 +753,24 @@ describe('ContentResource', () => {
       ['archiveSection', { archiveSection: 500 }, (item) => { item.archiveSection = 500; }],
       ['a cleared archiveSection', { archiveSection: null }, (item) => { item.archiveSection = null; }],
       ['owner', { owner: 38 }, (item) => { item.owner = 38; }],
+      ['several options together', {
+        name: 'Renamed',
+        fields: { Title: 'Changed', 'Select Box': 'Large' },
+        status: 'approved',
+        publishDate: new Date('2027-03-01T00:00:00Z'),
+        expiryDate: null,
+        archiveSection: 500,
+        owner: 38,
+      }, (item) => {
+        item.name = 'Renamed';
+        item.fields.Title = 'Changed';
+        item.fields['Select Box'] = 'Large';
+        item.status = 'approved';
+        item.publishDate = new Date('2027-03-01T00:00:00Z');
+        item.expiryDate = null;
+        item.archiveSection = 500;
+        item.owner = 38;
+      }],
       ['nothing', {}, () => undefined],
     ];
 
@@ -793,6 +811,30 @@ describe('ContentResource', () => {
       const mutableBody = await bodyWrittenByMutableSave((item) => { item.fields.Title = 'Changed'; });
       expect(updateBody.status).toBe(PENDING_STATUS_CODE);
       expect(mutableBody.status).toBe(PENDING_STATUS_CODE);
+    });
+
+    it('falls back to pending for an unrecognised status on both paths', async () => {
+      const PENDING_STATUS_CODE = 1;
+      const unrecognisedStatus = 'bogus' as unknown as 'approved';
+      const updateBody = await bodyWrittenByUpdate({ status: unrecognisedStatus });
+      const mutableBody = await bodyWrittenByMutableSave((item) => { item.status = unrecognisedStatus; });
+      expect(updateBody.status).toBe(PENDING_STATUS_CODE);
+      expect(mutableBody.status).toBe(PENDING_STATUS_CODE);
+    });
+
+    it('sends the same owner on both paths when a group-owned item gets a new owner', async () => {
+      const groupOwned = { ...createdDTO, owner: { id: 38, type: 'GROUP' } };
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.path === contentWritePath) return groupOwned;
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        if (opts.path === '/content/type/44/233') return mockTemplate;
+        if (opts.path === '/contenttype/44') return mockRawContentType;
+        if (opts.path.startsWith('/list/1/')) return sizeList;
+        throw new Error(`Unexpected request: ${opts.method} ${opts.path}`);
+      });
+      const updateBody = await bodyWrittenByUpdate({ owner: 41 });
+      const mutableBody = await bodyWrittenByMutableSave((item) => { item.owner = 41; });
+      expect(updateBody.owner).toEqual(mutableBody.owner);
     });
 
     it('clears a field assigned null through update() the same way as through save()', async () => {
