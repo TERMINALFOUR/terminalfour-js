@@ -29,7 +29,7 @@ export class TypeRegistry {
   /** Ensures the type definitions are loaded and cached */
   private async ensureLoaded(): Promise<void> {
     if (this.cache && Date.now() < this.expiresAt && this.epoch >= getCacheEpoch()) return;
-
+    const requestEpoch = getCacheEpoch();
     this.cache = await this.httpClient.request<ElementTypeDefinition[]>({
       method: 'GET',
       path: '/type/',
@@ -46,7 +46,7 @@ export class TypeRegistry {
     }
 
     this.expiresAt = Date.now() + DEFAULT_CACHE_TTL;
-    this.epoch = getCacheEpoch();
+    this.epoch = requestEpoch;
   }
 
   /** Gets the type ID for a given type name (e.g. "Radio Button" → 9) */

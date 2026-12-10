@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { SectionRef } from '../src/section-ref.js';
+import { SectionRef, SectionValidationRules } from '../src/section-ref.js';
 import { SectionItem } from '../src/models/section-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { assertSectionNotMirroredCached, invalidateAllCaches } from '../src/utils.js';
-import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf } from './helpers.js';
+import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -638,6 +638,26 @@ describe('SectionRef', () => {
           'twitter:title': 'My Title',
           description: 'My Description',
         });
+        expect(fetchesOf(calls, '/meta')).toHaveLength(2);
+      });
+
+      it('does not keep meta tags whose request resolves after invalidateAllCaches()', async () => {
+        const RESPONSE_DELAY_MS = 20;
+        const calls: RecordedCall[] = [];
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method?: string; path: string }) => {
+          calls.push({ method: opts.method ?? 'GET', path: opts.path });
+          if (opts.path === '/hierarchy/233/en') return sectionWithMeta;
+          if (opts.path === '/meta') {
+            const response = nth([metaTags, metaTagsV2], fetchesOf(calls, '/meta').length - 1);
+            await delay(RESPONSE_DELAY_MS);
+            return response;
+          }
+          throw new Error(`Unexpected: ${opts.path}`);
+        });
+        const inFlight = ref.metaDatas();
+        invalidateAllCaches();
+        await inFlight;
+        expect(await ref.metaDatas()).toHaveProperty('twitter:title');
         expect(fetchesOf(calls, '/meta')).toHaveLength(2);
       });
     });
@@ -2830,5 +2850,63 @@ describe('SectionRef — length validation (#49)', () => {
       const ruleFetches = calls.filter((c) => c.path === '/validationrule/section');
       expect(ruleFetches).toHaveLength(1);
     });
+  });
+});describe('section caches and stale responses', () => {
+  const RESPONSE_DELAY_MS = 20;
+  const SECTION_RULES_PATH = '/validationrule/section';
+  const SECTION_PATH = '/hierarchy/233/en';
+  const MIRRORED_SECTION = { id: 233, name: 'Mirror', parent: 1, mirrorOf: 8817, sourceOfMirror: false };
+  const SOURCE_SECTION = { id: 233, name: 'Source', parent: 1, sourceOfMirror: true };
+  let http: HttpClient;
+
+  beforeEach(() => {
+    invalidateAllCaches();
+    http = { request: vi.fn() } as unknown as HttpClient;
+  });
+
+  const mockDelayedResponses = (responsesByPath: Record<string, unknown[]>): RecordedCall[] => {
+    const calls: RecordedCall[] = [];
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+      const callIndex = fetchesOf(calls, opts.path).length;
+      calls.push({ method: opts.method, path: opts.path });
+      const responses = responsesByPath[opts.path];
+      if (!responses) throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      await delay(RESPONSE_DELAY_MS);
+      return nth(responses, callIndex);
+    });
+    return calls;
+  };
+
+  it('does not keep section validation rules whose request resolves after invalidateAllCaches()', async () => {
+    const rulesV2 = { ...SECTION_VALIDATION_RULES, name: [{ msgTemplate: 'maxLength', maxLength: 80 }] };
+    const calls = mockDelayedResponses({ [SECTION_RULES_PATH]: [SECTION_VALIDATION_RULES, rulesV2] });
+    const rules = new SectionValidationRules(http);
+    const inFlight = rules.section();
+    invalidateAllCaches();
+    await inFlight;
+    expect(await rules.section()).toEqual(rulesV2);
+    expect(fetchesOf(calls, SECTION_RULES_PATH)).toHaveLength(2);
+  });
+
+  it('does not keep a mirror status whose request resolves after invalidateAllCaches()', async () => {
+    const calls = mockDelayedResponses({ [SECTION_PATH]: [{ id: 233, name: 'Home', parent: 1 }, MIRRORED_SECTION] });
+    const inFlight = assertSectionNotMirroredCached(http, 233, 'en');
+    invalidateAllCaches();
+    await inFlight;
+    await expect(assertSectionNotMirroredCached(http, 233, 'en')).rejects.toThrow('it is a mirror of section 8817');
+    expect(fetchesOf(calls, SECTION_PATH)).toHaveLength(2);
+  });
+
+  it('does not keep a mirror status seeded by mirrors() after invalidateAllCaches()', async () => {
+    const calls = mockDelayedResponses({
+      [SECTION_PATH]: [SOURCE_SECTION, MIRRORED_SECTION],
+      '/hierarchy/233/mirrors/en': [[]],
+    });
+    const ref = new SectionRef(http, 233, 'en');
+    const inFlight = ref.mirrors();
+    invalidateAllCaches();
+    await inFlight;
+    await expect(assertSectionNotMirroredCached(http, 233, 'en')).rejects.toThrow('it is a mirror of section 8817');
+    expect(fetchesOf(calls, SECTION_PATH)).toHaveLength(2);
   });
 });

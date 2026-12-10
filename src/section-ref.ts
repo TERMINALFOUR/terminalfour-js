@@ -146,12 +146,12 @@ export class SectionValidationRules {
     const cached = this.cache.get();
     if (cached) return Promise.resolve(cached);
     if (this.promise) return this.promise;
-
+    const requestEpoch = getCacheEpoch();
     this.promise = this.httpClient
       .request<ValidationRuleSet>({ method: 'GET', path: '/validationrule/section' })
       .then((rules) => {
         const value = rules && typeof rules === 'object' ? rules : {};
-        this.cache.set(value);
+        this.cache.set(value, requestEpoch);
         this.promise = null;
         return value;
       })
@@ -473,11 +473,12 @@ export class SectionRef {
 
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
+    const fetchedAtEpoch = getCacheEpoch();
     const section = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
     });
-    assertSectionNotMirrored(this.httpClient, this.sectionId, section);
+    assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
     // Build a mutable map of existing channel entries
     const channelMap = new Map(
@@ -569,12 +570,12 @@ export class SectionRef {
   private async getMetaTagDefinitions(): Promise<MetaTagDefinition[]> {
     const cached = metaTagCacheMap.get(this.httpClient);
     if (cached && Date.now() < cached.expiresAt && cached.epoch >= getCacheEpoch()) return cached.data;
-
+    const requestEpoch = getCacheEpoch();
     const tags = await this.httpClient.request<MetaTagDefinition[]>({
       method: 'GET',
       path: '/meta',
     });
-    metaTagCacheMap.set(this.httpClient, { data: tags, expiresAt: Date.now() + DEFAULT_CACHE_TTL, epoch: getCacheEpoch() });
+    metaTagCacheMap.set(this.httpClient, { data: tags, expiresAt: Date.now() + DEFAULT_CACHE_TTL, epoch: requestEpoch });
     return tags;
   }
 
@@ -590,6 +591,7 @@ export class SectionRef {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
     // Fetch current section and meta tag definitions in parallel
+    const fetchedAtEpoch = getCacheEpoch();
     const [section, metaTags] = await Promise.all([
       this.httpClient.request<ApiSectionDTO>({
         method: 'GET',
@@ -597,7 +599,7 @@ export class SectionRef {
       }),
       this.getMetaTagDefinitions(),
     ]);
-    assertSectionNotMirrored(this.httpClient, this.sectionId, section);
+    assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
     // Start with existing metaDatas
     const existingMetas = [...(section.metaDatas ?? [])];
@@ -719,6 +721,7 @@ export class SectionRef {
     // Fetch this section first to confirm it is actually a mirror source, so a
     // non-source section fails fast and clearly rather than hitting the mirrors
     // endpoint.
+    const fetchedAtEpoch = getCacheEpoch();
     const section = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
@@ -731,7 +734,7 @@ export class SectionRef {
     // a 5-minute-stale value could wrongly reject (or admit) right after a
     // mirror is added/removed; the guard cache's staleness tolerance is only
     // appropriate for the advisory read-only `mirrorOf` check.
-    cacheSectionMirrorStatus(this.httpClient, this.sectionId, section);
+    cacheSectionMirrorStatus(this.httpClient, this.sectionId, section, fetchedAtEpoch);
 
     if (section.sourceOfMirror !== true) {
       throw new Error(
@@ -817,12 +820,13 @@ export class SectionRef {
 
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
+    const fetchedAtEpoch = getCacheEpoch();
     const section = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
     });
 
-    assertSectionNotMirrored(this.httpClient, this.sectionId, section);
+    assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
     // Merge new IDs into existing (deduplicated)
     const mergedUsers = data.users
@@ -856,12 +860,13 @@ export class SectionRef {
 
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
+    const fetchedAtEpoch = getCacheEpoch();
     const section = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
     });
 
-    assertSectionNotMirrored(this.httpClient, this.sectionId, section);
+    assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
     const removeUsers = new Set(data.users ?? []);
     const removeGroups = new Set(data.groups ?? []);
@@ -924,12 +929,13 @@ export class SectionRef {
 
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
+    const fetchedAtEpoch = getCacheEpoch();
     const section = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
     });
 
-    assertSectionNotMirrored(this.httpClient, this.sectionId, section);
+    assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
     const existing = section.contentTypeScopes ?? [];
 
@@ -959,12 +965,13 @@ export class SectionRef {
 
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
+    const fetchedAtEpoch = getCacheEpoch();
     const section = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
     });
 
-    assertSectionNotMirrored(this.httpClient, this.sectionId, section);
+    assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
     const removeSet = new Set(ids);
     const updated = {
@@ -990,11 +997,12 @@ export class SectionRef {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
     // Fetch this section's details to inherit config
+    const fetchedAtEpoch = getCacheEpoch();
     const parentSection = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
     });
-    assertSectionNotMirrored(this.httpClient, this.sectionId, parentSection);
+    assertSectionNotMirrored(this.httpClient, this.sectionId, parentSection, 'section', fetchedAtEpoch);
 
     const accessControlType = parentSection.accessControl?.type ?? 0;
     const metaDataTypeId = parentSection.metaData?.type ?? 0;
@@ -1268,11 +1276,12 @@ export class SectionRef {
 
     // A mirrored section cannot be duplicated. Fetch the source DTO (also used
     // by the guard, which caches the status for any later content-path checks).
+    const fetchedAtEpoch = getCacheEpoch();
     const source = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
     });
-    assertSectionNotMirrored(this.httpClient, this.sectionId, source);
+    assertSectionNotMirrored(this.httpClient, this.sectionId, source, 'section', fetchedAtEpoch);
 
     // The destination must not be a mirror (read-only); a branch duplicated into
     // one would be unremovable through the SDK's own guards.

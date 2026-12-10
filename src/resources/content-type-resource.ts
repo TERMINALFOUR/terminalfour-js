@@ -153,12 +153,12 @@ export class ValidationRules {
 
     const existing = getPromise();
     if (existing) return existing;
-
+    const requestEpoch = getCacheEpoch();
     const promise = this.httpClient
       .request<ValidationRuleSet>({ method: 'GET', path })
       .then((rules) => {
         const value = rules && typeof rules === 'object' ? rules : {};
-        cache.set(value);
+        cache.set(value, requestEpoch);
         setPromise(null);
         return value;
       })

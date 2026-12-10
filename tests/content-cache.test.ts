@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { T4Client } from '../src/t4-client.js';
 import { HttpClient } from '../src/http-client.js';
-import { ELEMENT_TYPES } from './helpers.js';
+import { ELEMENT_TYPES, delay } from './helpers.js';
 import { invalidateAllCaches } from '../src/utils.js';
 
 /**
@@ -162,6 +162,45 @@ describe('content cache sharing across sections', () => {
     await client.section(2778).content.get(8732);
 
     expect(countCalls((p) => p === '/contenttype/71')).toBe(afterUpdate + 1);
+  });
+
+  describe('responses that arrive after clearCache()', () => {
+    const RESPONSE_DELAY_MS = 20;
+    const TEMPLATE_PATH = '/content/type/71/2777';
+    const DEFINITION_PATH = '/contenttype/71';
+
+    beforeEach(() => {
+      invalidateAllCaches();
+      (http.request as unknown) = vi.fn(async (opts: { method: string; path: string }) => {
+        const { path } = opts;
+        if (path === '/type/') return ELEMENT_TYPES;
+        if (path === DEFINITION_PATH || path === TEMPLATE_PATH) {
+          await delay(RESPONSE_DELAY_MS);
+          return path === DEFINITION_PATH ? contentTypeDef : sectionTemplate;
+        }
+        const cMatch = path.match(/^\/content\/(\d+)\/(\d+)\/en$/);
+        if (cMatch) return contentDTO(Number(cMatch[1]), Number(cMatch[2]));
+        throw new Error(`Unexpected request: ${opts.method} ${path}`);
+      });
+    });
+
+    const readAcrossClearCache = async () => {
+      const inFlight = client.section(2777).content.get(8730);
+      await vi.waitFor(() => expect(countCalls((p) => p === TEMPLATE_PATH)).toBe(1), { interval: 1 });
+      client.clearCache();
+      await inFlight;
+      await client.section(2777).content.get(8732);
+    };
+
+    it('does not keep a section template that resolves after clearCache()', async () => {
+      await readAcrossClearCache();
+      expect(countCalls((p) => p === TEMPLATE_PATH)).toBe(2);
+    });
+
+    it('does not keep a content type definition that resolves after clearCache()', async () => {
+      await readAcrossClearCache();
+      expect(countCalls((p) => p === DEFINITION_PATH)).toBe(2);
+    });
   });
 
   describe('clearCache() across caches', () => {

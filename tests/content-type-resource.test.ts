@@ -2969,6 +2969,24 @@ describe('ValidationRules', () => {
       expect(fetchesOf(calls, TEMPLATE_ELEMENT_PATH)).toHaveLength(2);
     });
 
+    it('does not keep content type rules whose request resolves after invalidateAllCaches()', async () => {
+      const calls = mockRuleEndpoints([CONTENT_TYPE_RULES, CONTENT_TYPE_RULES_V2], [TEMPLATE_ELEMENT_RULES], RESPONSE_DELAY_MS);
+      const inFlight = rules.contentType();
+      invalidateAllCaches();
+      await inFlight;
+      expect(await rules.contentType()).toEqual(CONTENT_TYPE_RULES_V2);
+      expect(fetchesOf(calls, CONTENT_TYPE_PATH)).toHaveLength(2);
+    });
+
+    it('does not keep template element rules whose request resolves after invalidateAllCaches()', async () => {
+      const calls = mockRuleEndpoints([CONTENT_TYPE_RULES], [TEMPLATE_ELEMENT_RULES, TEMPLATE_ELEMENT_RULES_V2], RESPONSE_DELAY_MS);
+      const inFlight = rules.templateElement();
+      invalidateAllCaches();
+      await inFlight;
+      expect(await rules.templateElement()).toEqual(TEMPLATE_ELEMENT_RULES_V2);
+      expect(fetchesOf(calls, TEMPLATE_ELEMENT_PATH)).toHaveLength(2);
+    });
+
     it('shares one in-flight GET /validationrule/contenttype across concurrent callers', async () => {
       const calls = mockRuleEndpoints([CONTENT_TYPE_RULES, CONTENT_TYPE_RULES_V2], [TEMPLATE_ELEMENT_RULES], RESPONSE_DELAY_MS);
 

@@ -186,13 +186,14 @@ async function reverseGroupSelect(
   const cached = groupCacheMap.get(httpClient);
   let groupData = cached && Date.now() < cached.expiresAt && cached.epoch >= getCacheEpoch() ? cached.data : null;
   if (!groupData) {
+    const requestEpoch = getCacheEpoch();
     try {
       const groups = await httpClient.request<Array<{ id: number; name: string; groupChildren?: unknown[] }>>({
         method: 'GET',
         path: '/group/topLevelGroups',
       });
       groupData = flattenGroups(groups);
-      groupCacheMap.set(httpClient, { data: groupData, expiresAt: Date.now() + DEFAULT_CACHE_TTL, epoch: getCacheEpoch() });
+      groupCacheMap.set(httpClient, { data: groupData, expiresAt: Date.now() + DEFAULT_CACHE_TTL, epoch: requestEpoch });
     } catch (error) {
       debugWarn('Failed to resolve group names for Group Select field', error);
       return value;
