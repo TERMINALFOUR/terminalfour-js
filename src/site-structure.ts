@@ -1,8 +1,7 @@
 import { HttpClient } from './http-client.js';
 import { LanguageOption } from './types.js';
-import { resolveLanguage } from './utils.js';
-import { SectionTreeNode, ApiSectionTreeNode, mapSectionTreeNode } from './section-ref.js';
-
+import { resolveLanguage, ApiSectionTreeNode, mapSectionTreeNode } from './utils.js';
+import { SectionTreeNode } from './section-ref.js';
 
 /**
  * Provides operations on the site hierarchy as a whole.

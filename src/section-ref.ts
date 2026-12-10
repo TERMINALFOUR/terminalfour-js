@@ -6,7 +6,7 @@ import {
   AddSectionData,
   ApiSectionDTO,
 } from './types.js';
-import { resolveLanguage, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions } from './utils.js';
+import { resolveLanguage, mapSectionTreeNode, ApiSectionTreeNode, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions } from './utils.js';
 import { ContentResource } from './resources/content-resource.js';
 import { SectionItem } from './models/section-item.js';
 import { SubsectionList } from './models/subsection-list.js';
@@ -54,57 +54,6 @@ export interface SectionTreeNode {
 }
 /** Mirror role of a section in the tree. */
 export type SectionMirrorType = 'none' | 'source' | 'mirror';
-const MIRROR_TYPES: readonly SectionMirrorType[] = ['none', 'source', 'mirror'];
-
-/** Raw tree node from POST /hierarchy/section */
-export interface ApiSectionTreeNode {
-  id: number;
-  name: string;
-  status: number;
-  subsections: ApiSectionTreeNode[];
-  hasChildren: boolean;
-  visible?: boolean;
-  link?: boolean;
-  archive?: boolean;
-  'mirror-type'?: string;
-  [key: string]: unknown;
-}
-
-function booleanOrUndefined(value: unknown): boolean | undefined {
-  return typeof value === 'boolean' ? value : undefined;
-}
-function mirrorTypeOrUndefined(value: unknown): SectionMirrorType | undefined {
-  return MIRROR_TYPES.find((type) => type === value);
-}
-/**
- * Recursively maps a raw `POST /hierarchy/section` node to a {@link SectionTreeNode}.
- * Shared by `SiteStructure.tree()` and `SectionRef.tree()` so both stay identical.
- * `show`, `link`, `mirrorType` and `archive` are left out when the API omits them
- * or returns an unrecognised value.
- */
-export function mapSectionTreeNode(node: ApiSectionTreeNode): SectionTreeNode {
-  const children = (node.subsections ?? []).map(mapSectionTreeNode);
-  const result: SectionTreeNode = {
-    id: node.id,
-    name: node.name,
-    status: mapStatus(node.status),
-  };
-  const optionalProperties = {
-    show: booleanOrUndefined(node.visible),
-    link: booleanOrUndefined(node.link),
-    mirrorType: mirrorTypeOrUndefined(node['mirror-type']),
-    archive: booleanOrUndefined(node.archive),
-  };
-  for (const [key, value] of Object.entries(optionalProperties)) {
-    if (value !== undefined) {
-      Object.assign(result, { [key]: value });
-    }
-  }
-  if (children.length > 0) {
-    result.children = children;
-  }
-  return result;
-}
 
 /** Raw owner response from the API */
 interface OwnerDTO {

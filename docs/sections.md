@@ -293,7 +293,6 @@ function findHidden(node: SectionTreeNode): SectionTreeNode[] {
 const hiddenSections = findHidden(await t4.siteStructure.tree());
 ```
 
-
 ## Manage section configuration
 
 ### Channels
