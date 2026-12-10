@@ -26,3 +26,15 @@ export const HTML_EDITORS = [
   { id: 2, name: 'Standard Textarea', minimumAccessLevel: 2 },
   { id: 5, name: 'TinyMCE', minimumAccessLevel: 2 },
 ];
+
+/** A request captured from a mocked `HttpClient.request`. */
+export type RecordedCall = { method: string; path: string; body?: Record<string, unknown> };
+
+/** Returns responses[n], repeating the last entry once the list is exhausted. */
+export const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
+
+/** The recorded calls made to one path. */
+export const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((c) => c.path === path);
+
+/** Resolves after `ms` milliseconds; used to keep a mocked request in flight. */
+export const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
