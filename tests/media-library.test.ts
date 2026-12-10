@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MediaLibrary } from '../src/media-library.js';
 import { HttpClient } from '../src/http-client.js';
 import { invalidateAllCaches } from '../src/utils.js';
+import { RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -195,18 +196,8 @@ describe('MediaLibrary', () => {
   });
 
   describe('root id cache', () => {
-    type RecordedCall = {
-      method: string;
-      path: string;
-      body?: Record<string, unknown>;
-    };
-
     const CONFIG_PATH = '/config/mediaLibrary.section';
     const RESPONSE_DELAY_MS = 20;
-    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-    const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
-    const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((c) => c.path === path);
-
     function mockRootConfig(rootIds: string[], delayMs = 0): RecordedCall[] {
       const calls: RecordedCall[] = [];
       let configCount = 0;
@@ -247,6 +238,16 @@ describe('MediaLibrary', () => {
       expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(1);
       expect(a.id).toBe(2);
       expect(b.id).toBe(2);
+    });
+
+    it('does not keep a root id whose request resolves after invalidateAllCaches()', async () => {
+      const calls = mockRootConfig(['2', '5'], RESPONSE_DELAY_MS);
+      const inFlight = library.tree();
+      invalidateAllCaches();
+      await inFlight;
+      const afterInvalidation = await library.tree();
+      expect(afterInvalidation.id).toBe(5);
+      expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(2);
     });
   });
 });

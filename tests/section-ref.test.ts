@@ -3,7 +3,7 @@ import { SectionRef } from '../src/section-ref.js';
 import { SectionItem } from '../src/models/section-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { assertSectionNotMirroredCached, invalidateAllCaches } from '../src/utils.js';
-import { ELEMENT_TYPES } from './helpers.js';
+import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -603,16 +603,6 @@ describe('SectionRef', () => {
     });
 
     describe('meta tag cache invalidation', () => {
-      type RecordedCall = {
-        method: string;
-        path: string;
-        body?: Record<string, unknown>;
-      };
-
-      const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
-
-      const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((c) => c.path === path);
-
       const metaTagsV2 = metaTags.map((tag) => (tag.id === 19 ? { ...tag, name: 'twitter:title' } : tag));
 
       function mockMeta(metaResponses: unknown[]): RecordedCall[] {
@@ -650,6 +640,7 @@ describe('SectionRef', () => {
         });
         expect(fetchesOf(calls, '/meta')).toHaveLength(2);
       });
+
     });
   });
 

@@ -3,6 +3,7 @@ import { MediaResource } from '../src/resources/media-resource.js';
 import { MediaItem } from '../src/models/media-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { invalidateAllCaches } from '../src/utils.js';
+import { RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -802,17 +803,7 @@ describe('MediaResource', () => {
   });
 
   describe('media types cache', () => {
-    type RecordedCall = {
-      method: string;
-      path: string;
-      body?: Record<string, unknown>;
-    };
-
     const RESPONSE_DELAY_MS = 20;
-    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-    const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
-    const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((c) => c.path === path);
-
     const MEDIA_TYPES_V2 = mediaTypes.map((t) => (t.id === 1 ? { ...t, name: 'Picture' } : t));
 
     const rawMediaWithoutTypeNameToForceLookup = { ...rawMediaResponse, typeName: undefined };
@@ -857,6 +848,16 @@ describe('MediaResource', () => {
       expect(fetchesOf(calls, '/mediaType')).toHaveLength(1);
       expect(a.mediaType).toBe('Image');
       expect(b.mediaType).toBe('Image');
+    });
+
+    it('does not keep media types whose request resolves after invalidateAllCaches()', async () => {
+      const calls = mockMediaGet([mediaTypes, MEDIA_TYPES_V2], RESPONSE_DELAY_MS);
+      const inFlight = resource.get(10928);
+      invalidateAllCaches();
+      await inFlight;
+      const afterInvalidation = await resource.get(10928);
+      expect(afterInvalidation.mediaType).toBe('Picture');
+      expect(fetchesOf(calls, '/mediaType')).toHaveLength(2);
     });
   });
 });

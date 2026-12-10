@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ContentTypeResource, ValidationRules } from '../src/resources/content-type-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { getCacheEpoch, invalidateAllCaches } from '../src/utils.js';
-import { ELEMENT_TYPES, HTML_EDITORS } from './helpers.js';
+import { ELEMENT_TYPES, HTML_EDITORS, RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -2818,8 +2818,6 @@ describe('ValidationRules', () => {
   });
 
   describe('cache invalidation and in-flight dedupe', () => {
-    type RecordedCall = { method: string; path: string; body?: Record<string, unknown> };
-
     const RESPONSE_DELAY_MS = 20;
     const CONTENT_TYPE_PATH = '/validationrule/contenttype';
     const TEMPLATE_ELEMENT_PATH = '/validationrule/templateElement';
@@ -2831,13 +2829,6 @@ describe('ValidationRules', () => {
       name: [{ msgTemplate: 'maxLength', maxLength: 75 }],
       description: [{ msgTemplate: 'maxLength', maxLength: 200 }],
     };
-
-    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-    /** Call 1 gets responses[0], call 2 gets responses[1], later calls repeat the last entry. */
-    const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
-
-    const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((c) => c.path === path);
 
     /**
      * Serves both rule endpoints from per-path response sequences, records every

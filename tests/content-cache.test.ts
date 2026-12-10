@@ -169,6 +169,8 @@ describe('content cache sharing across sections', () => {
     const META_PATH = '/meta';
     const MEDIA_ROOT_PATH = '/config/mediaLibrary.section';
     const HELPERS_SECTION_ID_PATH = '/config/handlebars.helpersSectionId';
+    const CONTENT_TYPE_DEFINITION_PATH = '/contenttype/71';
+    const SECTION_TEMPLATE_PATH = '/content/type/71/2777';
 
     beforeEach(() => {
       invalidateAllCaches();
@@ -204,6 +206,8 @@ describe('content cache sharing across sections', () => {
       expect(countCalls((p) => p === META_PATH)).toBe(expected);
       expect(countCalls((p) => p === MEDIA_ROOT_PATH)).toBe(expected);
       expect(countCalls((p) => p === HELPERS_SECTION_ID_PATH)).toBe(expected);
+      expect(countCalls((p) => p === CONTENT_TYPE_DEFINITION_PATH)).toBe(expected);
+      expect(countCalls((p) => p === SECTION_TEMPLATE_PATH)).toBe(expected);
     };
 
     it('clearCache() forces a re-fetch for every primed cache', async () => {
@@ -215,7 +219,7 @@ describe('content cache sharing across sections', () => {
 
       client.clearCache();
 
-      await client.section(2778).content.get(8732);
+      await client.section(2777).content.get(8732);
       await client.section(233).metaDatas();
       await client.mediaLibrary.tree();
       await client.handlebars.helpers.list();

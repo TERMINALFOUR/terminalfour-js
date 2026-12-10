@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PageLayoutResource } from '../src/resources/page-layout-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { invalidateAllCaches } from '../src/utils.js';
+import { delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -385,6 +386,7 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
     processors?: Array<{ id: number; name: string }>;
     extensions?: Array<{ extension: string }> | Error;
     layout?: Record<string, unknown>;
+    syntaxDelayMs?: number;
   }
 
   const DEFAULT_SYNTAX = [{ id: 7, name: 'HTML/XML' }, { id: 8, name: 'Javascript' }];
@@ -406,7 +408,10 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
     const extensions = opts.extensions ?? [{ extension: 'html' }, { extension: 'PHP' }];
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (req: Call) => {
       calls.push(req);
-      if (req.path === '/syntaxType') return opts.syntaxTypes ?? DEFAULT_SYNTAX;
+      if (req.path === '/syntaxType') {
+        if (opts.syntaxDelayMs) await delay(opts.syntaxDelayMs);
+        return opts.syntaxTypes ?? DEFAULT_SYNTAX;
+      }
       if (req.path === '/publishProcessor/10') return opts.processors ?? DEFAULT_PROCESSORS;
       if (req.path === '/fileExtension') {
         if (extensions instanceof Error) throw extensions;
@@ -684,6 +689,7 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
   });
 
   describe('syntax and processor lookup invalidation', () => {
+    const RESPONSE_DELAY_MS = 20;
     const lastPost = () => calls.filter((c) => c.method === 'POST').pop();
 
     beforeEach(() => {
@@ -708,6 +714,23 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
       await resource.create({ name: 'B' });
       expect(countPath('/publishProcessor/10')).toBe(2);
       expect(lastPost()!.body!.layoutProcessor).toBe('84');
+    });
+
+    it('shares one in-flight /syntaxType lookup across concurrent create() calls', async () => {
+      route({ syntaxDelayMs: RESPONSE_DELAY_MS });
+      await Promise.all([resource.create({ name: 'A' }), resource.create({ name: 'B' })]);
+      expect(countPath('/syntaxType')).toBe(1);
+    });
+
+    it('does not keep a syntax lookup that resolves after invalidateAllCaches()', async () => {
+      route({ syntaxDelayMs: RESPONSE_DELAY_MS });
+      const inFlight = resource.options();
+      invalidateAllCaches();
+      await inFlight;
+      route({ syntaxTypes: [{ id: 9, name: 'Brand New Syntax' }] });
+      const afterInvalidation = await resource.options();
+      expect(afterInvalidation.syntaxes).toEqual(['Brand New Syntax']);
+      expect(countPath('/syntaxType')).toBe(2);
     });
   });
 });

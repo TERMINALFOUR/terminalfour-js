@@ -4,7 +4,7 @@ import { HttpClient } from '../src/http-client.js';
 import { ElementResolver, TemplateElement } from '../src/element-resolver.js';
 import { TypeRegistry } from '../src/type-registry.js';
 import { ContentDTO } from '../src/types.js';
-import { ELEMENT_TYPES } from './helpers.js';
+import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf } from './helpers.js';
 import { cacheSectionMirrorStatus, invalidateAllCaches } from '../src/utils.js';
 
 /** Marks the section ids used in these tests as non-mirrors so the read-only
@@ -968,13 +968,6 @@ describe('ContentItem – additional coverage', () => {
     });
 
     describe('group tree cache invalidation', () => {
-      type RecordedCall = { method: string; path: string; body?: Record<string, unknown> };
-
-      /** Returns responses[n], repeating the last entry for later calls. */
-      const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
-
-      const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((c) => c.path === path);
-
       const renamedGroups = [
         { id: 1, name: 'Sample Site', groupChildren: [] },
         {
@@ -1029,6 +1022,7 @@ describe('ContentItem – additional coverage', () => {
         expect(second.fields['Group Select']).toEqual([{ id: 41, name: 'Renamed Group', selected: true }]);
         expect(fetchesOf(calls, '/group/topLevelGroups')).toHaveLength(2);
       });
+
     });
   });
 

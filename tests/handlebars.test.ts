@@ -3,6 +3,7 @@ import { Handlebars, HandlebarsItem, HandlebarsContentResource } from '../src/ha
 import { HttpClient } from '../src/http-client.js';
 import { ContentDTO } from '../src/types.js';
 import { invalidateAllCaches } from '../src/utils.js';
+import { RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -642,23 +643,7 @@ describe('Handlebars', () => {
   });
 
   describe('config id caches', () => {
-    type RecordedCall = {
-      method: string;
-      path: string;
-      body?: Record<string, unknown>;
-    };
-
     const RESPONSE_DELAY_MS = 20;
-    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-    /**
-     * Returns the response for the nth call to a path: call 1 gets responses[0],
-     * call 2 gets responses[1], and later calls repeat the last entry.
-     */
-    const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
-
-    const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((c) => c.path === path);
-
     const KINDS = [
       {
         kind: 'helpers' as const,
@@ -762,6 +747,17 @@ describe('Handlebars', () => {
         invalidateAllCaches();
         await resource().list();
 
+        expect(fetchesOf(calls, k.sectionPath)).toHaveLength(2);
+        const getPaths = calls.filter((c) => c.method === 'GET').map((c) => c.path);
+        expect(getPaths.some((p) => p.startsWith(`/hierarchy/${k.sectionIds[1]}/en/contents`))).toBe(true);
+      });
+
+      it('does not keep a section id whose request resolves after invalidateAllCaches()', async () => {
+        const calls = mockConfigIds(k, { sectionIds: k.sectionIds, delayMs: RESPONSE_DELAY_MS, delayPath: k.sectionPath });
+        const inFlight = resource().list();
+        invalidateAllCaches();
+        await inFlight;
+        await resource().list();
         expect(fetchesOf(calls, k.sectionPath)).toHaveLength(2);
         const getPaths = calls.filter((c) => c.method === 'GET').map((c) => c.path);
         expect(getPaths.some((p) => p.startsWith(`/hierarchy/${k.sectionIds[1]}/en/contents`))).toBe(true);
