@@ -1,8 +1,11 @@
 import { ContentDTO } from '../types.js';
 import { HttpClient } from '../http-client.js';
-import { ElementResolver, TemplateElement, ResolveContext, RepeaterInput } from '../element-resolver.js';
+import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
-import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached } from '../utils.js';
+import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput } from '../utils.js';
+
+/** Terminalfour content can only be owned by a user; groups can only be given edit rights. */
+const CONTENT_OWNER_TYPE = 'USER';
 
 /** Symbol used to restrict _init() access to the factory function in this module */
 const INIT = Symbol('ContentItem.init');
@@ -544,6 +547,62 @@ async function parseElements(
 }
 
 /**
+ * Builds the friendly-name → raw-element-key map without resolving any values,
+ * so no lookup requests are made. Every template element is included, even when
+ * the server omitted its key from `raw`, so a field can always be assigned and saved.
+ */
+function buildKeyMap(
+  raw: Record<string, unknown>,
+  templateElements: TemplateElement[] | null,
+): Map<string, string> {
+  const keyMap = new Map<string, string>();
+  for (const rawKey of Object.keys(raw)) {
+    const parsed = parseElementKey(rawKey);
+    if (!parsed) {
+      keyMap.set(rawKey.toLowerCase(), rawKey);
+      continue;
+    }
+    const templateEl = templateElements?.find((el) => el.name === parsed.name);
+    keyMap.set((templateEl?.alias || parsed.name).toLowerCase(), rawKey);
+  }
+  return completeKeyMap(keyMap, templateElements);
+}
+
+/**
+ * Adds an entry for every template element the map does not already contain,
+ * under both its alias and its raw name, so a field can be addressed by either.
+ */
+function completeKeyMap(
+  keyMap: Map<string, string>,
+  templateElements: TemplateElement[] | null,
+): Map<string, string> {
+  const elements = templateElements ?? [];
+  const addMissing = (nameOf: (el: TemplateElement) => string) => {
+    for (const el of elements) {
+      const addressableName = nameOf(el).toLowerCase();
+      if (!keyMap.has(addressableName)) keyMap.set(addressableName, `${el.name}#${el.id}:${el.type}`);
+    }
+  };
+  addMissing((el) => el.alias || el.name);
+  addMissing((el) => el.name);
+  return keyMap;
+}
+
+/**
+ * Finds the template element a friendly field name addresses. An alias match
+ * wins over a raw-name match, so an element's alias is never shadowed by another
+ * element whose raw name happens to be the same. Matching ignores case.
+ */
+function findTemplateElement(
+  templateElements: TemplateElement[] | null,
+  friendlyName: string,
+): TemplateElement | undefined {
+  const wanted = friendlyName.toLowerCase();
+  return templateElements?.find((el) => (el.alias || el.name).toLowerCase() === wanted)
+    ?? templateElements?.find((el) => el.name.toLowerCase() === wanted);
+}
+
+/**
  * A mutable content item that exposes read-only metadata and mutable fields.
  * Fields use friendly names and human-readable list values.
  * Call save() to persist field changes back to the server.
@@ -559,9 +618,11 @@ export class ContentItem {
   readonly language: string;
   readonly version: number;
   readonly lastModified: Date | null;
-  publishDate: Date | null;
-  expiryDate: Date | null;
-  reviewDate: Date | null;
+  /**
+   * Content owner's user ID. Written back by `save()`; assign a new ID to
+   * change the owner. Initialised from the owner that was read.
+   */
+  owner: number;
   /** Section ID where expired content is archived. `null` if not set. */
   archiveSection: number | null;
   /**
@@ -590,6 +651,22 @@ export class ContentItem {
   /** Backing store for the `fields` accessor — holds the dirty-tracking Proxy. */
   private _fields: Record<string, unknown> = {};
 
+  private _publishDate: Date | null;
+  private _expiryDate: Date | null;
+  private _reviewDate: Date | null;
+
+  /** Reads as a `Date`; accepts a `Date`, a millisecond timestamp, a date string or `null` (clears). */
+  get publishDate(): Date | null { return this._publishDate; }
+  set publishDate(value: Date | number | string | null) { this._publishDate = parseDateInput(value, 'publishDate'); }
+
+  /** Reads as a `Date`; accepts a `Date`, a millisecond timestamp, a date string or `null` (clears). */
+  get expiryDate(): Date | null { return this._expiryDate; }
+  set expiryDate(value: Date | number | string | null) { this._expiryDate = parseDateInput(value, 'expiryDate'); }
+
+  /** Reads as a `Date`; accepts a `Date`, a millisecond timestamp, a date string or `null` (clears). */
+  get reviewDate(): Date | null { return this._reviewDate; }
+  set reviewDate(value: Date | number | string | null) { this._reviewDate = parseDateInput(value, 'reviewDate'); }
+
   get status(): string { return this._status; }
   set status(value: string) {
     this._status = value;
@@ -611,10 +688,11 @@ export class ContentItem {
     this._status = mapStatus(data.status);
     this.version = data.version;
     this.lastModified = data.lastModified ? new Date(data.lastModified) : null;
-    this.publishDate = data.publishDate ? new Date(data.publishDate) : null;
-    this.expiryDate = data.expiryDate ? new Date(data.expiryDate) : null;
-    this.reviewDate = data.reviewDate ? new Date(data.reviewDate) : null;
+    this._publishDate = data.publishDate ? new Date(data.publishDate) : null;
+    this._expiryDate = data.expiryDate ? new Date(data.expiryDate) : null;
+    this._reviewDate = data.reviewDate ? new Date(data.reviewDate) : null;
     this.archiveSection = data.archiveSection ?? null;
+    this.owner = data.owner?.id ?? 0;
     this._httpClient = httpClient;
     this._sectionId = sectionId;
     this._resolver = resolver ?? null;
@@ -634,6 +712,10 @@ export class ContentItem {
     Object.defineProperty(this, '_typeRegistry', { value: typeRegistry ?? null, enumerable: false, writable: false });
     Object.defineProperty(this, '_rawDTO', { value: data, enumerable: false, writable: true });
     Object.defineProperty(this, '_status', { value: mapStatus(data.status), enumerable: false, writable: true });
+    // Re-defines the already-assigned dates as non-enumerable; this must stay after their assignment above.
+    Object.defineProperty(this, '_publishDate', { enumerable: false });
+    Object.defineProperty(this, '_expiryDate', { enumerable: false });
+    Object.defineProperty(this, '_reviewDate', { enumerable: false });
     Object.defineProperty(this, '_statusDirty', { value: false, enumerable: false, writable: true });
     Object.defineProperty(this, '_keyMap', { value: new Map(), enumerable: false, writable: true });
     Object.defineProperty(this, '_dirtyFields', { value: new Set(), enumerable: false, writable: true });
@@ -687,11 +769,14 @@ export class ContentItem {
       obj[key] = (this as Record<string, unknown>)[key];
     }
     obj.status = this.status;
+    obj.publishDate = this.publishDate;
+    obj.expiryDate = this.expiryDate;
+    obj.reviewDate = this.reviewDate;
     return obj;
   }
 
   /** @internal Async initialization — resolves friendly field values. Only callable via the factory. */
-  async [INIT](data: ContentDTO): Promise<void> {
+  async [INIT](data: ContentDTO, resolveFields = true): Promise<void> {
     // List items have no template elements — they're summary objects without fields.
     // Remove the fields property entirely so it's clear this is metadata only.
     if (!this._templateElements) {
@@ -699,18 +784,20 @@ export class ContentItem {
       return;
     }
 
-    const parsed = await parseElements(
-      data.elements ?? {},
-      this._templateElements,
-      this._resolver,
-      this.language,
-      this._typeRegistry,
-      this._httpClient,
-      this._sectionId,
-      this.id,
-      String(data.version),
-    );
-    this._keyMap = parsed.keyMap;
+    const parsed = resolveFields
+      ? await parseElements(
+        data.elements ?? {},
+        this._templateElements,
+        this._resolver,
+        this.language,
+        this._typeRegistry,
+        this._httpClient,
+        this._sectionId,
+        this.id,
+        String(data.version),
+      )
+      : { fields: {}, keyMap: buildKeyMap(data.elements ?? {}, this._templateElements) };
+    this._keyMap = completeKeyMap(parsed.keyMap, this._templateElements);
     this._dirtyFields = new Set();
 
     // Remove the plain placeholder property set in the constructor, then install
@@ -729,9 +816,13 @@ export class ContentItem {
    * where edits go back through review. To preserve the current status, set
    * `item.status = 'approved'` before saving, or use `item.approve()` to
    * save and approve in one step.
+   *
+   * The name is only required when it was changed: content such as section
+   * metadata can legitimately be stored with an empty name, and saving it
+   * without renaming must keep working.
    */
   async save(): Promise<void> {
-    assertRequired(this.name, 'Content name');
+    if (this.name !== this._rawDTO.name) assertRequired(this.name, 'Content name');
     // Content in a mirrored section is read-only.
     await assertSectionNotMirroredCached(this._httpClient, this._sectionId, this.language);
 
@@ -762,10 +853,10 @@ export class ContentItem {
 
       const value = this.fields[friendlyName];
 
+      if (value === undefined) continue;
+
       // Find the matching template element for this field
-      const templateEl = this._templateElements?.find(
-        (el) => (el.alias || el.name).toLowerCase() === friendlyName.toLowerCase(),
-      );
+      const templateEl = findTemplateElement(this._templateElements, friendlyName);
 
       // Validate maxSize for string values
       if (templateEl?.maxSize && typeof value === 'string' && value.length > templateEl.maxSize) {
@@ -797,7 +888,7 @@ export class ContentItem {
       }
 
       // Validate maxSize on the resolved value (skip repeaters — they're arrays)
-      if (templateEl?.maxSize && !Array.isArray(resolved)) {
+      if (templateEl?.maxSize && !Array.isArray(resolved) && !isClearValue(value)) {
         const resolvedStr = String(resolved ?? '');
         if (resolvedStr.length > templateEl.maxSize) {
           throw new Error(
@@ -832,11 +923,11 @@ export class ContentItem {
         channels: this._rawDTO.channels,
         canPublishNow: true,
         canSaveAndApprove: true,
-        publishDate: this.publishDate ? this.publishDate.getTime() : null,
-        expiryDate: this.expiryDate ? this.expiryDate.getTime() : null,
-        reviewDate: this.reviewDate ? this.reviewDate.getTime() : null,
+        publishDate: this._publishDate ? this._publishDate.getTime() : null,
+        expiryDate: this._expiryDate ? this._expiryDate.getTime() : null,
+        reviewDate: this._reviewDate ? this._reviewDate.getTime() : null,
         archiveSection: this.archiveSection ?? null,
-        owner: this._rawDTO.owner ?? { id: 0, type: 'USER' },
+        owner: { id: this.owner, type: CONTENT_OWNER_TYPE },
         excludedMirrorSectionIds: [],
         sectionIDs: [this._sectionId],
         version: this._rawDTO.version,
@@ -852,10 +943,11 @@ export class ContentItem {
     this._statusDirty = false;
     (this as { version: number }).version = response.version;
     (this as { lastModified: Date | null }).lastModified = response.lastModified ? new Date(response.lastModified) : null;
-    this.publishDate = response.publishDate ? new Date(response.publishDate) : null;
-    this.expiryDate = response.expiryDate ? new Date(response.expiryDate) : null;
-    this.reviewDate = response.reviewDate ? new Date(response.reviewDate) : null;
+    this._publishDate = response.publishDate ? new Date(response.publishDate) : null;
+    this._expiryDate = response.expiryDate ? new Date(response.expiryDate) : null;
+    this._reviewDate = response.reviewDate ? new Date(response.reviewDate) : null;
     this.archiveSection = response.archiveSection ?? null;
+    this.owner = response.owner?.id ?? 0;
     this._rawDTO = response;
 
     const parsed = await parseElements(
@@ -869,7 +961,7 @@ export class ContentItem {
       response.id,
       String(response.version),
     );
-    this._keyMap = parsed.keyMap;
+    this._keyMap = completeKeyMap(parsed.keyMap, this._templateElements);
     this._dirtyFields = new Set();
 
     // Re-wrap fields in Proxy for dirty tracking. The accessor was already
@@ -1004,7 +1096,14 @@ export class ContentItem {
   }
 }
 
-/** Factory function to create a ContentItem with async field resolution */
+/**
+ * Factory function to create a ContentItem with async field resolution.
+ *
+ * Pass `{ resolveFields: false }` (internal use, e.g. `content.update()`) to skip
+ * resolving the read values to friendly ones. The item can then be modified and
+ * saved: `save()` re-resolves only assigned fields and writes every other value
+ * back exactly as it was read. Its `fields` object starts empty.
+ */
 export async function createContentItem(
   data: ContentDTO,
   httpClient: HttpClient,
@@ -1012,8 +1111,9 @@ export async function createContentItem(
   resolver?: ElementResolver | null,
   templateElements?: TemplateElement[] | null,
   typeRegistry?: TypeRegistry | null,
+  options: { resolveFields?: boolean } = {},
 ): Promise<ContentItem> {
   const item = new ContentItem(data, httpClient, sectionId, resolver, templateElements, typeRegistry);
-  await item[INIT](data);
+  await item[INIT](data, options.resolveFields ?? true);
   return item;
 }
