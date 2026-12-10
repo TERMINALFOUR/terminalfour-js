@@ -822,21 +822,6 @@ describe('ContentResource', () => {
       expect(mutableBody.status).toBe(PENDING_STATUS_CODE);
     });
 
-    it('sends the same owner on both paths when a group-owned item gets a new owner', async () => {
-      const groupOwned = { ...createdDTO, owner: { id: 38, type: 'GROUP' } };
-      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
-        if (opts.path === contentWritePath) return groupOwned;
-        if (opts.path === '/type/') return ELEMENT_TYPES;
-        if (opts.path === '/content/type/44/233') return mockTemplate;
-        if (opts.path === '/contenttype/44') return mockRawContentType;
-        if (opts.path.startsWith('/list/1/')) return sizeList;
-        throw new Error(`Unexpected request: ${opts.method} ${opts.path}`);
-      });
-      const updateBody = await bodyWrittenByUpdate({ owner: 41 });
-      const mutableBody = await bodyWrittenByMutableSave((item) => { item.owner = 41; });
-      expect(updateBody.owner).toEqual(mutableBody.owner);
-    });
-
     it('clears a field assigned null through update() the same way as through save()', async () => {
       const updateBody = await bodyWrittenByUpdate({ fields: { Title: null } });
       const mutableBody = await bodyWrittenByMutableSave((item) => { item.fields.Title = null; });

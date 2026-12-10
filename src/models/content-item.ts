@@ -4,6 +4,9 @@ import { ElementResolver, TemplateElement, ResolveContext, isClearValue, Repeate
 import { TypeRegistry } from '../type-registry.js';
 import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput } from '../utils.js';
 
+/** Terminalfour content can only be owned by a user; groups can only be given edit rights. */
+const CONTENT_OWNER_TYPE = 'USER';
+
 /** Symbol used to restrict _init() access to the factory function in this module */
 const INIT = Symbol('ContentItem.init');
 
@@ -924,7 +927,7 @@ export class ContentItem {
         expiryDate: this._expiryDate ? this._expiryDate.getTime() : null,
         reviewDate: this._reviewDate ? this._reviewDate.getTime() : null,
         archiveSection: this.archiveSection ?? null,
-        owner: { id: this.owner, type: this._rawDTO.owner?.type ?? 'USER' },
+        owner: { id: this.owner, type: CONTENT_OWNER_TYPE },
         excludedMirrorSectionIds: [],
         sectionIDs: [this._sectionId],
         version: this._rawDTO.version,

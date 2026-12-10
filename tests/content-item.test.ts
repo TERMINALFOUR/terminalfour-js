@@ -87,7 +87,6 @@ describe('ContentItem', () => {
   });
 
   describe('owner', () => {
-    const GROUP_OWNER_TYPE = 'GROUP';
     const savedBody = () => {
       const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
         ([opts]: [{ method: string; path: string }]) => opts.method === 'POST' && opts.path.includes('/content/'),
@@ -107,13 +106,13 @@ describe('ContentItem', () => {
       expect(savedBody().owner).toEqual({ id: 38, type: 'USER' });
     });
 
-    it('can be changed through save() and keeps the owner type that was read', async () => {
-      const dto = { ...contentDTO, owner: { id: 38, type: GROUP_OWNER_TYPE } };
+    it('can be changed through save() and is written as a user', async () => {
+      const dto = { ...contentDTO, owner: { id: 38, type: 'USER' } };
       const item = await createContentItem(dto, http, 10, resolver, templateElements, typeRegistry);
       item.owner = 41;
-      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...dto, owner: { id: 41, type: GROUP_OWNER_TYPE } });
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...dto, owner: { id: 41, type: 'USER' } });
       await item.save();
-      expect(savedBody().owner).toEqual({ id: 41, type: GROUP_OWNER_TYPE });
+      expect(savedBody().owner).toEqual({ id: 41, type: 'USER' });
       expect(item.owner).toBe(41);
     });
   });
