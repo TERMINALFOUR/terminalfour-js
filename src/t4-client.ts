@@ -16,6 +16,7 @@ import { MediaTypeResource } from './resources/media-type-resource.js';
 import { NavigationResource } from './resources/navigation-resource.js';
 import { Handlebars } from './handlebars.js';
 import { ContentCache } from './content-cache.js';
+import { InstanceConfig, InstanceConfigLoader } from './instance-config.js';
 import { invalidateAllCaches, normaliseBaseUrl, assertNotBrowser } from './utils.js';
 import { buildUserAgent, getSdkVersion } from './version.js';
 
@@ -43,6 +44,7 @@ export class T4Client {
   private readonly defaultLanguage: string;
   private readonly mediaCreateFn: MediaCreateFn;
   private readonly contentCache: ContentCache;
+  private readonly instanceConfigLoader: InstanceConfigLoader;
 
   constructor(config: T4ClientConfig) {
     assertNotBrowser();
@@ -73,6 +75,7 @@ export class T4Client {
     this.mediaTypes = new MediaTypeResource(this.httpClient);
     this.navigation = new NavigationResource(this.httpClient);
     this.handlebars = new Handlebars(this.httpClient);
+    this.instanceConfigLoader = new InstanceConfigLoader(this.httpClient);
 
     // Create the media upload function for inline media element resolution
     this.mediaCreateFn = async (data) => {
@@ -223,6 +226,18 @@ export class T4Client {
       path: '/about/environment',
     });
     return raw.environmentalVariables ?? {};
+  }
+
+  /**
+   * Returns the instance configuration as a typed, read-only object: every
+   * option on the Preview & Publish configuration page (e.g.
+   * `retainFullFilenames`, `mediaOutputDirectory`, `instantPublish.enabledChannels`)
+   * plus the Advanced configuration page under `advanced` (e.g.
+   * `advanced.fileManagement.maximumUploadSize`). Options the SDK cannot map
+   * are kept under `other`. The result is cached; `clearCache()` refreshes it.
+   */
+  async config(): Promise<InstanceConfig> {
+    return this.instanceConfigLoader.load();
   }
 
   /**

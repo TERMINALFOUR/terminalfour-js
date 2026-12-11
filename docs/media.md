@@ -65,15 +65,17 @@ console.log(css.content);    // '* { box-sizing: border-box; }'
 console.log(css.syntaxType); // 'css'
 
 css.content = '* { color: red; }';
-await css.save(); // increments the version
+await css.save(); // the server increments the version
 ```
 
-You can also replace a non-binary file. The save request includes both the file and text content:
+You can also replace a non-binary file. The stored text becomes the text of the new file, and `content` is refreshed to match:
 
 ```typescript
 css.file = './new-styles.css';
 await css.save();
 ```
+
+After `save()` the item is re-read from the server, so `version`, `fileName`, `content` and the other stored values are current and you can keep saving the same object. The request uses the values the item held when you called `save()`. Changes you make while it is still running, including a different `file`, or adding, changing or deleting a value inside `fields`, are kept and sent by the next `save()`. If the save succeeds but the re-read fails or doesn't return a complete copy of this media item (id, name, version, status, categories and elements), `save()` throws an error saying so, with the original error on `error.cause`.
 
 ## Create and update media
 
@@ -118,7 +120,7 @@ media.fields['Photo Credit'] = 'New Photographer';
 await media.save();
 ```
 
-Assign `file` to replace the current file. A save increments the version automatically:
+Assign `file` to replace the current file. The server increments the version on every save:
 
 ```typescript
 media.file = './new-image.png';

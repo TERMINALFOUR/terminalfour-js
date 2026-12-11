@@ -88,7 +88,7 @@ Construct the client in server-side code and return only the data the browser ne
 | **Media Types** | list, get, create, update |
 | **Navigation** | list, get, create, update, delete (all 19 core navigation objects) |
 | **Handlebars** | helpers and partials: list, get, create, update, delete, purge |
-| **Platform** | about, database, environment, licence |
+| **Platform** | about, database, environment, config (Preview & Publish and advanced settings), licence |
 
 The SDK supports every element type: plain text, HTML, dates, select boxes, checkboxes, radio buttons, multi-selects, cascading lists, files, images, media, section/content links, numbers, content owners, group selects, keyword selectors, and repeaters.
 
