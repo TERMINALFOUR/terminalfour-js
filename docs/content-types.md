@@ -9,6 +9,7 @@ Use `t4.contentTypes` to inspect and manage content type fields and layouts.
 - [Update a content type](#update-a-content-type)
 - [Waiting for writes to be readable](#waiting-for-writes-to-be-readable)
 - [Add or remove fields](#add-or-remove-fields)
+- [Conditional elements](#conditional-elements)
 - [Manage content layouts](#manage-content-layouts)
 
 ## List and read content types
@@ -390,6 +391,55 @@ await t4.contentTypes.delete(44);
 
 System content types cannot be deleted — see [System content types](#system-content-types) below.
 
+## Conditional elements
+Conditional elements control which elements editors see when they edit content. They don't change how content is output in layouts. Use `conditionals` to set them up from code. This needs Terminalfour 8.4 or later.
+Each conditional has an `if` and a `show` list. The elements in `show` are shown to editors when the `if` holds:
+```typescript
+await t4.contentTypes.update(44, {
+  conditionals: [
+    { if: { element: 'Research Type', contains: 'Grant-Funded' }, show: ['Funding Body Details'] },
+    { if: { element: 'Title', isNotEmpty: true }, show: ['Notes'] },
+    { if: { userInGroup: 'International Admissions' }, show: ['Visa Requirements'] },
+    { if: { userAtLeast: 'admin' }, show: ['Advanced Options'] },
+  ],
+});
+```
+### Conditions
+Each `if` holds exactly one of these:
+| Condition | Shows the elements when |
+|---|---|
+| `{ element, isEmpty: true }` | the element has no value |
+| `{ element, isNotEmpty: true }` | the element has a value |
+| `{ element, contains }` | the element contains the text, or has the list item selected |
+| `{ element, doesNotContain }` | the element doesn't contain the text, or doesn't have the list item selected |
+| `{ userInGroup }` | the editor is in the group (name or ID) |
+| `{ userAtLeast }` | the editor's level is at least `contributor`, `moderator`, `power-user` or `admin` |
+`contains` and `doesNotContain` work on Plain Text, HTML and list-based elements (Select Box, Check Box, Radio Button, Multiple Select, Multi-select List and Cascading List). Give text for Plain Text and HTML, and the item name for list elements. For a Cascading List, give an item from the first list. Every other element type supports only `isEmpty` and `isNotEmpty`.
+`userAtLeast` includes the level you name and every level above it, in the order `contributor`, `moderator`, `power-user`, `admin`. For example, `{ userAtLeast: 'moderator' }` shows the elements to moderators, power users and admins, but not to contributors.
+Conditionals combine with OR: an element is shown if any conditional that lists it holds. AND isn't supported.
+### Replace, add and remove
+`conditionals` is the complete set. Setting it replaces the existing conditionals, an empty array removes them all, and leaving it out changes nothing. Replacing the set also replaces any conditionals the SDK can't show you. Adding to or editing the list in place leaves those alone.
+```typescript
+const contentType = await t4.contentTypes.get(44);
+console.log(contentType.conditionals);
+contentType.conditionals.push({ if: { element: 'Title', isEmpty: true }, show: ['Notes'] });
+await contentType.save();
+```
+Conditionals you don't change are never lost. Ones that were already on the content type, including ones set up in the Terminalfour interface, are kept exactly as they were when you save. Only conditionals you add or change are checked. To remove one, take it out of the list.
+You can set `conditionals` in `create()` too, and refer to elements from the same call (and to `Name`). In `update()`, a conditional can refer to a field added in the same call.
+If a conditional refers to a group, list item or element that no longer exists, it reads back as `unknown (<id>)`. You can leave it in place and save, but changing it needs a valid value.
+Removing an element also removes the conditionals that depend on it. A conditional whose `if` is the removed element is dropped, the element is taken out of every `show` list, and a conditional left with nothing to show is dropped. The same changes appear on the content type you saved. Renaming an element updates the names in `conditionals` too. A conditional you read keeps pointing at the element it was read with, so if you rename `Title` to `Headline` and add a new `Title`, editing only the target of that conditional keeps `Headline` as its trigger. A conditional you build yourself uses the names the content type has after your changes, so `Title` there means the new element.
+A group is shown by name. When two groups have the same name, the conditional shows the group ID instead, so you can tell them apart. List item names are read in the client's `language` and decoded, so you can reuse a name you read.
+Saving waits until the new conditionals, including the ones that point at elements added in the same save, can be read back, so a second update straight after a conditionals change doesn't write the old ones back. With `create()`, a content type with conditionals is always read back before it is returned, even with `wait: false`, because the create response can't be used. The read is repeated until the stored conditionals are the ones you sent. This read is retried for `waitTimeout` (10 seconds by default). If it still fails, the error says the content type exists, so don't create it again.
+### Validation
+The SDK checks new and changed conditionals before sending anything, and the error lists the valid choices:
+- Every element in `if` and `show` must exist on the content type.
+- An element can't be shown based on its own value.
+- `show` must list at least one element.
+- The condition must suit the element's type, and `contains` and `doesNotContain` need a value that exists in the element's list.
+- The group must exist. A group name that matches more than one group is rejected, so use the ID.
+- `userAtLeast` must be one of the four levels.
+Conditionals can't be changed on system content types. See [System content types](#system-content-types).
 ## System content types
 
 System content types are managed by T4 and back core features. Removing or renaming their elements can break the instance, so the SDK blocks both on `save()` (and through `update({ removeFields })`):
@@ -401,6 +451,8 @@ await systemType.save();
 // Error: Cannot remove element "Some Element" from content type "..." because it
 // is a system content type. Removing elements from system content types is not allowed.
 ```
+
+Conditional elements can't be added, changed or removed on any system content type, including the two exempt ones below, because Terminalfour doesn't support them there. Saving a system content type that already has conditionals leaves them as they are.
 
 On a system content type you can still:
 

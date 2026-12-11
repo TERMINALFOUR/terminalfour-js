@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput, getCacheEpoch } from '../src/utils.js';
+import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput, getCacheEpoch, createTemporaryId } from '../src/utils.js';
 describe('resolveLanguage', () => {
   it('returns override when provided', () => {
     expect(resolveLanguage('fr', 'de')).toBe('fr');
@@ -789,5 +789,27 @@ describe('parseDateInput', () => {
 
   it.each(['not a date', '', NaN, new Date('nope')])('throws a labelled error for %j', (input) => {
     expect(() => parseDateInput(input as string, 'reviewDate')).toThrow('Invalid reviewDate');
+  });
+});
+
+describe('createTemporaryId', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  it('is strictly negative even when the random number is tiny', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.0000005);
+    expect(createTemporaryId()).toBeLessThan(0);
+  });
+  it('is strictly negative when the random number is zero', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    expect(createTemporaryId()).toBe(-1);
+  });
+  it('differs from every taken id even when the random number repeats', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const first = createTemporaryId();
+    const second = createTemporaryId([first]);
+    const third = createTemporaryId([first, second]);
+    expect(new Set([first, second, third]).size).toBe(3);
+    expect(Math.max(first, second, third)).toBeLessThan(0);
   });
 });
