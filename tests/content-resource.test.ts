@@ -406,6 +406,42 @@ describe('ContentResource', () => {
     });
   });
 
+  describe('duplicate() of a listed item', () => {
+    const COPY_ID = 1000;
+    const DESTINATION_SECTION = 233;
+    const copyDTO: ContentDTO = { ...createdDTO, id: COPY_ID, name: 'New Item (1)' };
+
+    function mockCopyOfListedItem() {
+      const baseMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+      let copied = false;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'COPY') {
+          copied = true;
+          return undefined;
+        }
+        if (opts.method === 'GET' && opts.path.includes('/contents')) {
+          const children = copied ? [createdDTO, copyDTO] : [createdDTO];
+          return { children: children.map((content) => ({ id: content.id, content })), sortType: 0 };
+        }
+        if (opts.method === 'GET' && opts.path === `/content/${DESTINATION_SECTION}/${COPY_ID}/en`) return copyDTO;
+        if (opts.method === 'POST' && opts.path === `/content/${DESTINATION_SECTION}/${COPY_ID}/en`) return copyDTO;
+        return baseMock(opts);
+      });
+    }
+
+    it('returns a copy with editable fields that saves', async () => {
+      mockCopyOfListedItem();
+      const [listed] = await resource.list();
+      const copy = await listed.duplicate();
+      copy.fields['My Title'] = 'Edited copy title';
+      await copy.save();
+      const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls
+        .map((c: unknown[]) => c[0] as { method: string; path: string; body?: { elements: Record<string, unknown> } })
+        .find((call) => call.method === 'POST' && call.path === `/content/${DESTINATION_SECTION}/${COPY_ID}/en`);
+      expect(copy.id).toBe(COPY_ID);
+      expect(Object.values(saveCall!.body!.elements)).toContain('Edited copy title');
+    });
+  });
   describe('get()', () => {
     it('calls GET /content/{section}/{id}/{language}', async () => {
       await resource.get(999);

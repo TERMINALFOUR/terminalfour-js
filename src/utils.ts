@@ -679,6 +679,15 @@ export function invalidateAllCaches(): void {
 }
 
 /**
+ * True when a response fetched at `epoch` must not replace `existing`: the entry already
+ * there was fetched after a later `invalidateAllCaches()`, so the response is older and
+ * would overwrite fresher data. The caller still returns the response to its own caller.
+ */
+export function isOlderThanEntry(existing: { epoch: number } | null | undefined, epoch: number): boolean {
+  return existing !== null && existing !== undefined && existing.epoch > epoch;
+}
+
+/**
  * A Map with time-to-live expiration on entries.
  * Entries are lazily evicted on access — expired entries return undefined.
  * Respects the global cache epoch: entries written before an epoch bump are stale.
@@ -701,8 +710,15 @@ export class TtlMap<K, V> {
     return entry.value;
   }
 
-  set(key: K, value: V): void {
-    this.entries.set(key, { value, expiresAt: Date.now() + this.ttl, epoch: cacheEpoch });
+  /**
+   * Stores a value. Pass the epoch read **before** the request that produced the
+   * value, so a response that arrives after `invalidateAllCaches()` is stored
+   * already stale instead of being treated as fresh. A value fetched before an entry that
+   * was stored after the invalidation is not written, so it can't replace fresher data.
+   */
+  set(key: K, value: V, epoch: number = cacheEpoch): void {
+    if (isOlderThanEntry(this.entries.get(key), epoch)) return;
+    this.entries.set(key, { value, expiresAt: Date.now() + this.ttl, epoch });
   }
 
   clear(): void {
@@ -732,8 +748,15 @@ export class TtlValue<V> {
     return this.entry.value;
   }
 
-  set(value: V): void {
-    this.entry = { value, expiresAt: Date.now() + this.ttl, epoch: cacheEpoch };
+  /**
+   * Stores the value. Pass the epoch read **before** the request that produced the
+   * value, so a response that arrives after `invalidateAllCaches()` is stored
+   * already stale instead of being treated as fresh. A value fetched before an entry that
+   * was stored after the invalidation is not written, so it can't replace fresher data.
+   */
+  set(value: V, epoch: number = cacheEpoch): void {
+    if (isOlderThanEntry(this.entry, epoch)) return;
+    this.entry = { value, expiresAt: Date.now() + this.ttl, epoch };
   }
 
   clear(): void {
@@ -771,21 +794,26 @@ function readMirrorOf(section: MirrorSectionShape | null | undefined): number | 
  * Records a section's mirror status in the per-client cache. Call this from
  * paths that have already fetched the section DTO so a later content-path
  * check can reuse it without an extra request.
+ *
+ * @param fetchedAtEpoch The cache epoch read before the section was fetched, so
+ *   a response that arrives after `invalidateAllCaches()` is stored already stale.
  */
 export function cacheSectionMirrorStatus(
   client: object,
   sectionId: number,
   section: MirrorSectionShape | null | undefined,
+  fetchedAtEpoch: number = getCacheEpoch(),
 ): void {
   let perClient = mirrorStatusCache.get(client);
   if (!perClient) {
     perClient = new Map();
     mirrorStatusCache.set(client, perClient);
   }
+  if (isOlderThanEntry(perClient.get(sectionId), fetchedAtEpoch)) return;
   perClient.set(sectionId, {
     mirrorOf: readMirrorOf(section),
     expiresAt: Date.now() + DEFAULT_CACHE_TTL,
-    epoch: getCacheEpoch(),
+    epoch: fetchedAtEpoch,
   });
 }
 
@@ -807,14 +835,16 @@ function getCachedMirrorStatus(client: object, sectionId: number): number | null
  *
  * @param scope `'section'` for section-level edits, `'content'` for edits to
  *   content inside the section — controls the wording.
+ * @param fetchedAtEpoch The cache epoch read before `section` was fetched.
  */
 export function assertSectionNotMirrored(
   client: object,
   sectionId: number,
   section: MirrorSectionShape | null | undefined,
   scope: 'section' | 'content' = 'section',
+  fetchedAtEpoch: number = getCacheEpoch(),
 ): void {
-  cacheSectionMirrorStatus(client, sectionId, section);
+  cacheSectionMirrorStatus(client, sectionId, section, fetchedAtEpoch);
   const mirrorOf = readMirrorOf(section);
   if (mirrorOf !== null) {
     throw mirrorError(sectionId, mirrorOf, scope);
@@ -834,11 +864,12 @@ export async function assertSectionNotMirroredCached(
 ): Promise<void> {
   let mirrorOf = getCachedMirrorStatus(client, sectionId);
   if (mirrorOf === undefined) {
+    const fetchedAtEpoch = getCacheEpoch();
     const section = await client.request<MirrorSectionShape>({
       method: 'GET',
       path: `/hierarchy/${sectionId}/${language}`,
     });
-    cacheSectionMirrorStatus(client, sectionId, section);
+    cacheSectionMirrorStatus(client, sectionId, section, fetchedAtEpoch);
     mirrorOf = readMirrorOf(section);
   }
   if (mirrorOf !== null) {

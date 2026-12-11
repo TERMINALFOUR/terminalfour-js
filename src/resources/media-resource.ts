@@ -74,7 +74,12 @@ export class MediaResource {
     const mediaTypeMap = new Map(mediaTypes.map((t) => [t.id, t.name]));
     const mediaTypeName = raw.typeName ?? mediaTypeMap.get(this.extractMediaTypeId(raw)) ?? 'Unknown';
 
-    return new MediaItem(raw, mediaTypeName, this.httpClient);
+    return new MediaItem(raw, mediaTypeName, this.httpClient, (mediaTypeId) => this.lookupMediaTypeName(mediaTypeId));
+  }
+
+  private async lookupMediaTypeName(mediaTypeId: number): Promise<string> {
+    const mediaTypes = await this.getMediaTypes();
+    return mediaTypes.find((type) => type.id === mediaTypeId)?.name ?? 'Unknown';
   }
 
   /**
