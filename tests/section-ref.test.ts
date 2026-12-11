@@ -1975,6 +1975,19 @@ describe('SectionRef', () => {
       expect(callArgs.body.read.section.language).toBe('fr');
     });
 
+    it('maps show, link, mirrorType and archive onto the tree nodes', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+        {
+          id: 233, name: 'Home', status: 0, hasChildren: false, subsections: [],
+          visible: false, link: true, 'mirror-type': 'source', archive: true,
+        },
+      ]);
+
+      const tree = await ref.tree();
+
+      expect(tree).toMatchObject({ show: false, link: true, mirrorType: 'source', archive: true });
+    });
+
     it('returns minimal node when response is empty', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([]);
 

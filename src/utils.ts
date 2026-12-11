@@ -1,3 +1,5 @@
+import type { SectionTreeNode, SectionMirrorType } from './section-ref.js';
+
 /**
  * Resolves the effective language for an API request.
  *
@@ -186,6 +188,62 @@ export const STATUS_MAP: Record<number, string> = {
  */
 export function mapStatus(code: number): string {
   return STATUS_MAP[code] ?? `unknown (${code})`;
+}
+
+const MIRROR_TYPES: readonly SectionMirrorType[] = ['none', 'source', 'mirror'];
+
+/** Raw tree node from POST /hierarchy/section */
+export interface ApiSectionTreeNode {
+  id: number;
+  name: string;
+  status: number;
+  subsections: ApiSectionTreeNode[];
+  hasChildren: boolean;
+  visible?: boolean;
+  link?: boolean;
+  archive?: boolean;
+  'mirror-type'?: string;
+  [key: string]: unknown;
+}
+
+function booleanOrUndefined(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+function mirrorTypeOrUndefined(value: unknown): SectionMirrorType | undefined {
+  return MIRROR_TYPES.find((type) => type === value);
+}
+
+/**
+ * Recursively maps a raw `POST /hierarchy/section` node to a {@link SectionTreeNode}.
+ * Shared by `SiteStructure.tree()` and `SectionRef.tree()` so both stay identical.
+ * `show`, `link`, `mirrorType` and `archive` are left out when the API omits them
+ * or returns an unrecognised value.
+ */
+export function mapSectionTreeNode(node: ApiSectionTreeNode): SectionTreeNode {
+  const children = (node.subsections ?? []).map(mapSectionTreeNode);
+  const result: SectionTreeNode = {
+    id: node.id,
+    name: node.name,
+    status: mapStatus(node.status),
+  };
+
+  const show = booleanOrUndefined(node.visible);
+  if (show !== undefined) result.show = show;
+
+  const link = booleanOrUndefined(node.link);
+  if (link !== undefined) result.link = link;
+
+  const mirrorType = mirrorTypeOrUndefined(node['mirror-type']);
+  if (mirrorType !== undefined) result.mirrorType = mirrorType;
+
+  const archive = booleanOrUndefined(node.archive);
+  if (archive !== undefined) result.archive = archive;
+
+  if (children.length > 0) {
+    result.children = children;
+  }
+  return result;
 }
 
 /**

@@ -6,7 +6,7 @@ import {
   AddSectionData,
   ApiSectionDTO,
 } from './types.js';
-import { resolveLanguage, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions } from './utils.js';
+import { resolveLanguage, mapSectionTreeNode, ApiSectionTreeNode, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions } from './utils.js';
 import { ContentResource } from './resources/content-resource.js';
 import { SectionItem } from './models/section-item.js';
 import { SubsectionList } from './models/subsection-list.js';
@@ -42,18 +42,18 @@ export interface SectionTreeNode {
   id: number;
   name: string;
   status?: string;
+  /** `true` when the section is shown in navigation. Same meaning as `SectionItem.show`. */
+  show?: boolean;
+  /** `true` when the section is a link. */
+  link?: boolean;
+  /** Mirror role: `'none'` (not a mirror), `'source'` (source of mirrors) or `'mirror'`. */
+  mirrorType?: SectionMirrorType;
+  /** `true` when the section is archived. Same meaning as `SectionItem.archive`. */
+  archive?: boolean;
   children?: SectionTreeNode[];
 }
-
-/** Raw tree node from POST /hierarchy/section */
-interface ApiSectionTreeNode {
-  id: number;
-  name: string;
-  status: number;
-  subsections: ApiSectionTreeNode[];
-  hasChildren: boolean;
-  [key: string]: unknown;
-}
+/** Mirror role of a section in the tree. */
+export type SectionMirrorType = 'none' | 'source' | 'mirror';
 
 /** Raw owner response from the API */
 interface OwnerDTO {
@@ -668,21 +668,7 @@ export class SectionRef {
       return { id: this.sectionId, name: '' };
     }
 
-    return this.mapTreeNode(root);
-  }
-
-  /** Recursively maps API tree nodes to clean SectionTreeNode objects */
-  private mapTreeNode(node: ApiSectionTreeNode): SectionTreeNode {
-    const children = (node.subsections ?? []).map((child) => this.mapTreeNode(child));
-    const result: SectionTreeNode = {
-      id: node.id,
-      name: node.name,
-      status: mapStatus(node.status),
-    };
-    if (children.length > 0) {
-      result.children = children;
-    }
-    return result;
+    return mapSectionTreeNode(root);
   }
 
   /**
