@@ -45,11 +45,14 @@ A group requires at least one member. `create()` returns the group with its real
 
 #### Direct update
 
-Unknown options throw before any request is sent. Supported options: `name`, `description`, `enabled`, `emailAddress`.
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `enabled`, `emailAddress`, `addMembers`, `removeMembers`.
 
 ```typescript
 await t4.groups.update(1, { name: 'Renamed', enabled: false });
+await t4.groups.update(1, { addMembers: [62, 63], removeMembers: [66] });
 ```
+
+`addMembers` and `removeMembers` take user ids and behave like the mutable methods: unknown users and removing every member throw before anything is written. Removing a user who is not in the group is ignored rather than rejected, unlike `removeItems` on lists. Removing and re-adding the same current member leaves a single entry.
 
 #### Mutable item
 
@@ -61,7 +64,7 @@ group.removeMembers([66]);
 await group.save();
 ```
 
-After `save()`, the SDK refreshes `members` to reflect the changes.
+After `save()`, the SDK refreshes `members` to reflect the changes. `t4.groups.update()` accepts the same `addMembers` and `removeMembers` options.
 
 ### Delete a group
 
@@ -159,6 +162,15 @@ if (user.customFields) {
 }
 await user.save();
 ```
+
+#### Custom fields
+
+`user.customFields` is `null` when the Terminalfour instance has no user custom fields configured, so check it before assigning. Saving a custom field value on an instance with none configured throws instead of dropping the value.
+
+Custom fields are never dropped silently:
+
+- `save()` and `update()` throw when a custom field name does not match a configured field. The error names the field and lists the valid names: `Unknown user custom field "Departmnet". Valid fields are: Department, Office`.
+- `update(id, { customFields })` throws `No user custom fields are configured on this Terminalfour instance` when none are configured. Nothing is saved.
 
 ### Delete a user
 

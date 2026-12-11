@@ -3,6 +3,8 @@ import { parseElementKey, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, assertK
 
 /** Symbol used to restrict _initCustomFields() access to UserResource.get() in this module */
 const INIT_CUSTOM_FIELDS = Symbol('User.initCustomFields');
+/** Symbol used to restrict applyCustomFields() access to UserResource.update() in this module */
+const APPLY_CUSTOM_FIELDS = Symbol('User.applyCustomFields');
 
 /** Maps auth method IDs to friendly names */
 const AUTH_METHOD_MAP: Record<number, string> = {
@@ -23,6 +25,13 @@ const AUTH_METHOD_REVERSE: Record<string, number> = {
 
 /** Auth methods that never have an identifier */
 const NO_IDENTIFIER_METHODS = new Set(['local', 'remoteuser']);
+
+interface CustomFieldKey {
+  rawKey: string;
+  friendlyName: string;
+}
+
+const NO_CUSTOM_FIELDS_MESSAGE = 'No user custom fields are configured on this Terminalfour instance';
 
 /** Raw user from the API */
 interface RawUser {
@@ -195,12 +204,15 @@ export class User {
   authMethods: AuthMethods;
   /** When the user last logged in. `null` if they have never logged in (or T4 version doesn't track it). */
   readonly lastLogin: Date | null;
-  /** Custom fields from the user extensible object. Only present when configured. */
+  /**
+   * Custom fields from the user extensible object. `null` when the instance has no user custom fields
+   * configured, so check it before assigning. `save()` throws on a field name that is not configured.
+   */
   customFields!: Record<string, unknown> | null;
 
   private readonly _httpClient!: HttpClient;
   private _rawData!: RawUserDetail;
-  private _customFieldKeyMap!: Map<string, string> | null;
+  private _customFieldKeyMap!: Map<string, CustomFieldKey> | null;
 
   constructor(raw: RawUserDetail, httpClient: HttpClient) {
     this.id = raw.id;
@@ -249,11 +261,53 @@ export class User {
       const templateEl = templateElements.find((el) => el.name === parsed.name);
       const friendlyName = templateEl?.alias || parsed.name;
       this.customFields[friendlyName] = value;
-      this._customFieldKeyMap.set(friendlyName.toLowerCase(), rawKey);
+      this._customFieldKeyMap.set(friendlyName.toLowerCase(), { rawKey, friendlyName });
     }
 
     // Make customFields enumerable now that it has values
     Object.defineProperty(this, 'customFields', { value: this.customFields, enumerable: true, writable: true, configurable: true });
+  }
+
+  private assertCustomFieldsConfigured(): Map<string, CustomFieldKey> {
+    if (!this._customFieldKeyMap || this._customFieldKeyMap.size === 0) throw new Error(NO_CUSTOM_FIELDS_MESSAGE);
+    return this._customFieldKeyMap;
+  }
+
+  /**
+   * Throws when `customFields` holds a value the instance cannot store: any value when no custom fields are
+   * configured, or a name that is not configured. Values are never dropped silently.
+   */
+  private assertCustomFieldsKnown(): void {
+    if (!this.customFields || Object.keys(this.customFields).length === 0) return;
+    const configured = this.assertCustomFieldsConfigured();
+    for (const name of Object.keys(this.customFields)) {
+      if (configured.has(name.toLowerCase())) continue;
+      const validNames = [...configured.values()].map((field) => field.friendlyName).join(', ');
+      throw new Error(`Unknown user custom field "${name}". Valid fields are: ${validNames}`);
+    }
+  }
+
+  /**
+   * @internal Assigns custom field values for `UserResource.update()`. Names are matched case-insensitively and
+   * stored under the configured friendly name so `customFields` never holds two casings of one field. Unknown
+   * names are kept as given so `save()` rejects them. Throws when no custom fields are configured.
+   */
+  [APPLY_CUSTOM_FIELDS](values: Record<string, unknown>): void {
+    const configured = this.assertCustomFieldsConfigured();
+    for (const [name, value] of Object.entries(values)) {
+      const friendlyName = configured.get(name.toLowerCase())?.friendlyName ?? name;
+      this.customFields![friendlyName] = value;
+    }
+  }
+
+  private writeCustomFieldsTo(updated: Record<string, unknown>): void {
+    if (!this.customFields || !this._customFieldKeyMap) return;
+    const dto = updated.userExtensibleObjectDto as RawExtensibleObjectDto | undefined;
+    if (!dto?.elements) return;
+    for (const [name, value] of Object.entries(this.customFields)) {
+      const field = this._customFieldKeyMap.get(name.toLowerCase());
+      if (field) dto.elements[field.rawKey] = value;
+    }
   }
 
   /** Persists current property values to the server via PUT. */
@@ -269,6 +323,8 @@ export class User {
       throw new Error(`Unknown user level "${this.userLevel}". Valid options: ${valid}`);
     }
 
+    this.assertCustomFieldsKnown();
+
     const updated = {
       ...this._rawData,
       username: this.username,
@@ -282,18 +338,7 @@ export class User {
       authenticationMappingList: buildAuthMappingList(this.authMethods),
     } as Record<string, unknown>;
 
-    // Sync custom fields back to the extensible object DTO
-    if (this.customFields && this._customFieldKeyMap) {
-      const dto = updated.userExtensibleObjectDto as RawExtensibleObjectDto | undefined;
-      if (dto?.elements) {
-        for (const [friendlyName, value] of Object.entries(this.customFields)) {
-          const rawKey = this._customFieldKeyMap.get(friendlyName.toLowerCase());
-          if (rawKey) {
-            dto.elements[rawKey] = value;
-          }
-        }
-      }
-    }
+    this.writeCustomFieldsTo(updated);
 
     await this._httpClient.request<void>({
       method: 'PUT',
@@ -365,7 +410,7 @@ export class UserResource {
     return user;
   }
 
-  /** Updates a user's properties (immutable pattern). */
+  /** Updates a user's properties (immutable pattern). Throws when `customFields` is passed and none are configured, or a name is unknown. */
   async update(id: number, data: UpdateUserData): Promise<User> {
     assertKnownKeys(data, USER_UPDATE_OPTIONS, 'users.update()');
     const user = await this.get(id);
@@ -378,9 +423,7 @@ export class UserResource {
     if (data.enabled !== undefined) user.enabled = data.enabled;
     if (data.password !== undefined) user.password = data.password;
     if (data.authMethods !== undefined) Object.assign(user.authMethods, data.authMethods);
-    if (data.customFields !== undefined && user.customFields) {
-      Object.assign(user.customFields, data.customFields);
-    }
+    if (data.customFields !== undefined) user[APPLY_CUSTOM_FIELDS](data.customFields);
     await user.save();
     return user;
   }
