@@ -827,7 +827,12 @@ describe('MediaResource', () => {
       text: REPLACED_CSS_TEXT,
     };
 
-    function stubServer(options: { before: Record<string, unknown>; after: Record<string, unknown>; rereadError?: Error }) {
+    function stubServer(options: {
+      before: Record<string, unknown>;
+      after: Record<string, unknown> | string;
+      rereadError?: Error;
+      duringReread?: () => void;
+    }) {
       const requests: Array<{ method: string; path: string; formData?: FormData }> = [];
       let saved = false;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; formData?: FormData }) => {
@@ -835,6 +840,7 @@ describe('MediaResource', () => {
         const mediaPath = `/media/${options.before.id}/smxx`;
         if (opts.path === mediaPath) {
           if (saved && options.rereadError) throw options.rereadError;
+          if (saved) options.duringReread?.();
           return saved ? options.after : options.before;
         }
         if (opts.path === '/mediaType') return mediaTypes;
@@ -952,6 +958,68 @@ describe('MediaResource', () => {
       expect(savePosts(requests)[0].formData!.get('text')).toBe('a { color: red; }');
     });
 
+    it('keeps a description edited while the re-read is pending and sends it on the next save', async () => {
+      const EDITED_DURING_SAVE = 'edited during the re-read';
+      let item!: Awaited<ReturnType<typeof resource.get>>;
+      const requests = stubServer({
+        before: rawMediaResponse,
+        after: rawMediaResponse,
+        duringReread: () => { item.description = EDITED_DURING_SAVE; },
+      });
+      item = await resource.get(10928);
+      item.description = 'sent with the first save';
+      await item.save();
+      expect(item.description).toBe(EDITED_DURING_SAVE);
+      await item.save();
+      expect(savePosts(requests)[1].formData!.get('description')).toBe(EDITED_DURING_SAVE);
+    });
+    it('keeps content edited while the re-read is pending and sends it on the next save', async () => {
+      const EDITED_DURING_SAVE = 'a { color: green; }';
+      let item!: Awaited<ReturnType<typeof resource.get>>;
+      const requests = stubServer({
+        before: rawCssMedia,
+        after: STORED_CSS_AFTER_SAVE,
+        duringReread: () => { item.content = EDITED_DURING_SAVE; },
+      });
+      item = await resource.get(4635);
+      item.content = 'a { color: red; }';
+      await item.save();
+      expect(item.content).toBe(EDITED_DURING_SAVE);
+      await item.save();
+      expect(savePosts(requests)[1].formData!.get('text')).toBe(EDITED_DURING_SAVE);
+    });
+    it('keeps a field edited while the re-read is pending', async () => {
+      const EDITED_DURING_SAVE = 'Credit edited during the re-read';
+      let item!: Awaited<ReturnType<typeof resource.get>>;
+      stubServer({
+        before: rawMediaResponse,
+        after: rawMediaResponse,
+        duringReread: () => { item.fields['Photo Credit'] = EDITED_DURING_SAVE; },
+      });
+      item = await resource.get(10928);
+      await item.save();
+      expect(item.fields['Photo Credit']).toBe(EDITED_DURING_SAVE);
+    });
+    it.each([
+      ['a non-JSON body', '<html>maintenance</html>'],
+      ['a different media item', { ...rawMediaResponse, id: 1 }],
+    ])('rejects %s on re-read and leaves the item unchanged', async (_label, reread) => {
+      stubServer({ before: rawMediaResponse, after: reread as Record<string, unknown> | string });
+      const item = await resource.get(10928);
+      const failure = await item.save().catch((error: Error) => error);
+      expect(failure.message).toContain('saved but could not be re-read');
+      expect(item.categories).toEqual(rawMediaResponse.categories);
+      expect(item.mediaType).toBe('Image');
+    });
+    it('reuses the cached media types when the re-read has no typeName', async () => {
+      invalidateAllCaches();
+      const withoutTypeName = { ...rawMediaResponse, typeName: undefined };
+      const requests = stubServer({ before: withoutTypeName, after: withoutTypeName });
+      const item = await resource.get(10928);
+      await item.save();
+      expect(requests.filter((r) => r.path === '/mediaType')).toHaveLength(1);
+      expect(item.mediaType).toBe('Image');
+    });
     it('surfaces a failed re-read with the original error as cause', async () => {
       const rereadError = new Error('server unavailable');
       stubServer({ before: rawMediaResponse, after: rawMediaResponse, rereadError });

@@ -41,6 +41,15 @@ export interface RawMediaDTO {
   [key: string]: unknown;
 }
 
+/** Resolves a media type id to its name. Supplied by `MediaResource` so its cached type list is reused. */
+export type MediaTypeNameLookup = (mediaTypeId: number) => Promise<string>;
+/** The user-editable values of a media item, as sent by `save()`. */
+interface EditableState {
+  content: string | null;
+  syntaxType: string | null;
+  mediaTypeId: number;
+  fields: Record<string, unknown>;
+}
 /** Accepted file input for replacing a media file */
 export type MediaFileInput = FileInput;
 
@@ -106,8 +115,9 @@ export class MediaItem {
   private _rawData!: RawMediaDTO;
   private _fieldKeyMap: Map<string, string>;
   private _lastStoredContent!: string | null;
+  private readonly _mediaTypeNameLookup!: MediaTypeNameLookup | null;
 
-  constructor(raw: RawMediaDTO, mediaTypeName: string, httpClient: HttpClient) {
+  constructor(raw: RawMediaDTO, mediaTypeName: string, httpClient: HttpClient, mediaTypeNameLookup?: MediaTypeNameLookup) {
     this.id = raw.id;
     this.file = null;
     this.fields = {};
@@ -116,6 +126,7 @@ export class MediaItem {
     Object.defineProperty(this, '_rawData', { value: raw, enumerable: false, writable: true });
     Object.defineProperty(this, '_fieldKeyMap', { value: this._fieldKeyMap, enumerable: false });
     Object.defineProperty(this, '_lastStoredContent', { value: null, enumerable: false, writable: true });
+    Object.defineProperty(this, '_mediaTypeNameLookup', { value: mediaTypeNameLookup ?? null, enumerable: false });
     this.applyStoredState(raw, mediaTypeName);
   }
 
@@ -132,7 +143,12 @@ export class MediaItem {
    * last read, because the server keeps the stored text when `text` is omitted.
    * The server assigns the new version itself on every save; the version sent is ignored.
    *
-   * @throws Error with the original error as `cause` if the update succeeded but the re-read failed.
+   * Edits made to `name`, `description`, `content`, `syntaxType`, `mediaTypeId` or `fields`
+   * while `save()` is still running are kept, not overwritten by the refresh, and are sent
+   * by the next `save()`.
+   *
+   * @throws Error with the original error as `cause` if the update succeeded but the re-read
+   * failed or did not return this media item.
    */
   async save(): Promise<void> {
     assertRequired(this.name, 'Media name');
@@ -141,6 +157,7 @@ export class MediaItem {
     if (!categoryId) {
       throw new Error('Cannot save media item — no category assigned.');
     }
+    const editableStateAtSave = this.captureEditableState();
 
     // Build the elements JSON with only user-editable fields
     const elementsObj: Record<string, unknown> = {};
@@ -223,27 +240,63 @@ export class MediaItem {
     });
 
     this.file = null;
-    await this.refreshFromServer();
+    await this.refreshFromServer(editableStateAtSave);
   }
 
-  private async refreshFromServer(): Promise<void> {
-    const { name, description } = this;
+  private captureEditableState(): EditableState {
+    return {
+      content: this.content,
+      syntaxType: this.syntaxType,
+      mediaTypeId: this.mediaTypeId,
+      fields: { ...this.fields },
+    };
+  }
+
+  /**
+   * Re-reads the item and applies the stored state, keeping name and description as they are
+   * now and every other editable value the caller changed since `editableStateAtSave`.
+   */
+  private async refreshFromServer(editableStateAtSave: EditableState): Promise<void> {
     try {
       const raw = await this._httpClient.request<RawMediaDTO>({
         method: 'GET',
         path: `/media/${this.id}/${this.language}`,
       });
+      this.assertIsThisMediaItem(raw);
       const mediaTypeName = raw.typeName ?? await this.lookupMediaTypeName(this.extractMediaTypeId(raw));
+      const { name, description } = this;
+      const editsMadeDuringSave = this.editsSince(editableStateAtSave);
       this.applyStoredState(raw, mediaTypeName);
       this.name = name;
       this.description = description;
+      Object.assign(this, editsMadeDuringSave.values);
+      Object.assign(this.fields, editsMadeDuringSave.fields);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`Media item ${this.id} was saved but could not be re-read: ${reason}`, { cause: error });
     }
   }
 
+  private assertIsThisMediaItem(raw: unknown): asserts raw is RawMediaDTO {
+    const isMediaObject = typeof raw === 'object' && raw !== null && (raw as RawMediaDTO).id === this.id;
+    if (!isMediaObject) {
+      throw new Error(`the response was not media item ${this.id}`);
+    }
+  }
+
+  private editsSince(saved: EditableState): { values: Partial<EditableState>; fields: Record<string, unknown> } {
+    const values: Partial<EditableState> = {};
+    if (this.content !== saved.content) values.content = this.content;
+    if (this.syntaxType !== saved.syntaxType) values.syntaxType = this.syntaxType;
+    if (this.mediaTypeId !== saved.mediaTypeId) values.mediaTypeId = this.mediaTypeId;
+    const fields = Object.fromEntries(
+      Object.entries(this.fields).filter(([key, value]) => saved.fields[key] !== value),
+    );
+    return { values, fields };
+  }
+
   private async lookupMediaTypeName(mediaTypeId: number): Promise<string> {
+    if (this._mediaTypeNameLookup) return this._mediaTypeNameLookup(mediaTypeId);
     const mediaTypes = await this._httpClient.request<Array<{ id: number; name: string }>>({
       method: 'GET',
       path: '/mediaType',
