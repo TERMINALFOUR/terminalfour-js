@@ -56,6 +56,7 @@
     "build": "npm run clean && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && echo '{\"type\":\"commonjs\"}' > dist/cjs/package.json",
     "pretest": "npm run generate:version",
     "test": "vitest --run",
+    "typecheck:tests": "tsc -p tsconfig.types.json",
     "prepare": "npm run generate:version",
     "prepublishOnly": "npm run test && npm run build"
   },

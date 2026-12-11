@@ -224,6 +224,32 @@ describe('parseInstanceConfig', () => {
       expect(result.other).toEqual({ 'previewPublish.ignoreNamesOnPublishByChannel': 'custom' });
     });
   });
+  it('keeps the built-in upload limit when a Preview & Publish setting shares its path', () => {
+    const result = parseInstanceConfig(
+      [{ name: 'previewPublish.advanced.fileManagement.maximumUploadSize', type: 'integer', value: '1' }],
+      [{ name: 'advanced.fileManagement.maximumUploadSize', type: 'integer', value: '50000' }],
+    );
+    expect(result.advanced.fileManagement?.maximumUploadSize).toBe(50000);
+    expect(result.other).toEqual({ 'previewPublish.advanced.fileManagement.maximumUploadSize': '1' });
+  });
+  it('keeps Advanced settings named ignoreNamesOnPublish-<n> as separate settings', () => {
+    const result = parseInstanceConfig(
+      [],
+      [
+        { name: 'advanced.brand.ignoreNamesOnPublish-1', type: 'string', value: 'first' },
+        { name: 'advanced.brand.ignoreNamesOnPublish-2', type: 'string', value: 'second' },
+      ],
+    );
+    expect(result.advanced.brand).toEqual({ 'ignoreNamesOnPublish-1': 'first', 'ignoreNamesOnPublish-2': 'second' });
+  });
+  it('keeps a custom ignoreNamesOnPublishByChannel setting under other when there are no channel rows', () => {
+    const result = parseInstanceConfig(
+      [{ name: 'previewPublish.ignoreNamesOnPublishByChannel', type: 'string', value: 'custom' }],
+      [],
+    );
+    expect(result.ignoreNamesOnPublishByChannel).toBeUndefined();
+    expect(result.other).toEqual({ 'previewPublish.ignoreNamesOnPublishByChannel': 'custom' });
+  });
   it('places nested advanced groups', () => {
     const result = parseInstanceConfig([], [{ name: 'advanced.sso.saml.maxAuthenticationAge', type: 'integer', value: '3600' }]);
     expect(result.advanced.sso!.saml!.maxAuthenticationAge).toBe(3600);

@@ -113,7 +113,8 @@ const STRING_LIST_TYPES = new Set(['multiString']);
 const NUMBER_LIST_TYPES = new Set(['multiChannel', 'multiContentType', 'multiInteger']);
 const BY_CHANNEL_SUFFIX = 'ByChannel';
 const CHANNEL_SPECIFIC_OPTIONS = new Set(['ignoreNamesOnPublish']);
-const SDK_ROOT_GROUPS = ['other', 'advanced'];
+const CHANNEL_MAP_NAME = `ignoreNamesOnPublish${BY_CHANNEL_SUFFIX}`;
+const SDK_ROOT_GROUPS = ['other', 'advanced', CHANNEL_MAP_NAME];
 const SDK_ROOT_VALUE_NAMES = ['instantPublish'];
 const PATH_SEPARATOR = '\u0000';
 
@@ -167,27 +168,29 @@ function convertValue(option: RawConfigOption): ConfigValue | undefined {
 }
 
 /**
- * Maps an option name to its place in the config. Only the numeric suffix of a per-channel
- * option (`ignoreNamesOnPublish-1`) is read as a channel; any other `-n` stays part of the name.
+ * Maps an option name to its place in the config. Only `previewPublish.ignoreNamesOnPublish-<id>`
+ * is read as a per-channel option, with the numeric suffix as the channel. Any other `-n`,
+ * including on an option of the same name under Advanced, stays part of the name.
  */
 function placementOf(optionName: string): Placement | undefined {
   const [root, ...segments] = optionName.split('.');
   if (segments.length === 0) {
     return undefined;
   }
-  const leaf = segments[segments.length - 1];
-  const suffixMatch = NUMERIC_SUFFIX.exec(leaf);
-  const isChannelSpecific = suffixMatch !== null && CHANNEL_SPECIFIC_OPTIONS.has(leaf.replace(NUMERIC_SUFFIX, ''));
-  const channelSuffix = isChannelSpecific ? suffixMatch[1] : undefined;
-  const path = isChannelSpecific ? [...segments.slice(0, -1), leaf.replace(NUMERIC_SUFFIX, '')] : segments;
   if (root === ADVANCED_ROOT) {
-    return { root, path: [ADVANCED_ROOT, ...path], channelSuffix };
+    return { root, path: [ADVANCED_ROOT, ...segments], channelSuffix: undefined };
   }
   if (root !== PREVIEW_PUBLISH_ROOT) {
     return undefined;
   }
-  const hasFlattenedGroup = path.length > 1 && FLATTENED_GROUPS.has(path[0]);
-  return { root, path: hasFlattenedGroup ? path.slice(1) : path, channelSuffix };
+  const hasFlattenedGroup = segments.length > 1 && FLATTENED_GROUPS.has(segments[0]);
+  const path = hasFlattenedGroup ? segments.slice(1) : segments;
+  const suffixMatch = path.length === 1 ? NUMERIC_SUFFIX.exec(path[0]) : null;
+  const channelOption = suffixMatch ? path[0].replace(NUMERIC_SUFFIX, '') : undefined;
+  if (suffixMatch && channelOption !== undefined && CHANNEL_SPECIFIC_OPTIONS.has(channelOption)) {
+    return { root, path: [channelOption], channelSuffix: suffixMatch[1] };
+  }
+  return { root, path, channelSuffix: undefined };
 }
 
 function rawValueOf(option: RawConfigOption): RawConfigValue | undefined {
@@ -204,14 +207,11 @@ function isStrictPrefix(shorter: string[], longer: string[]): boolean {
   return shorter.length < longer.length && shorter.every((segment, index) => segment === longer[index]);
 }
 
-/** The path of the per-channel map the SDK generates beside a per-channel option. */
-function byChannelPathOf(path: string[]): string[] {
-  return [...path.slice(0, -1), `${path[path.length - 1]}${BY_CHANNEL_SUFFIX}`];
-}
-
 /**
- * True when a Preview & Publish setting would land on a property the SDK creates itself:
- * the `other`, `advanced` and `instantPublish` containers, or anything beneath the first two.
+ * True when a Preview & Publish setting would land on a property the SDK creates itself: the
+ * `other`, `advanced` and `ignoreNamesOnPublishByChannel` names (and anything beneath them),
+ * or the `instantPublish` group itself. The per-channel map is reserved whether or not
+ * the response has per-channel rows, so its property is only ever that map.
  */
 function claimsSdkRootProperty(placement: Placement): boolean {
   if (placement.root !== PREVIEW_PUBLISH_ROOT) return false;
@@ -220,17 +220,16 @@ function claimsSdkRootProperty(placement: Placement): boolean {
 }
 
 /**
- * Finds the placements that cannot be given a friendly name safely: two options that
- * share a path, a per-channel option sharing a path with a plain one, an option whose path is
- * the parent of another option's path, and an option that would replace a property the SDK
- * creates (`other`, `advanced`, `instantPublish`, or a generated `<name>ByChannel` map).
+ * Finds the options that cannot be given a friendly name safely: an option that would replace a
+ * property the SDK creates, two options that share a path, a per-channel option sharing a path
+ * with a plain one, and an option whose path is the parent of another's. They are chosen by
+ * option, not by path, so a custom setting that only shares a path with a real one (such as
+ * `previewPublish.advanced.fileManagement.maximumUploadSize`) never takes the real one with it.
  * All of them are kept under `other`, so the outcome does not depend on response order.
  */
-function findConflictedPaths(placed: PlacedOption[]): Set<string> {
-  const conflicted = new Set<string>();
-  const claimsOfSdkRoot = placed.filter(({ placement }) => claimsSdkRootProperty(placement));
-  claimsOfSdkRoot.forEach(({ placement }) => conflicted.add(pathKey(placement.path)));
-  const candidates = placed.filter((entry) => !claimsOfSdkRoot.includes(entry));
+function findConflictedOptions(placed: PlacedOption[]): Set<PlacedOption> {
+  const conflicted = new Set<PlacedOption>(placed.filter(({ placement }) => claimsSdkRootProperty(placement)));
+  const candidates = placed.filter((entry) => !conflicted.has(entry));
   const plainCount = new Map<string, number>();
   const suffixedCount = new Map<string, number>();
   for (const { placement } of candidates) {
@@ -239,26 +238,24 @@ function findConflictedPaths(placed: PlacedOption[]): Set<string> {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   const allPaths = [...new Map(candidates.map(({ placement }) => [pathKey(placement.path), placement.path])).values()];
-  const generatedPaths = candidates
-    .filter(({ placement }) => placement.channelSuffix !== undefined)
-    .map(({ placement }) => byChannelPathOf(placement.path));
+  const conflictedKeys = new Set<string>();
   for (const path of allPaths) {
     const key = pathKey(path);
     const plain = plainCount.get(key) ?? 0;
     const suffixed = suffixedCount.get(key) ?? 0;
     if (plain > 1 || (plain > 0 && suffixed > 0)) {
-      conflicted.add(key);
-    }
-    if (generatedPaths.some((generated) => pathKey(generated) === key || isStrictPrefix(generated, path))) {
-      conflicted.add(key);
+      conflictedKeys.add(key);
     }
     for (const other of allPaths) {
       if (isStrictPrefix(path, other)) {
-        conflicted.add(key);
-        conflicted.add(pathKey(other));
+        conflictedKeys.add(key);
+        conflictedKeys.add(pathKey(other));
       }
     }
   }
+  candidates
+    .filter(({ placement }) => conflictedKeys.has(pathKey(placement.path)))
+    .forEach((entry) => conflicted.add(entry));
   return conflicted;
 }
 
@@ -340,11 +337,11 @@ export function parseInstanceConfig(previewPublishOptions: RawConfigOption[], ad
     }
     placed.push({ option, value, placement });
   }
-  const conflicted = findConflictedPaths(placed);
+  const conflicted = findConflictedOptions(placed);
   const channelEntries = new Map<string, PlacedOption[]>();
   for (const entry of placed) {
     const key = pathKey(entry.placement.path);
-    if (conflicted.has(key)) {
+    if (conflicted.has(entry)) {
       other[entry.option.name] = rawValueOf(entry.option) as RawConfigValue;
     } else if (entry.placement.channelSuffix === undefined) {
       parentOf(tree, entry.placement.path)[entry.placement.path[entry.placement.path.length - 1]] = entry.value;
