@@ -58,4 +58,40 @@ describe('TypeRegistry cache invalidation', () => {
     expect(await registry.getNameById(1)).toBe('Text');
     expect(fetchesOf(calls, '/type/')).toHaveLength(2);
   });
+  it('gives each caller its own types and caches the fresh ones when the older response finishes last', async () => {
+    const ELEMENT_TYPES_V2 = ELEMENT_TYPES.map((t) => (t.id === 1 ? { ...t, name: 'Text' } : t));
+    const resolvers: Array<(types: unknown) => void> = [];
+    const calls: RecordedCall[] = [];
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation((req: RecordedCall) => {
+      calls.push(req);
+      return new Promise((resolve) => resolvers.push(resolve));
+    });
+    const beforeClear = registry.getNameById(1);
+    invalidateAllCaches();
+    const afterClear = registry.getNameById(1);
+    resolvers[1](ELEMENT_TYPES_V2);
+    resolvers[0](ELEMENT_TYPES);
+    expect(await beforeClear).toBe('Plain Text');
+    expect(await afterClear).toBe('Text');
+    expect(await registry.getNameById(1)).toBe('Text');
+    expect(fetchesOf(calls, '/type/')).toHaveLength(2);
+  });
+  it('does not cache types from a request that started before the clear when it finishes first', async () => {
+    const ELEMENT_TYPES_V2 = ELEMENT_TYPES.map((t) => (t.id === 1 ? { ...t, name: 'Text' } : t));
+    const resolvers: Array<(types: unknown) => void> = [];
+    const calls: RecordedCall[] = [];
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation((req: RecordedCall) => {
+      calls.push(req);
+      return new Promise((resolve) => resolvers.push(resolve));
+    });
+    const beforeClear = registry.getNameById(1);
+    invalidateAllCaches();
+    const afterClear = registry.getNameById(1);
+    resolvers[0](ELEMENT_TYPES);
+    resolvers[1](ELEMENT_TYPES_V2);
+    expect(await beforeClear).toBe('Plain Text');
+    expect(await afterClear).toBe('Text');
+    expect(await registry.getNameById(1)).toBe('Text');
+    expect(fetchesOf(calls, '/type/')).toHaveLength(2);
+  });
 });
