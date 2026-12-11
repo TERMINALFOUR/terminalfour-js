@@ -1,6 +1,7 @@
 // Main client
 export { T4Client } from './t4-client.js';
 
+export type { InstanceConfig, InstantPublishConfig, FileManagementConfig, AdvancedConfig, AdvancedGroup, ConfigValue, RawConfigValue } from './instance-config.js';
 // Error class
 export { T4ApiError } from './errors.js';
 

@@ -238,6 +238,23 @@ describe('T4Client', () => {
     });
   });
 
+  describe('config()', () => {
+    it('returns the Preview & Publish and advanced options as a typed object', async () => {
+      const client = new T4Client(validConfig);
+      const httpClient = (client as unknown as { httpClient: HttpClient }).httpClient;
+      vi.spyOn(httpClient, 'request').mockImplementation(async ({ path }: { path: string }) =>
+        path === '/config/previewPublish'
+          ? { options: [{ name: 'previewPublish.publish.retainFullFilenames', type: 'boolean', value: 'true' }] }
+          : { options: [{ name: 'advanced.fileManagement.maximumUploadSize', type: 'integer', value: '50000' }] },
+      );
+
+      const config = await client.config();
+
+      expect(config.retainFullFilenames).toBe(true);
+      expect(config.advanced.fileManagement.maximumUploadSize).toBe(50000);
+    });
+  });
+
   describe('licence()', () => {
     it('returns licence info from GET /about/licence', async () => {
       const client = new T4Client(validConfig);
