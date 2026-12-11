@@ -250,6 +250,18 @@ describe('parseInstanceConfig', () => {
     expect(result.ignoreNamesOnPublishByChannel).toBeUndefined();
     expect(result.other).toEqual({ 'previewPublish.ignoreNamesOnPublishByChannel': 'custom' });
   });
+  it('keeps grouped ignoreNamesOnPublish-<n> settings under their numbered names', () => {
+    const result = parseInstanceConfig(
+      [
+        { name: 'previewPublish.general.ignoreNamesOnPublish-1', type: 'string', value: 'first' },
+        { name: 'previewPublish.general.ignoreNamesOnPublish-2', type: 'string', value: 'second' },
+      ],
+      [],
+    );
+    expect(result['ignoreNamesOnPublish-1']).toBe('first');
+    expect(result['ignoreNamesOnPublish-2']).toBe('second');
+    expect(result.ignoreNamesOnPublish).toBeUndefined();
+  });
   it('places nested advanced groups', () => {
     const result = parseInstanceConfig([], [{ name: 'advanced.sso.saml.maxAuthenticationAge', type: 'integer', value: '3600' }]);
     expect(result.advanced.sso!.saml!.maxAuthenticationAge).toBe(3600);

@@ -169,8 +169,9 @@ function convertValue(option: RawConfigOption): ConfigValue | undefined {
 
 /**
  * Maps an option name to its place in the config. Only `previewPublish.ignoreNamesOnPublish-<id>`
- * is read as a per-channel option, with the numeric suffix as the channel. Any other `-n`,
- * including on an option of the same name under Advanced, stays part of the name.
+ * is read as a per-channel option, with the numeric suffix as the channel. The name is matched
+ * as written, before a group such as `general` is dropped. Any other `-n`, including on an
+ * option of the same name under Advanced or a group, stays part of the name.
  */
 function placementOf(optionName: string): Placement | undefined {
   const [root, ...segments] = optionName.split('.');
@@ -185,8 +186,8 @@ function placementOf(optionName: string): Placement | undefined {
   }
   const hasFlattenedGroup = segments.length > 1 && FLATTENED_GROUPS.has(segments[0]);
   const path = hasFlattenedGroup ? segments.slice(1) : segments;
-  const suffixMatch = path.length === 1 ? NUMERIC_SUFFIX.exec(path[0]) : null;
-  const channelOption = suffixMatch ? path[0].replace(NUMERIC_SUFFIX, '') : undefined;
+  const suffixMatch = segments.length === 1 ? NUMERIC_SUFFIX.exec(segments[0]) : null;
+  const channelOption = suffixMatch ? segments[0].replace(NUMERIC_SUFFIX, '') : undefined;
   if (suffixMatch && channelOption !== undefined && CHANNEL_SPECIFIC_OPTIONS.has(channelOption)) {
     return { root, path: [channelOption], channelSuffix: suffixMatch[1] };
   }
