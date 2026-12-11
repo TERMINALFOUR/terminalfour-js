@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput } from '../src/utils.js';
+import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput, getCacheEpoch } from '../src/utils.js';
 describe('resolveLanguage', () => {
   it('returns override when provided', () => {
     expect(resolveLanguage('fr', 'de')).toBe('fr');
@@ -223,6 +223,14 @@ describe('TtlMap', () => {
     expect(map.get('a')).toBeUndefined();
     expect(map.get('b')).toBeUndefined();
   });
+  it('does not let a value fetched before invalidateAllCaches() replace a newer entry', () => {
+    const map = new TtlMap<string, string>(60000);
+    const epochBeforeClear = getCacheEpoch();
+    invalidateAllCaches();
+    map.set('a', 'fresh');
+    map.set('a', 'old', epochBeforeClear);
+    expect(map.get('a')).toBe('fresh');
+  });
 });
 
 describe('TtlValue', () => {
@@ -259,6 +267,14 @@ describe('TtlValue', () => {
     val.set('hello');
     val.clear();
     expect(val.get()).toBeUndefined();
+  });
+  it('does not let a value fetched before invalidateAllCaches() replace a newer one', () => {
+    const val = new TtlValue<string>(60000);
+    const epochBeforeClear = getCacheEpoch();
+    invalidateAllCaches();
+    val.set('fresh');
+    val.set('old', epochBeforeClear);
+    expect(val.get()).toBe('fresh');
   });
 });
 

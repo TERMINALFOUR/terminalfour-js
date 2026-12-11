@@ -3,7 +3,7 @@ import { HttpClient } from '../http-client.js';
 import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
 import { resolveMetaDataTypeId } from '../section-ref.js';
-import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput } from '../utils.js';
+import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput, isOlderThanEntry } from '../utils.js';
 
 /** Terminalfour content can only be owned by a user; groups can only be given edit rights. */
 const CONTENT_OWNER_TYPE = 'USER';
@@ -187,13 +187,14 @@ async function reverseGroupSelect(
   const cached = groupCacheMap.get(httpClient);
   let groupData = cached && Date.now() < cached.expiresAt && cached.epoch >= getCacheEpoch() ? cached.data : null;
   if (!groupData) {
+    const requestEpoch = getCacheEpoch();
     try {
       const groups = await httpClient.request<Array<{ id: number; name: string; groupChildren?: unknown[] }>>({
         method: 'GET',
         path: '/group/topLevelGroups',
       });
       groupData = flattenGroups(groups);
-      groupCacheMap.set(httpClient, { data: groupData, expiresAt: Date.now() + DEFAULT_CACHE_TTL, epoch: getCacheEpoch() });
+      if (!isOlderThanEntry(groupCacheMap.get(httpClient), requestEpoch)) groupCacheMap.set(httpClient, { data: groupData, expiresAt: Date.now() + DEFAULT_CACHE_TTL, epoch: requestEpoch });
     } catch (error) {
       debugWarn('Failed to resolve group names for Group Select field', error);
       return value;

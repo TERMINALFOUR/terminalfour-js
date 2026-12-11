@@ -5,7 +5,7 @@ import {
   UpdateContentData,
   ContentDTO,
 } from '../types.js';
-import { resolveLanguage, toTimestamp, STATUS_CODES, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirroredCached, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { getCacheEpoch, resolveLanguage, toTimestamp, STATUS_CODES, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirroredCached, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 import { ContentItem, ContentItemLoader, createContentItem } from '../models/content-item.js';
 import { ContentList } from '../models/content-list.js';
 import { ElementResolver, TemplateElement, ResolveContext, MediaCreateFn } from '../element-resolver.js';
@@ -115,6 +115,7 @@ export class ContentResource {
     const sectionKey = `${contentTypeId}:${this.sectionId}`;
     const cached = this.cache.sectionTemplates.get(sectionKey) as NewContentTemplate | undefined;
     if (cached) return cached;
+    const requestEpoch = getCacheEpoch();
 
     // The section template (channels etc.) is section-specific; the content type
     // definition (alias, listId, repeater config) is instance-wide. Fetch each
@@ -142,7 +143,7 @@ export class ContentResource {
       }
     }
 
-    this.cache.sectionTemplates.set(sectionKey, template);
+    this.cache.sectionTemplates.set(sectionKey, template, requestEpoch);
     return template;
   }
 
@@ -150,12 +151,13 @@ export class ContentResource {
   private async getContentTypeDefinition(contentTypeId: number): Promise<RawContentType> {
     const cached = this.cache.contentTypeDefinitions.get(contentTypeId) as RawContentType | undefined;
     if (cached) return cached;
+    const requestEpoch = getCacheEpoch();
 
     const rawContentType = await this.httpClient.request<RawContentType>({
       method: 'GET',
       path: `/contenttype/${contentTypeId}`,
     });
-    this.cache.contentTypeDefinitions.set(contentTypeId, rawContentType);
+    this.cache.contentTypeDefinitions.set(contentTypeId, rawContentType, requestEpoch);
     return rawContentType;
   }
 
