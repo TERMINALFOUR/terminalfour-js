@@ -418,7 +418,7 @@ Each `if` holds exactly one of these:
 `userAtLeast` includes the level you name and every level above it, in the order `contributor`, `moderator`, `power-user`, `admin`. For example, `{ userAtLeast: 'moderator' }` shows the elements to moderators, power users and admins, but not to contributors.
 Conditionals combine with OR: an element is shown if any conditional that lists it holds. AND isn't supported.
 ### Replace, add and remove
-`conditionals` is the complete set. Setting it replaces the existing conditionals, an empty array removes them all, and leaving it out changes nothing.
+`conditionals` is the complete set. Setting it replaces the existing conditionals, an empty array removes them all (including any the SDK can't show you), and leaving it out changes nothing.
 ```typescript
 const contentType = await t4.contentTypes.get(44);
 console.log(contentType.conditionals);
@@ -428,7 +428,9 @@ await contentType.save();
 Conditionals you don't change are never lost. Ones that were already on the content type, including ones set up in the Terminalfour interface, are kept exactly as they were when you save. Only conditionals you add or change are checked. To remove one, take it out of the list.
 You can set `conditionals` in `create()` too, and refer to elements from the same call (and to `Name`). In `update()`, a conditional can refer to a field added in the same call.
 If a conditional refers to a group, list item or element that no longer exists, it reads back as `unknown (<id>)`. You can leave it in place and save, but changing it needs a valid value.
-Removing an element also removes the conditionals that depend on it.
+Removing an element also removes the conditionals that depend on it. A conditional whose `if` is the removed element is dropped, the element is taken out of every `show` list, and a conditional left with nothing to show is dropped. The same changes appear on the content type you saved. Renaming an element updates the names in `conditionals` too.
+A group is shown by name. When two groups have the same name, the conditional shows the group ID instead, so you can tell them apart. List item names are read in the client's `language` and decoded, so you can reuse a name you read.
+Saving waits until the new conditionals can be read back, so a second update straight after a conditionals change doesn't write the old ones back. With `create()`, a content type with conditionals is always read back before it is returned, even with `wait: false`, because the create response can't be used. This read is retried for `waitTimeout` (10 seconds by default). If it still fails, the error says the content type exists, so don't create it again.
 ### Validation
 The SDK checks new and changed conditionals before sending anything, and the error lists the valid choices:
 - Every element in `if` and `show` must exist on the content type.

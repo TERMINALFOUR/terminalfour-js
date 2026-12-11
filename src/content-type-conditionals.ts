@@ -1,6 +1,6 @@
 import { HttpClient } from './http-client.js';
 import { GroupResource } from './resources/group-resource.js';
-import { AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn } from './utils.js';
+import { AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, decodeHtmlEntities } from './utils.js';
 
 /** User levels a conditional can require, ordered from least to most access. */
 export const CONDITIONAL_USER_LEVELS = ['contributor', 'moderator', 'power-user', 'admin'] as const;
@@ -88,7 +88,7 @@ const ELEMENT_CONDITION_TYPE = 'ELEMENT';
 const USER_CONDITION_TYPE = 'USER';
 const GROUP_RULE = 'IN_GROUP';
 const USER_LEVEL_RULE = 'TYPE';
-const LOOKUP_LANGUAGE = 'en';
+const DEFAULT_LOOKUP_LANGUAGE = 'en';
 
 const ELEMENT_RULES = [
   { key: 'isEmpty', rule: 'EMPTY', takesValue: false },
@@ -109,15 +109,19 @@ const LIST_ELEMENT_TYPES = new Set([
   'cascading list',
 ]);
 
-/** Creates lookups that read lists and groups from the instance. */
-export function createConditionalLookups(httpClient: HttpClient): ConditionalLookups {
+/**
+ * Creates lookups that read lists and groups from the instance. List items are read in
+ * `language` (the client's configured language) and their names are decoded the way
+ * `lists.get()` decodes them, so a name read from a list can be used in a conditional.
+ */
+export function createConditionalLookups(httpClient: HttpClient, language: string = DEFAULT_LOOKUP_LANGUAGE): ConditionalLookups {
   return {
     async listItems(listId) {
       const list = await httpClient.request<{ items?: Array<{ id: number; name: string }> }>({
         method: 'GET',
-        path: `/list/${listId}/${LOOKUP_LANGUAGE}?override=false`,
+        path: `/list/${listId}/${language}?override=false`,
       });
-      return (list.items ?? []).map(({ id, name }) => ({ id, name }));
+      return (list.items ?? []).map(({ id, name }) => ({ id, name: decodeHtmlEntities(name) }));
     },
     async groups() {
       const groups = await new GroupResource(httpClient).list();
@@ -169,10 +173,17 @@ function definedKeys(trigger: object): string[] {
     .map(([key]) => key);
 }
 
-async function describeGroup(groupId: string, lookups: ConditionalLookups): Promise<string> {
+/**
+ * Names a group by its name, or by its ID when another group has the same name, because
+ * two rules for same-named groups would otherwise look identical.
+ */
+async function describeGroup(groupId: string, lookups: ConditionalLookups): Promise<string | number> {
   try {
     const groups = await lookups.groups();
-    return groups.find((group) => String(group.id) === groupId)?.name ?? unknownValue(groupId);
+    const group = groups.find((candidate) => String(candidate.id) === groupId);
+    if (!group) return unknownValue(groupId);
+    const isAmbiguous = groups.filter((candidate) => candidate.name === group.name).length > 1;
+    return isAmbiguous ? group.id : group.name;
   } catch (error) {
     debugWarn(`Failed to resolve group ${groupId} for a conditional`, error);
     return unknownValue(groupId);
@@ -418,6 +429,12 @@ async function resolveNewConditional(conditional: ContentTypeConditional, contex
   return { conditionType: USER_CONDITION_TYPE, conditionRule: USER_LEVEL_RULE, conditionValue, elements };
 }
 
+/** Options for {@link buildRawConditionals}. */
+export interface BuildConditionalsOptions {
+  /** Drop the conditionals the SDK can't represent too, because the whole set is being cleared. */
+  dropUnrepresentable?: boolean;
+}
+
 /**
  * Builds the conditionals to send to Terminalfour from the friendly ones.
  *
@@ -426,7 +443,8 @@ async function resolveNewConditional(conditional: ContentTypeConditional, contex
  * read (keeping its IDs and any value the SDK can't resolve) and is not
  * validated again. Only added or modified conditionals are validated and
  * resolved, and a conditional the SDK can't represent is always carried through.
- * A conditional is removed only by leaving it out of the list.
+ * A conditional is removed only by leaving it out of the list. When `dropUnrepresentable`
+ * is set, the ones the SDK can't represent are dropped as well.
  *
  * Returns the raw conditionals to send and the baseline to use for the next write.
  */
@@ -435,6 +453,7 @@ export async function buildRawConditionals(
   baseline: ConditionalsBaseline,
   elements: ConditionalElement[],
   lookups: ConditionalLookups,
+  options: BuildConditionalsOptions = {},
 ): Promise<{ raw: RawConditional[]; baseline: ConditionalsBaseline }> {
   assertConditionalsList(conditionals);
   const context: ResolutionContext = {
@@ -452,6 +471,136 @@ export async function buildRawConditionals(
     }
     nextBaseline.push({ key, raw: await resolveNewConditional(conditional, context) });
   }
-  nextBaseline.push(...baseline.filter((entry) => entry.key === null));
+  if (!options.dropUnrepresentable) {
+    nextBaseline.push(...baseline.filter((entry) => entry.key === null));
+  }
   return { raw: nextBaseline.map((entry) => entry.raw), baseline: nextBaseline };
+}
+
+/** An element that was removed from the content type. */
+export interface RemovedElement {
+  id: number;
+  name: string;
+}
+
+interface AdjustedConditionals {
+  conditionals: ContentTypeConditional[];
+  baseline: ConditionalsBaseline;
+}
+
+/**
+ * Applies a change to the friendly conditionals and to the baseline entries they were read
+ * from, so the two stay paired. `adjustFriendly` and `adjustRaw` return null to drop one.
+ * A baseline entry the SDK can't represent has no friendly form and only goes through `adjustRaw`.
+ */
+function adjustConditionals(
+  conditionals: ContentTypeConditional[],
+  baseline: ConditionalsBaseline,
+  adjustFriendly: (conditional: ContentTypeConditional) => ContentTypeConditional | null,
+  adjustRaw: (raw: RawConditional) => RawConditional | null,
+): AdjustedConditionals {
+  const unclaimed = baseline.filter((entry) => entry.key !== null);
+  const nextConditionals: ContentTypeConditional[] = [];
+  const nextBaseline: ConditionalsBaseline = [];
+  for (const conditional of conditionals) {
+    const matchIndex = unclaimed.findIndex((entry) => entry.key === conditionalKey(conditional));
+    const entry = matchIndex >= 0 ? unclaimed.splice(matchIndex, 1)[0] : undefined;
+    const adjusted = adjustFriendly(conditional);
+    const adjustedRaw = entry ? adjustRaw(entry.raw) : null;
+    if (!adjusted || (entry && !adjustedRaw)) continue;
+    nextConditionals.push(adjusted);
+    if (entry && adjustedRaw) nextBaseline.push({ key: conditionalKey(adjusted), raw: adjustedRaw });
+  }
+  const carriedOver = [...unclaimed, ...baseline.filter((entry) => entry.key === null)];
+  for (const entry of carriedOver) {
+    const adjustedRaw = adjustRaw(entry.raw);
+    if (adjustedRaw) nextBaseline.push({ key: entry.key, raw: adjustedRaw });
+  }
+  return { conditionals: nextConditionals, baseline: nextBaseline };
+}
+
+/**
+ * Removes what depends on elements that are being removed: a conditional whose condition
+ * element was removed is dropped, a removed element is taken out of every `show` list, and a
+ * conditional left with nothing to show is dropped. Without this the write would send the
+ * removed element's ID as a target.
+ */
+export function dropRemovedElements(
+  conditionals: ContentTypeConditional[],
+  baseline: ConditionalsBaseline,
+  removed: RemovedElement[],
+): AdjustedConditionals {
+  const removedNames = new Set(removed.map((element) => element.name));
+  const removedIds = new Set(removed.map((element) => element.id));
+  return adjustConditionals(
+    conditionals,
+    baseline,
+    (conditional) => {
+      const source = 'element' in (conditional.if ?? {}) ? (conditional.if as ElementTrigger).element : undefined;
+      if (source !== undefined && removedNames.has(source)) return null;
+      const show = conditional.show.filter((name) => !removedNames.has(name));
+      return show.length === 0 ? null : show.length === conditional.show.length ? conditional : { ...conditional, show };
+    },
+    (raw) => {
+      const sourceRemoved = raw.conditionType === ELEMENT_CONDITION_TYPE && removedIds.has(raw.conditionElement ?? NaN);
+      const elements = raw.elements.filter(({ elementId }) => !removedIds.has(elementId));
+      if (sourceRemoved || elements.length === 0) return null;
+      return elements.length === raw.elements.length ? raw : { ...raw, elements };
+    },
+  );
+}
+
+/**
+ * Applies element renames (old name to new name) to the friendly conditionals and their
+ * baseline keys. The stored form refers to elements by ID, so it is unchanged. Without this,
+ * a conditional read before the rename still names the old element and cannot be edited.
+ */
+export function renameElements(
+  conditionals: ContentTypeConditional[],
+  baseline: ConditionalsBaseline,
+  renames: Map<string, string>,
+): AdjustedConditionals {
+  if (renames.size === 0) return { conditionals, baseline };
+  const renamed = (name: string): string => renames.get(name) ?? name;
+  return adjustConditionals(
+    conditionals,
+    baseline,
+    (conditional) => {
+      const trigger = conditional.if as ConditionalTrigger;
+      const nextTrigger = 'element' in trigger ? { ...trigger, element: renamed(trigger.element) } : trigger;
+      return { if: nextTrigger, show: conditional.show.map(renamed) };
+    },
+    (raw) => raw,
+  );
+}
+
+/** True when two friendly lists hold the same conditionals, ignoring order. */
+export function sameConditionals(left: ContentTypeConditional[], right: ContentTypeConditional[]): boolean {
+  const keys = (list: ContentTypeConditional[]) => list.map(conditionalKey).sort();
+  const [leftKeys, rightKeys] = [keys(left), keys(right)];
+  return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index]);
+}
+
+function rawSignature(raw: RawConditional): string {
+  const targets = raw.elements.map(({ elementId }) => String(elementId)).sort();
+  return JSON.stringify([raw.conditionType, raw.conditionRule, String(raw.conditionElement ?? ''), raw.conditionValue ?? '', targets]);
+}
+
+/**
+ * True when a stored set holds the conditions that were written, ignoring IDs and order.
+ * A written set that refers to a new element by its temporary (negative) ID can't be
+ * compared by element, because the server replaces the ID, so only the count is compared.
+ */
+export function rawConditionalsMatch(stored: RawConditional[] | undefined, written: RawConditional[]): boolean {
+  const storedList = stored ?? [];
+  if (storedList.length !== written.length) return false;
+  if (hasTemporaryElementIds(written)) return true;
+  const signatures = (list: RawConditional[]) => list.map(rawSignature).sort();
+  const writtenSignatures = signatures(written);
+  return signatures(storedList).every((signature, index) => signature === writtenSignatures[index]);
+}
+
+/** True when a stored set still refers to a temporary (negative) element ID. */
+export function hasTemporaryElementIds(stored: RawConditional[] | undefined): boolean {
+  return (stored ?? []).some((raw) => (raw.conditionElement ?? 0) < 0 || raw.elements.some(({ elementId }) => elementId < 0));
 }

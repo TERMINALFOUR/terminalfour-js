@@ -6,10 +6,17 @@ import {
   ConditionalsBaseline,
   ContentTypeConditional,
   RawConditional,
+  RemovedElement,
+  assertConditionalsList,
   buildRawConditionals,
   conditionalsDiffer,
   createConditionalLookups,
+  dropRemovedElements,
+  hasTemporaryElementIds,
+  rawConditionalsMatch,
   readConditionals,
+  renameElements,
+  sameConditionals,
 } from '../content-type-conditionals.js';
 import { CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES, LayoutLookups, LayoutOptions, LayoutProcessor, resolveFileExtension, resolveProcessorId, resolveSyntaxId } from '../layout-lookups.js';
 
@@ -215,6 +222,27 @@ async function waitForContentTypeReadable(
   if (options?.wait === false) return;
 
   const timeout = options?.waitTimeout ?? DEFAULT_WRITE_WAIT_TIMEOUT;
+  const raw = await pollContentType(httpClient, id, predicate, timeout);
+  if (raw === undefined) {
+    debugWarn(
+      `Content type ${id} write did not become readable within ${timeout}ms ` +
+      '(issue #37 propagation). Resolving anyway — the write succeeded; a read ' +
+      'immediately after may still be stale. Pass a larger waitTimeout if this persists.',
+    );
+  }
+}
+
+/**
+ * Reads `GET /contenttype/{id}` until `predicate` accepts the response, and returns that
+ * response. Returns `undefined` when the timeout passes first. A read that fails (such as a
+ * 404 before the content type is visible) is retried until then.
+ */
+async function pollContentType(
+  httpClient: HttpClient,
+  id: number,
+  predicate: (raw: ApiContentType) => boolean,
+  timeout: number,
+): Promise<ApiContentType | undefined> {
   const deadline = Date.now() + timeout;
 
   for (;;) {
@@ -222,21 +250,11 @@ async function waitForContentTypeReadable(
     try {
       raw = await httpClient.request<ApiContentType>({ method: 'GET', path: `/contenttype/${id}` });
     } catch (error) {
-      // A transient read failure mid-poll shouldn't abort the wait — keep trying
-      // until the deadline. (Issue #40 may later add HTTP-layer retry here too.)
       debugWarn(`Settle poll read failed for content type ${id}; will retry`, error);
     }
 
-    if (raw && predicate(raw)) return;
-
-    if (Date.now() >= deadline) {
-      debugWarn(
-        `Content type ${id} write did not become readable within ${timeout}ms ` +
-        '(issue #37 propagation). Resolving anyway — the write succeeded; a read ' +
-        'immediately after may still be stale. Pass a larger waitTimeout if this persists.',
-      );
-      return;
-    }
+    if (raw && predicate(raw)) return raw;
+    if (Date.now() >= deadline) return undefined;
 
     await sleep(WRITE_WAIT_POLL_INTERVAL);
   }
@@ -744,9 +762,11 @@ export class ContentType implements ContentTypeData {
   /**
    * Conditional element rules. Assigning or editing them takes effect on `save()`,
    * which replaces the whole set. Rules read from the server and left unchanged are
-   * written back exactly as read.
+   * written back exactly as read, including rules the SDK can't represent. Assigning
+   * an empty array (or removing every rule) clears the whole set, unrepresentable
+   * rules included. Removing an element drops the rules that depend on it.
    */
-  conditionals: ContentTypeConditional[];
+  declare conditionals: ContentTypeConditional[];
   fields: Record<string, ContentTypeFieldDef>;
 
   /** Namespace for content layout operations on this content type. */
@@ -765,6 +785,10 @@ export class ContentType implements ContentTypeData {
   private _exemptSystemTypeIdsCache!: Set<number> | null;
   private readonly _validationRules!: ValidationRules;
   private _conditionalsBaseline!: ConditionalsBaseline;
+  private _conditionalList!: ContentTypeConditional[];
+  private _conditionalsAssigned!: boolean;
+  private readonly _language!: string;
+  private _removedElementNames!: Map<number, string>;
 
   constructor(
     data: ContentTypeData,
@@ -773,6 +797,7 @@ export class ContentType implements ContentTypeData {
     validationRules?: ValidationRules,
     layoutLookups?: LayoutLookups,
     conditionalsBaseline?: ConditionalsBaseline,
+    language?: string,
   ) {
     this.id = data.id;
     this.name = data.name;
@@ -782,13 +807,25 @@ export class ContentType implements ContentTypeData {
     this.sharedGroups = data.sharedGroups;
     this.primaryGroup = data.primaryGroup;
     this.directEdit = data.directEdit;
-    this.conditionals = data.conditionals ?? [];
     this.fields = data.fields;
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
     Object.defineProperty(this, '_rawData', { value: rawData ?? ({} as ApiContentType), enumerable: false, writable: true });
     Object.defineProperty(this, '_removedElementIds', { value: new Set(), enumerable: false, writable: true });
     Object.defineProperty(this, '_exemptSystemTypeIdsCache', { value: null, enumerable: false, writable: true });
     Object.defineProperty(this, '_validationRules', { value: validationRules ?? new ValidationRules(httpClient), enumerable: false });
+    Object.defineProperty(this, '_conditionalList', { value: data.conditionals ?? [], enumerable: false, writable: true });
+    Object.defineProperty(this, '_conditionalsAssigned', { value: false, enumerable: false, writable: true });
+    Object.defineProperty(this, '_language', { value: language ?? 'en', enumerable: false });
+    Object.defineProperty(this, '_removedElementNames', { value: new Map(), enumerable: false, writable: true });
+    Object.defineProperty(this, 'conditionals', {
+      enumerable: true,
+      configurable: true,
+      get: () => this._conditionalList,
+      set: (value: ContentTypeConditional[]) => {
+        this._conditionalList = value;
+        this._conditionalsAssigned = true;
+      },
+    });
     Object.defineProperty(this, '_conditionalsBaseline', {
       value: conditionalsBaseline ?? preserveUnreadConditionals(rawData?.conditionals),
       enumerable: false,
@@ -1102,6 +1139,7 @@ export class ContentType implements ContentTypeData {
     const elementId = (field as unknown as { _elementId?: number })._elementId;
     if (elementId !== undefined) {
       this._removedElementIds.add(elementId);
+      this._removedElementNames.set(elementId, field.name);
     }
     delete this.fields[fieldName];
   }
@@ -1243,7 +1281,9 @@ export class ContentType implements ContentTypeData {
     // exempt types). Runs before any mutation so nothing is persisted on failure.
     await this._guardSystemContentTypeElementChanges(rawElements);
 
-    const conditionalsWrite = await this._buildConditionalsWrite();
+    const renamedElements = this._renamedElements();
+    const conditionalsWrite = await this._buildConditionalsWrite(renamedElements);
+    const settleConditionals = this._buildConditionalsSettlePredicate(conditionalsWrite.raw);
 
     // Remove elements that were deleted via removeField()
     if (this._removedElementIds.size > 0) {
@@ -1348,11 +1388,52 @@ export class ContentType implements ContentTypeData {
     // Update raw data for next save
     this._rawData = updated as unknown as ApiContentType;
     this._conditionalsBaseline = conditionalsWrite.baseline;
+    if (!sameConditionals(this._conditionalList, conditionalsWrite.conditionals)) {
+      this._conditionalList = conditionalsWrite.conditionals;
+    }
+    this._conditionalsAssigned = false;
     this._removedElementIds.clear();
+    this._removedElementNames.clear();
 
     // Wait until the write is readable from the server (issue #37). Runs after
     // the cache invalidation so the poll reads fresh data.
-    await waitForContentTypeReadable(this._httpClient, this.id, settlePredicate, options);
+    await waitForContentTypeReadable(
+      this._httpClient,
+      this.id,
+      (fresh) => settlePredicate(fresh) && settleConditionals(fresh),
+      options,
+    );
+  }
+
+  /** Maps the old name of each element renamed since the last read to its new name. */
+  private _renamedElements(): Map<string, string> {
+    const originalById = new Map((this._rawData.contentTypeElements ?? []).map((el) => [el.id, el]));
+    const renames = new Map<string, string>();
+    for (const field of Object.values(this.fields)) {
+      const elementId = (field as unknown as { _elementId?: number })._elementId;
+      const original = elementId === undefined ? undefined : originalById.get(elementId);
+      if (original && rawElementName(original) !== field.name) {
+        renames.set(rawElementName(original), field.name);
+      }
+    }
+    return renames;
+  }
+
+  private _removedElements(): RemovedElement[] {
+    return [...this._removedElementNames].map(([id, name]) => ({ id, name }));
+  }
+
+  /**
+   * Builds a predicate that confirms the conditionals written by this save are readable.
+   * Without it a stale read, taken right after a rules-only edit, would pass and a later
+   * save would write the old rules back. Only checked when the write changes the stored
+   * set and the instance returns conditionals at all.
+   */
+  private _buildConditionalsSettlePredicate(written: RawConditional[]): (raw: ApiContentType) => boolean {
+    const previous = this._rawData.conditionals;
+    const isChangingStoredSet = previous !== undefined && !rawConditionalsMatch(previous, written);
+    if (!isChangingStoredSet) return () => true;
+    return (raw) => rawConditionalsMatch(raw.conditionals, written);
   }
 
   /**
@@ -1360,20 +1441,38 @@ export class ContentType implements ContentTypeData {
    * and not changed are sent back exactly as read; only added or modified ones are
    * validated and resolved. Changing the set on a system content type is blocked.
    */
-  private async _buildConditionalsWrite(): Promise<{ raw: RawConditional[]; baseline: ConditionalsBaseline }> {
-    const isChanging = conditionalsDiffer(this.conditionals, this._conditionalsBaseline);
+  private async _buildConditionalsWrite(
+    renamedElements: Map<string, string>,
+  ): Promise<{ raw: RawConditional[]; baseline: ConditionalsBaseline; conditionals: ContentTypeConditional[] }> {
+    const clearsEverything = this._clearsEveryConditional();
+    const isChanging = conditionalsDiffer(this.conditionals, this._conditionalsBaseline) || clearsEverything;
     if (isChanging && this._rawData.type === SYSTEM_CONTENT_TYPE) {
       throw new Error(
         `Cannot change conditionals on content type "${this.name}" because it is a system content type. ` +
         'Terminalfour does not support conditional elements on system content types.',
       );
     }
-    return buildRawConditionals(
-      this.conditionals,
-      this._conditionalsBaseline,
+    const remaining = dropRemovedElements(this.conditionals, this._conditionalsBaseline, this._removedElements());
+    const built = await buildRawConditionals(
+      remaining.conditionals,
+      remaining.baseline,
       conditionalElementsOf(this.fields),
-      createConditionalLookups(this._httpClient),
+      createConditionalLookups(this._httpClient, this._language),
+      { dropUnrepresentable: clearsEverything },
     );
+    const renamed = renameElements(remaining.conditionals, built.baseline, renamedElements);
+    return { raw: built.raw, baseline: renamed.baseline, conditionals: renamed.conditionals };
+  }
+
+  /**
+   * True when the caller emptied the conditionals, either by assigning an empty array or by
+   * removing every rule they could see. That clears the stored set, including rules the SDK
+   * can't represent. An untouched empty list leaves those rules alone.
+   */
+  private _clearsEveryConditional(): boolean {
+    assertConditionalsList(this.conditionals);
+    if (this.conditionals.length > 0) return false;
+    return this._conditionalsAssigned || conditionalsDiffer(this.conditionals, this._conditionalsBaseline);
   }
 
   /**
@@ -1434,6 +1533,7 @@ export class ContentType implements ContentTypeData {
  */
 export class ContentTypeResource {
   private readonly httpClient: HttpClient;
+  private readonly defaultLanguage: string;
   private readonly validationRules: ValidationRules;
   private typeMapPromise: Promise<Map<number, string>> | null = null;
   private typeMapExpiresAt = 0;
@@ -1446,8 +1546,9 @@ export class ContentTypeResource {
   private existingNamesExpiresAt = 0;
   private existingNamesEpoch = -1;
 
-  constructor(httpClient: HttpClient) {
+  constructor(httpClient: HttpClient, defaultLanguage = 'en') {
     this.httpClient = httpClient;
+    this.defaultLanguage = defaultLanguage;
     this.validationRules = new ValidationRules(httpClient);
     this.layoutLookups = new LayoutLookups(httpClient, CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES);
   }
@@ -1605,10 +1706,10 @@ export class ContentTypeResource {
     const { conditionals, baseline } = await readConditionals(
       raw.conditionals,
       conditionalElementsOf(result.data.fields),
-      createConditionalLookups(this.httpClient),
+      createConditionalLookups(this.httpClient, this.defaultLanguage),
     );
     result.data.conditionals = conditionals;
-    return new ContentType(result.data, this.httpClient, result.rawData, this.validationRules, this.layoutLookups, baseline);
+    return new ContentType(result.data, this.httpClient, result.rawData, this.validationRules, this.layoutLookups, baseline, this.defaultLanguage);
   }
 
   /**
@@ -1869,7 +1970,7 @@ export class ContentTypeResource {
       data.conditionals ?? [],
       [],
       conditionalElements,
-      createConditionalLookups(this.httpClient),
+      createConditionalLookups(this.httpClient, this.defaultLanguage),
     );
     const uniqueName = await this.resolveUniqueName(data.name);
 
@@ -1897,27 +1998,50 @@ export class ContentTypeResource {
     // New content type may affect cached lookups; invalidate for consistency.
     invalidateAllCaches();
 
+    const expectedNames = data.elements.map((el) => el.name);
+    const editorMap = await this.getEditorMap();
+    if (conditionals.length > 0) {
+      const createdRaw = await this.readCreatedWithConditionals(raw.id, uniqueName, expectedNames, options);
+      return this.buildContentType(createdRaw, typeMap, editorMap);
+    }
     // Wait until the new content type (with its elements) is readable from the
     // server before resolving (issue #37). Confirm the user-supplied element
     // names are present in a fresh read.
-    const expectedNames = data.elements.map((el) => el.name);
     await waitForContentTypeReadable(
       this.httpClient,
       raw.id,
       (fresh) => expectedNames.every((name) => rawHasElement(fresh, name)),
       options,
     );
-
-    const editorMap = await this.getEditorMap();
-    const createdRaw = conditionals.length > 0 ? await this.readStoredContentType(raw.id) : raw;
-    return this.buildContentType(createdRaw, typeMap, editorMap);
+    return this.buildContentType(raw, typeMap, editorMap);
   }
 
   /**
-   * Reads a content type back after creating it. The create response keeps the
-   * temporary element IDs in its conditionals, so conditionals are read from here.
+   * Reads a content type back after creating it with conditionals. The create response keeps
+   * the temporary element IDs in its conditionals, so they are read from a fresh read, which
+   * the server can answer with a 404 for a moment after the create. That read is therefore
+   * retried for `waitTimeout` even when `wait` is false. If it never succeeds the error says
+   * the content type exists, so a retry doesn't create a second one.
    */
-  private readStoredContentType(id: number): Promise<ApiContentType> {
-    return this.httpClient.request<ApiContentType>({ method: 'GET', path: `/contenttype/${id}` });
+  private async readCreatedWithConditionals(
+    id: number,
+    name: string,
+    expectedNames: string[],
+    options?: WaitOption,
+  ): Promise<ApiContentType> {
+    const timeout = options?.waitTimeout ?? DEFAULT_WRITE_WAIT_TIMEOUT;
+    const created = await pollContentType(
+      this.httpClient,
+      id,
+      (fresh) => expectedNames.every((expected) => rawHasElement(fresh, expected)) && !hasTemporaryElementIds(fresh.conditionals),
+      timeout,
+    );
+    if (!created) {
+      throw new Error(
+        `Created content type "${name}" (id ${id}) but could not read it back within ${timeout}ms. ` +
+        `It exists, so do not create it again. Fetch it with contentTypes.get(${id}) once it is readable.`,
+      );
+    }
+    return created;
   }
 }

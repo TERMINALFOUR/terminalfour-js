@@ -109,6 +109,74 @@ describe('ContentType conditionals', () => {
       expect(contentType.conditionals[0].if).toEqual({ element: 'Size', contains: 'Large' });
     });
 
+    describe('groups that share a name', () => {
+      const SHARED_NAME = 'Editors';
+      const TWO_GROUPS_SAME_NAME = {
+        groupAllowed: [31, 32].map((id) => ({ id, name: SHARED_NAME, membersCount: 1, enabled: true, ldap: false, children: [], groupChildren: [] })),
+      };
+      const groupRule = (id: number, groupId: string): RawConditional => ({
+        ...STORED_CONDITIONAL, id, conditionType: 'USER', conditionRule: 'IN_GROUP', conditionValue: groupId, conditionElement: undefined,
+      });
+      function mockSharedGroups() {
+        request.mockImplementation(async (options: { method: string; path: string }) => {
+          if (options.path === '/type/') return ELEMENT_TYPES;
+          if (options.path === '/htmlEditor') return HTML_EDITORS;
+          if (options.path === '/groupSearch') return TWO_GROUPS_SAME_NAME;
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'GET') {
+            return rawContentType({ conditionals: [groupRule(5, '31'), groupRule(6, '32')] });
+          }
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'PUT') return undefined;
+          throw new Error(`Unexpected: ${options.method} ${options.path}`);
+        });
+      }
+      it('reads each rule with its group ID instead of the shared name', async () => {
+        mockSharedGroups();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        expect(contentType.conditionals.map((conditional) => conditional.if)).toEqual([{ userInGroup: 31 }, { userInGroup: 32 }]);
+      });
+      it('keeps the second group when the first rule is removed', async () => {
+        mockSharedGroups();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals.splice(0, 1);
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([groupRule(6, '32')]);
+      });
+      it('keeps the first group when the second rule is removed', async () => {
+        mockSharedGroups();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals.splice(1, 1);
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([groupRule(5, '31')]);
+      });
+    });
+    describe('list items', () => {
+      const LANGUAGE = 'fr';
+      const ENCODED_LIST = { id: 10, name: 'Sizes', items: [{ id: 100, name: 'Tom &amp; Jerry' }, { id: 101, name: 'Large' }] };
+      const listConditional = { ...STORED_CONDITIONAL, conditionElement: 4, conditionValue: '100' };
+      function mockFrenchList() {
+        request.mockImplementation(async (options: { method: string; path: string }) => {
+          if (options.path === '/type/') return ELEMENT_TYPES;
+          if (options.path === '/htmlEditor') return HTML_EDITORS;
+          if (options.path === `/list/10/${LANGUAGE}?override=false`) return ENCODED_LIST;
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'GET') return rawContentType({ conditionals: [listConditional] });
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'PUT') return undefined;
+          throw new Error(`Unexpected: ${options.method} ${options.path}`);
+        });
+        resource = new ContentTypeResource(http, LANGUAGE);
+      }
+      it('reads the list in the client language and decodes item names', async () => {
+        mockFrenchList();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        expect(contentType.conditionals[0].if).toEqual({ element: 'Size', contains: 'Tom & Jerry' });
+      });
+      it('accepts the name it read when the conditional is changed', async () => {
+        mockFrenchList();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals.push({ if: { element: 'Size', doesNotContain: 'Tom & Jerry' }, show: ['Notes'] });
+        await contentType.save(NO_WAIT);
+        expect((putBody().conditionals as RawConditional[])[1]).toMatchObject({ conditionRule: 'NOT_CONTAINS', conditionValue: '100' });
+      });
+    });
     it('returns no conditionals when the content type has none', async () => {
       mockInstance(rawContentType({ conditionals: [] }));
       const contentType = await resource.get(CONTENT_TYPE_ID);
@@ -237,15 +305,156 @@ describe('ContentType conditionals', () => {
       expect(putBody().conditionals).toEqual(firstBody);
     });
 
-    it('keeps a stored conditional it cannot represent when the list is cleared', async () => {
-      const unrecognised = { ...STORED_CONDITIONAL, conditionRule: 'STARTS_WITH' };
-      mockInstance(rawContentType({ conditionals: [unrecognised] }));
-      const contentType = await resource.get(CONTENT_TYPE_ID);
-      contentType.conditionals = [];
-      await contentType.save(NO_WAIT);
-      expect(putBody().conditionals).toEqual([unrecognised]);
+    describe('conditionals the SDK cannot represent', () => {
+      const unrecognised = { ...STORED_CONDITIONAL, id: 6, conditionRule: 'STARTS_WITH' };
+      const hiddenOnly = () => mockInstance(rawContentType({ conditionals: [unrecognised] }));
+      it('keeps one through an unrelated save', async () => {
+        hiddenOnly();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.description = 'Changed';
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([unrecognised]);
+      });
+      it('keeps one when the others are replaced', async () => {
+        mockInstance(rawContentType({ conditionals: [STORED_CONDITIONAL, unrecognised] }));
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals = [{ if: { element: 'Title', isEmpty: true }, show: ['Size'] }];
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toContainEqual(unrecognised);
+      });
+      it('removes every conditional, including one it cannot represent, when an empty list is assigned', async () => {
+        mockInstance(rawContentType({ conditionals: [STORED_CONDITIONAL, unrecognised] }));
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals = [];
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([]);
+      });
+      it('removes one it cannot represent when update() is given an empty list', async () => {
+        hiddenOnly();
+        await resource.update(CONTENT_TYPE_ID, { conditionals: [] }, NO_WAIT);
+        expect(putBody().conditionals).toEqual([]);
+      });
+      it('removes every conditional when the last visible one is deleted from the list', async () => {
+        mockInstance(rawContentType({ conditionals: [STORED_CONDITIONAL, unrecognised] }));
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals.length = 0;
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([]);
+      });
+      it('keeps the cleared state for the next save', async () => {
+        mockInstance(rawContentType({ conditionals: [STORED_CONDITIONAL, unrecognised] }));
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals = [];
+        await contentType.save(NO_WAIT);
+        request.mockClear();
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([]);
+      });
     });
-
+    describe('removing an element', () => {
+      const removeNotes = async (conditionals: RawConditional[]) => {
+        mockInstance(rawContentType({ conditionals }));
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.removeField('Notes');
+        await contentType.save(NO_WAIT);
+        return contentType;
+      };
+      it('drops a conditional that only shows the removed element', async () => {
+        await removeNotes([STORED_CONDITIONAL]);
+        expect(putBody().conditionals).toEqual([]);
+      });
+      it('removes the dependent conditional from the returned object', async () => {
+        const contentType = await removeNotes([STORED_CONDITIONAL]);
+        expect(contentType.conditionals).toEqual([]);
+      });
+      it('takes the removed element out of the other targets of a conditional', async () => {
+        const contentType = await removeNotes([{ ...STORED_CONDITIONAL, elements: [{ id: 9, elementId: 3 }, { id: 10, elementId: 4 }] }]);
+        expect(putBody().conditionals).toEqual([{ ...STORED_CONDITIONAL, elements: [{ id: 10, elementId: 4 }] }]);
+        expect(contentType.conditionals).toEqual([{ if: { element: 'Title', contains: 'Foo' }, show: ['Size'] }]);
+      });
+      it('drops a conditional whose condition element was removed', async () => {
+        mockInstance();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.removeField('Title');
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([]);
+      });
+      it('drops a conditional it cannot represent that shows only the removed element', async () => {
+        await removeNotes([{ ...STORED_CONDITIONAL, conditionRule: 'STARTS_WITH' }]);
+        expect(putBody().conditionals).toEqual([]);
+      });
+      it('keeps the next save consistent after the removal', async () => {
+        const contentType = await removeNotes([STORED_CONDITIONAL]);
+        request.mockClear();
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([]);
+      });
+    });
+    describe('renaming an element', () => {
+      it('lets the next save edit a conditional on the renamed element', async () => {
+        mockInstance();
+        const renamed = await resource.update(CONTENT_TYPE_ID, { updateFields: [{ name: 'Title', newName: 'Headline' }] }, NO_WAIT);
+        expect(renamed.conditionals).toEqual([{ if: { element: 'Headline', contains: 'Foo' }, show: ['Notes'] }]);
+        renamed.conditionals[0].show = ['Size'];
+        request.mockClear();
+        await renamed.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([
+          { conditionType: 'ELEMENT', conditionRule: 'CONTAINS', conditionElement: 2, conditionValue: 'Foo', elements: [{ elementId: 4 }] },
+        ]);
+      });
+      it('lets the next save edit a conditional that shows the renamed element', async () => {
+        mockInstance();
+        const renamed = await resource.update(CONTENT_TYPE_ID, { updateFields: [{ name: 'Notes', newName: 'Remarks' }] }, NO_WAIT);
+        expect(renamed.conditionals[0].show).toEqual(['Remarks']);
+        renamed.conditionals[0].if = { element: 'Title', isEmpty: true };
+        request.mockClear();
+        await renamed.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([
+          { conditionType: 'ELEMENT', conditionRule: 'EMPTY', conditionElement: 2, elements: [{ elementId: 3 }] },
+        ]);
+      });
+    });
+    describe('waiting for the write to be readable', () => {
+      const SETTLE_OPTIONS = { waitTimeout: 2000 } as const;
+      const EDITED_SET: ContentTypeConditional[] = [{ if: { element: 'Title', isEmpty: true }, show: ['Size'] }];
+      const writtenSet = { conditionType: 'ELEMENT', conditionRule: 'EMPTY', conditionElement: 2, elements: [{ id: 30, elementId: 4 }] };
+      it('keeps reading until the new rules are visible after a rules-only edit', async () => {
+        let reads = 0;
+        const stale = rawContentType({ conditionals: [STORED_CONDITIONAL] });
+        const fresh = rawContentType({ conditionals: [writtenSet] });
+        request.mockImplementation(async (options: { method: string; path: string }) => {
+          if (options.path === '/type/') return ELEMENT_TYPES;
+          if (options.path === '/htmlEditor') return HTML_EDITORS;
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'PUT') return undefined;
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'GET') {
+            reads++;
+            return reads <= 3 ? stale : fresh;
+          }
+          throw new Error(`Unexpected: ${options.method} ${options.path}`);
+        });
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        reads = 0;
+        contentType.conditionals = EDITED_SET;
+        await contentType.save(SETTLE_OPTIONS);
+        expect(reads).toBe(4);
+      });
+      it('does not wait for rules when the write leaves the stored rules unchanged', async () => {
+        mockInstance();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        request.mockClear();
+        contentType.description = 'Changed';
+        await contentType.save(SETTLE_OPTIONS);
+        expect(requestsTo('GET', CONTENT_TYPE_PATH)).toHaveLength(1);
+      });
+      it('does not wait for rules on an instance that sends no conditionals', async () => {
+        mockInstance(rawContentType());
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        request.mockClear();
+        contentType.conditionals = EDITED_SET;
+        await contentType.save(SETTLE_OPTIONS);
+        expect(requestsTo('GET', CONTENT_TYPE_PATH)).toHaveLength(1);
+      });
+    });
     it('keeps stored conditionals when a content type is built without a baseline', async () => {
       mockInstance();
       const readBack = await resource.get(CONTENT_TYPE_ID);
@@ -359,6 +568,45 @@ describe('ContentType conditionals', () => {
       expect(created.conditionals).toEqual([{ if: { element: 'Title', contains: 'Foo' }, show: ['Notes'] }]);
     });
 
+    describe('reading the created content type back', () => {
+      const SHORT_WAIT = { wait: false, waitTimeout: 300 } as const;
+      const notFound = Object.assign(new Error('Not Found'), { statusCode: 404 });
+      function mockCreateWithReads(readResult: (attempt: number) => unknown) {
+        mockCreate();
+        const base = request.getMockImplementation()!;
+        let attempt = 0;
+        request.mockImplementation(async (options: { method: string; path: string }) => {
+          if (options.method === 'GET' && options.path === CREATED_PATH) return readResult(++attempt);
+          return base(options);
+        });
+      }
+      it('returns the created content type when the first read is a 404', async () => {
+        const createdRaw = rawContentType({ id: CREATED_ID, name: 'Created', alias: 'Created', conditionals: [{ ...STORED_CONDITIONAL, contentType: CREATED_ID }] });
+        mockCreateWithReads((attempt) => {
+          if (attempt === 1) throw notFound;
+          return createdRaw;
+        });
+        const created = await resource.create(createData, SHORT_WAIT);
+        expect(created.id).toBe(CREATED_ID);
+        expect(requestsTo('POST', '/contenttype')).toHaveLength(1);
+      });
+      it('keeps reading while the conditionals still hold temporary element IDs', async () => {
+        const temporary = rawContentType({ id: CREATED_ID, name: 'Created', alias: 'Created', conditionals: [{ ...STORED_CONDITIONAL, conditionElement: -5 }] });
+        const stored = rawContentType({ id: CREATED_ID, name: 'Created', alias: 'Created', conditionals: [STORED_CONDITIONAL] });
+        mockCreateWithReads((attempt) => (attempt === 1 ? temporary : stored));
+        const created = await resource.create(createData, SHORT_WAIT);
+        expect(created.conditionals).toEqual([{ if: { element: 'Title', contains: 'Foo' }, show: ['Notes'] }]);
+      });
+      it('says the content type exists when it never becomes readable', async () => {
+        mockCreateWithReads(() => {
+          throw notFound;
+        });
+        const failure = await resource.create(createData, { wait: false, waitTimeout: 120 }).catch((error: Error) => error);
+        expect(failure.message).toContain(`Created content type "Created" (id ${CREATED_ID})`);
+        expect(failure.message).toContain('do not create it again');
+        expect(requestsTo('POST', '/contenttype')).toHaveLength(1);
+      });
+    });
     it('sends no conditionals when none are given', async () => {
       mockCreate();
       await resource.create({ name: 'Created', elements: [{ name: 'Title', type: 'Plain Text' }] }, NO_WAIT);
