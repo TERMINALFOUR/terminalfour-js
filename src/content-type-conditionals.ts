@@ -522,8 +522,9 @@ function adjustConditionals(
 /**
  * Removes what depends on elements that are being removed: a conditional whose condition
  * element was removed is dropped, a removed element is taken out of every `show` list, and a
- * conditional left with nothing to show is dropped. Without this the write would send the
- * removed element's ID as a target.
+ * conditional left with nothing to show because of that is dropped. Without this the write
+ * would send the removed element's ID as a target. A conditional that had nothing to show
+ * before is left alone, so building the write rejects it instead of erasing it.
  */
 export function dropRemovedElements(
   conditionals: ContentTypeConditional[],
@@ -538,13 +539,14 @@ export function dropRemovedElements(
     (conditional) => {
       const source = 'element' in (conditional.if ?? {}) ? (conditional.if as ElementTrigger).element : undefined;
       if (source !== undefined && removedNames.has(source)) return null;
+      if (!Array.isArray(conditional.show) || conditional.show.length === 0) return conditional;
       const show = conditional.show.filter((name) => !removedNames.has(name));
       return show.length === 0 ? null : show.length === conditional.show.length ? conditional : { ...conditional, show };
     },
     (raw) => {
       const sourceRemoved = raw.conditionType === ELEMENT_CONDITION_TYPE && removedIds.has(raw.conditionElement ?? NaN);
       const elements = raw.elements.filter(({ elementId }) => !removedIds.has(elementId));
-      if (sourceRemoved || elements.length === 0) return null;
+      if (sourceRemoved || (elements.length === 0 && raw.elements.length > 0)) return null;
       return elements.length === raw.elements.length ? raw : { ...raw, elements };
     },
   );
@@ -587,14 +589,13 @@ function rawSignature(raw: RawConditional): string {
 }
 
 /**
- * True when a stored set holds the conditions that were written, ignoring IDs and order.
- * A written set that refers to a new element by its temporary (negative) ID can't be
- * compared by element, because the server replaces the ID, so only the count is compared.
+ * True when a stored set holds the conditions that were written, ignoring condition IDs and
+ * order. A written condition that refers to a new element by its temporary (negative) ID
+ * matches only after {@link resolveTemporaryElementIds} has replaced it with the stored ID.
  */
 export function rawConditionalsMatch(stored: RawConditional[] | undefined, written: RawConditional[]): boolean {
   const storedList = stored ?? [];
   if (storedList.length !== written.length) return false;
-  if (hasTemporaryElementIds(written)) return true;
   const signatures = (list: RawConditional[]) => list.map(rawSignature).sort();
   const writtenSignatures = signatures(written);
   return signatures(storedList).every((signature, index) => signature === writtenSignatures[index]);
@@ -603,4 +604,18 @@ export function rawConditionalsMatch(stored: RawConditional[] | undefined, writt
 /** True when a stored set still refers to a temporary (negative) element ID. */
 export function hasTemporaryElementIds(stored: RawConditional[] | undefined): boolean {
   return (stored ?? []).some((raw) => (raw.conditionElement ?? 0) < 0 || raw.elements.some(({ elementId }) => elementId < 0));
+}
+
+/**
+ * Replaces the temporary element IDs in a written set with the IDs the server stored them
+ * under. An ID with no entry in `storedIds` is left as it is, so the set can't match a stored
+ * set until the new element is readable.
+ */
+export function resolveTemporaryElementIds(written: RawConditional[], storedIds: Map<number, number>): RawConditional[] {
+  const stored = (id: number): number => storedIds.get(id) ?? id;
+  return written.map((raw) => ({
+    ...raw,
+    conditionElement: raw.conditionElement === undefined ? undefined : stored(raw.conditionElement),
+    elements: raw.elements.map((element) => ({ ...element, elementId: stored(element.elementId) })),
+  }));
 }
