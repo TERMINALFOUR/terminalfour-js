@@ -57,14 +57,20 @@ const newList = await t4.lists.create({
 
 ### Direct update
 
-Unknown options throw before any request is sent. Supported options: `name`, `description`, `isForcedLanguage`, `isDefaultLanguage`, `primaryGroup`, `sharedGroups`.
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `isForcedLanguage`, `isDefaultLanguage`, `primaryGroup`, `sharedGroups`, `addItems`, `updateItems`, `removeItems`.
 
 ```typescript
 await t4.lists.update(71, {
   name: 'Renamed',
   description: 'Updated',
+  removeItems: ['Small'],
+  updateItems: [{ name: 'Medium', value: 'M', selected: true }],
+  addItems: [{ name: 'Extra Large', value: 'xl' }],
 });
 ```
+
+Items are applied as removals, then updates, then additions. Each `updateItems` entry is identified by `name`.
+
 
 ### Mutable item
 
@@ -82,8 +88,11 @@ const list = await t4.lists.get(71);
 
 list.addItem({ name: 'Extra Large', value: 'xl', selected: false });
 list.removeItem('Small');
+list.updateItem({ name: 'Medium', value: 'M', selected: true });
 await list.save();
 ```
+
+The same operations are available on `t4.lists.update()` as `addItems`, `updateItems` and `removeItems`.
 
 Add `sublistId` when an item opens a sublist:
 

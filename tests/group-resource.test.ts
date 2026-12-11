@@ -242,6 +242,90 @@ describe('GroupResource', () => {
     expect(group.enabled).toBe(false);
   });
 
+  describe('update() with members', () => {
+    const GROUP_ID = 1;
+    const EXISTING_MEMBER = { id: 30, username: 'admin', firstName: 'Admin', lastName: 'User', authLevel: 0, emailAddress: 'a@b.com' };
+    const SECOND_MEMBER = { id: 31, username: 'second', firstName: 'Second', lastName: 'User', authLevel: 2, emailAddress: 's@b.com' };
+    const NEW_USER = { id: 61, username: 'editor', firstName: 'Editor', lastName: 'Person', authLevel: 2, emailAddress: 'e@b.com' };
+    const requestMock = () => http.request as ReturnType<typeof vi.fn>;
+    const putCalls = () => requestMock().mock.calls.filter(([opts]) => opts.method === 'PUT');
+    const putBody = () => putCalls()[0][0].body;
+
+    beforeEach(() => {
+      requestMock().mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'GET' && opts.path === `/group/${GROUP_ID}`) return {
+          id: GROUP_ID, name: 'Test', membersCount: 2, enabled: true, ldap: false,
+          children: [], groupChildren: [], defaultPreviewChannel: 0,
+          members: [EXISTING_MEMBER, SECOND_MEMBER],
+        };
+        if (opts.method === 'GET' && opts.path === `/user/${NEW_USER.id}`) return NEW_USER;
+        if (opts.method === 'GET') throw new Error('User not found');
+        return undefined;
+      });
+    });
+
+    async function mutableBody(change: (group: Awaited<ReturnType<typeof resource.get>>) => void) {
+      const group = await resource.get(GROUP_ID);
+      change(group);
+      await group.save();
+      const body = putBody();
+      requestMock().mockClear();
+      return body;
+    }
+
+    it('addMembers sends the same body as addMembers() followed by save()', async () => {
+      const expected = await mutableBody((group) => group.addMembers([NEW_USER.id]));
+      await resource.update(GROUP_ID, { addMembers: [NEW_USER.id] });
+      expect(putBody()).toEqual(expected);
+    });
+
+    it('removeMembers sends the same body as removeMembers() followed by save()', async () => {
+      const expected = await mutableBody((group) => group.removeMembers([SECOND_MEMBER.id]));
+      await resource.update(GROUP_ID, { removeMembers: [SECOND_MEMBER.id] });
+      expect(putBody()).toEqual(expected);
+    });
+
+    it('applies removals and additions together with property changes in one PUT', async () => {
+      await resource.update(GROUP_ID, { name: 'Renamed', addMembers: [NEW_USER.id], removeMembers: [SECOND_MEMBER.id] });
+      expect(putCalls()).toHaveLength(1);
+      expect(putBody().name).toBe('Renamed');
+      expect(putBody().members.map((m: { id: number }) => m.id)).toEqual([EXISTING_MEMBER.id, NEW_USER.id]);
+    });
+
+    it('removing and re-adding a current member keeps a single entry', async () => {
+      await resource.update(GROUP_ID, { removeMembers: [SECOND_MEMBER.id], addMembers: [SECOND_MEMBER.id] });
+      expect(putBody().members.map((m: { id: number }) => m.id)).toEqual([EXISTING_MEMBER.id, SECOND_MEMBER.id]);
+    });
+
+    it('Group.removeMembers() then addMembers() for a current member does not duplicate it', async () => {
+      const group = await resource.get(GROUP_ID);
+      group.removeMembers([SECOND_MEMBER.id]);
+      group.addMembers([SECOND_MEMBER.id]);
+      await group.save();
+      expect(putBody().members.map((m: { id: number }) => m.id)).toEqual([EXISTING_MEMBER.id, SECOND_MEMBER.id]);
+    });
+
+    it('throws for an unknown user in addMembers without writing', async () => {
+      await expect(resource.update(GROUP_ID, { addMembers: [999] })).rejects.toThrow('User not found');
+      expect(putCalls()).toHaveLength(0);
+    });
+
+    it('throws when removeMembers would leave the group empty, without writing', async () => {
+      await expect(resource.update(GROUP_ID, { removeMembers: [EXISTING_MEMBER.id, SECOND_MEMBER.id] })).rejects.toThrow('at least one member');
+      expect(putCalls()).toHaveLength(0);
+    });
+
+    it('rejects non-numeric member ids before any request', async () => {
+      await expect(resource.update(GROUP_ID, { addMembers: ['x'] as never })).rejects.toThrow('addMembers');
+      expect(requestMock()).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unsupported key', async () => {
+      await expect(resource.update(GROUP_ID, { members: [] } as never)).rejects.toThrow('members');
+      expect(requestMock()).not.toHaveBeenCalled();
+    });
+  });
+
   describe('create()', () => {
     const PLACEHOLDER_ID = 0;
     const REAL_ID = 42;

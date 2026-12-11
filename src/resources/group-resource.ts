@@ -100,13 +100,17 @@ export class Group {
     Object.defineProperty(this, '_removedMemberIds', { value: new Set(), enumerable: false, writable: true });
   }
 
-  /** Adds users to this group by ID. Takes effect on save(). */
+  /**
+   * Adds users to this group by ID. Takes effect on save().
+   * Adding a current member who was marked for removal only cancels the removal, so the member is never duplicated.
+   */
   addMembers(userIds: number[]): void {
     for (const userId of userIds) {
-      if (this.members.some((m) => m.id === userId) && !this._removedMemberIds.has(userId)) {
+      const isCurrentMember = this.members.some((m) => m.id === userId);
+      if (isCurrentMember) {
+        this._removedMemberIds.delete(userId);
         continue;
       }
-      this._removedMemberIds.delete(userId);
       this._addedMemberIds.add(userId);
     }
   }
@@ -199,11 +203,18 @@ export interface UpdateGroupData {
   description?: string;
   enabled?: boolean;
   emailAddress?: string;
+  addMembers?: number[];
+  removeMembers?: number[];
 }
 
 export const GROUP_UPDATE_OPTIONS = declareUpdateOptions<UpdateGroupData>({
-  name: true, description: true, enabled: true, emailAddress: true,
+  name: true, description: true, enabled: true, emailAddress: true, addMembers: true, removeMembers: true,
 });
+
+function assertUserIds(userIds: unknown[] | undefined, option: string): void {
+  const allValid = userIds === undefined || userIds.every((id) => Number.isInteger(id));
+  if (!allValid) throw new Error(`${option} must be an array of user ids (numbers)`);
+}
 
 export class GroupResource {
   private readonly httpClient: HttpClient;
@@ -260,11 +271,15 @@ export class GroupResource {
   /** Updates a group's properties (immutable pattern). */
   async update(id: number, data: UpdateGroupData): Promise<Group> {
     assertKnownKeys(data, GROUP_UPDATE_OPTIONS, 'groups.update()');
+    assertUserIds(data.addMembers, 'addMembers');
+    assertUserIds(data.removeMembers, 'removeMembers');
     const group = await this.get(id);
     if (data.name !== undefined) group.name = data.name;
     if (data.description !== undefined) group.description = data.description;
     if (data.enabled !== undefined) group.enabled = data.enabled;
     if (data.emailAddress !== undefined) group.emailAddress = data.emailAddress;
+    if (data.removeMembers) group.removeMembers(data.removeMembers);
+    if (data.addMembers) group.addMembers(data.addMembers);
     await group.save();
     return group;
   }
