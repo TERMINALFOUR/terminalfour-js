@@ -1,13 +1,19 @@
 import { HttpClient } from './http-client.js';
 import { TtlValue } from './utils.js';
 
-/** One option as returned by `POST /config/{page}`. Scalar options carry `value`, list options carry `valueList`. */
+/** One record of a `valueMap` option. Its values can be text, numbers or booleans. */
+export type ValueMapEntry = Readonly<Record<string, string | number | boolean>>;
+
+/**
+ * One option as returned by `POST /config/{page}`. Scalar options carry `value`, list options
+ * carry `valueList`, and map options carry `valueMap`, an array of records.
+ */
 export interface RawConfigOption {
   name: string;
   type?: string;
   value?: string;
   valueList?: Array<string | number>;
-  valueMap?: Record<string, string>;
+  valueMap?: ValueMapEntry[];
 }
 
 interface RawConfigResponse {
@@ -17,7 +23,7 @@ interface RawConfigResponse {
 export type ConfigValue = string | number | boolean | readonly string[] | readonly number[];
 
 /** A value kept under `other` with its raw name because the SDK could not place or convert it. */
-export type RawConfigValue = ConfigValue | readonly (string | number)[] | Readonly<Record<string, string>>;
+export type RawConfigValue = ConfigValue | readonly (string | number)[] | readonly ValueMapEntry[];
 
 /** The `instantPublish` group of the Preview & Publish configuration. */
 export interface InstantPublishConfig {
@@ -33,19 +39,31 @@ export interface InstantPublishConfig {
   readonly [option: string]: ConfigValue | undefined;
 }
 
-/** The `fileManagement` group of the Advanced configuration. */
-export interface FileManagementConfig {
-  readonly maximumUploadSize?: number;
-  readonly storageLocation?: string;
-  readonly [option: string]: ConfigValue | undefined;
+/** One group of Advanced options, such as `caching`. A group can hold options and subgroups. */
+export interface AdvancedGroup {
+  readonly [option: string]: ConfigValue | AdvancedGroup | undefined;
 }
 
-/** One group of Advanced options, such as `caching`. */
-export type AdvancedGroup = Readonly<Record<string, ConfigValue | undefined>>;
+/** The `fileManagement` group of the Advanced configuration. */
+export interface FileManagementConfig extends AdvancedGroup {
+  readonly maximumUploadSize?: number;
+  readonly storageLocation?: string;
+}
+
+/** The `sso.saml` subgroup of the Advanced configuration. */
+export interface SamlConfig extends AdvancedGroup {
+  readonly maxAuthenticationAge?: number;
+}
+
+/** The `sso` group of the Advanced configuration. */
+export interface SsoConfig extends AdvancedGroup {
+  readonly saml?: SamlConfig;
+}
 
 /** The Advanced configuration, by group. A group a T4 version does not have is `undefined`. */
 export interface AdvancedConfig {
   readonly fileManagement?: FileManagementConfig;
+  readonly sso?: SsoConfig;
   readonly [group: string]: AdvancedGroup | undefined;
 }
 
@@ -94,12 +112,16 @@ const NUMERIC_SUFFIX = /-(\d+)$/;
 const STRING_LIST_TYPES = new Set(['multiString']);
 const NUMBER_LIST_TYPES = new Set(['multiChannel', 'multiContentType', 'multiInteger']);
 const BY_CHANNEL_SUFFIX = 'ByChannel';
+const CHANNEL_SPECIFIC_OPTIONS = new Set(['ignoreNamesOnPublish']);
+const SDK_ROOT_GROUPS = ['other', 'advanced'];
+const SDK_ROOT_VALUE_NAMES = ['instantPublish'];
 const PATH_SEPARATOR = '\u0000';
 
 /** A dictionary with no prototype, so a server-supplied key such as `__proto__` is only ever an own key. */
 type Dict = Record<string, unknown>;
 
 interface Placement {
+  root: string;
   path: string[];
   channelSuffix: string | undefined;
 }
@@ -144,21 +166,28 @@ function convertValue(option: RawConfigOption): ConfigValue | undefined {
   }
 }
 
+/**
+ * Maps an option name to its place in the config. Only the numeric suffix of a per-channel
+ * option (`ignoreNamesOnPublish-1`) is read as a channel; any other `-n` stays part of the name.
+ */
 function placementOf(optionName: string): Placement | undefined {
-  const [root, ...rest] = optionName.split('.');
-  const channelSuffix = NUMERIC_SUFFIX.exec(optionName)?.[1];
-  const segments = rest.map((segment) => segment.replace(NUMERIC_SUFFIX, ''));
+  const [root, ...segments] = optionName.split('.');
   if (segments.length === 0) {
     return undefined;
   }
+  const leaf = segments[segments.length - 1];
+  const suffixMatch = NUMERIC_SUFFIX.exec(leaf);
+  const isChannelSpecific = suffixMatch !== null && CHANNEL_SPECIFIC_OPTIONS.has(leaf.replace(NUMERIC_SUFFIX, ''));
+  const channelSuffix = isChannelSpecific ? suffixMatch[1] : undefined;
+  const path = isChannelSpecific ? [...segments.slice(0, -1), leaf.replace(NUMERIC_SUFFIX, '')] : segments;
   if (root === ADVANCED_ROOT) {
-    return { path: [ADVANCED_ROOT, ...segments], channelSuffix };
+    return { root, path: [ADVANCED_ROOT, ...path], channelSuffix };
   }
   if (root !== PREVIEW_PUBLISH_ROOT) {
     return undefined;
   }
-  const hasFlattenedGroup = segments.length > 1 && FLATTENED_GROUPS.has(segments[0]);
-  return { path: hasFlattenedGroup ? segments.slice(1) : segments, channelSuffix };
+  const hasFlattenedGroup = path.length > 1 && FLATTENED_GROUPS.has(path[0]);
+  return { root, path: hasFlattenedGroup ? path.slice(1) : path, channelSuffix };
 }
 
 function rawValueOf(option: RawConfigOption): RawConfigValue | undefined {
@@ -175,27 +204,52 @@ function isStrictPrefix(shorter: string[], longer: string[]): boolean {
   return shorter.length < longer.length && shorter.every((segment, index) => segment === longer[index]);
 }
 
+/** The path of the per-channel map the SDK generates beside a per-channel option. */
+function byChannelPathOf(path: string[]): string[] {
+  return [...path.slice(0, -1), `${path[path.length - 1]}${BY_CHANNEL_SUFFIX}`];
+}
+
+/**
+ * True when a Preview & Publish setting would land on a property the SDK creates itself:
+ * the `other`, `advanced` and `instantPublish` containers, or anything beneath the first two.
+ */
+function claimsSdkRootProperty(placement: Placement): boolean {
+  if (placement.root !== PREVIEW_PUBLISH_ROOT) return false;
+  const [first] = placement.path;
+  return SDK_ROOT_GROUPS.includes(first) || (SDK_ROOT_VALUE_NAMES.includes(first) && placement.path.length === 1);
+}
+
 /**
  * Finds the placements that cannot be given a friendly name safely: two options that
- * share a path, a numerically suffixed option sharing a path with a plain one, or an
- * option whose path is the parent of another option's path. All of them are kept under
- * `other`, so the outcome does not depend on response order.
+ * share a path, a per-channel option sharing a path with a plain one, an option whose path is
+ * the parent of another option's path, and an option that would replace a property the SDK
+ * creates (`other`, `advanced`, `instantPublish`, or a generated `<name>ByChannel` map).
+ * All of them are kept under `other`, so the outcome does not depend on response order.
  */
 function findConflictedPaths(placed: PlacedOption[]): Set<string> {
+  const conflicted = new Set<string>();
+  const claimsOfSdkRoot = placed.filter(({ placement }) => claimsSdkRootProperty(placement));
+  claimsOfSdkRoot.forEach(({ placement }) => conflicted.add(pathKey(placement.path)));
+  const candidates = placed.filter((entry) => !claimsOfSdkRoot.includes(entry));
   const plainCount = new Map<string, number>();
   const suffixedCount = new Map<string, number>();
-  for (const { placement } of placed) {
+  for (const { placement } of candidates) {
     const counts = placement.channelSuffix === undefined ? plainCount : suffixedCount;
     const key = pathKey(placement.path);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const allPaths = [...new Map(placed.map(({ placement }) => [pathKey(placement.path), placement.path])).values()];
-  const conflicted = new Set<string>();
+  const allPaths = [...new Map(candidates.map(({ placement }) => [pathKey(placement.path), placement.path])).values()];
+  const generatedPaths = candidates
+    .filter(({ placement }) => placement.channelSuffix !== undefined)
+    .map(({ placement }) => byChannelPathOf(placement.path));
   for (const path of allPaths) {
     const key = pathKey(path);
     const plain = plainCount.get(key) ?? 0;
     const suffixed = suffixedCount.get(key) ?? 0;
     if (plain > 1 || (plain > 0 && suffixed > 0)) {
+      conflicted.add(key);
+    }
+    if (generatedPaths.some((generated) => pathKey(generated) === key || isStrictPrefix(generated, path))) {
       conflicted.add(key);
     }
     for (const other of allPaths) {

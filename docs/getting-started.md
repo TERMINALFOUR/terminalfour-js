@@ -219,7 +219,9 @@ config.advanced.fileManagement?.maximumUploadSize;  // 50000
 - An option your T4 version does not have is `undefined`.
 - Options the SDK cannot map are returned under `other`, keyed by their original names, so nothing is lost.
 - `ignoreNamesOnPublish` is stored per channel. When one channel has a list, it is returned as `ignoreNamesOnPublish`. When several channels have lists, `ignoreNamesOnPublish` is `undefined` and every list is in `ignoreNamesOnPublishByChannel`, keyed by channel ID.
-- Options whose names would collide, and options the SDK can't convert, are kept under `other` with their original names instead of failing the read.
+- Options whose names would collide, options the SDK can't convert, and options that would replace a property the SDK creates (`other`, `advanced`, `instantPublish` or `ignoreNamesOnPublishByChannel`) are kept under `other` with their original names instead of failing the read.
+- Only `ignoreNamesOnPublish-<channel>` is read as a per-channel setting. Any other name that ends in `-1`, `-2` and so on keeps that ending, for example `advanced.brand['label-1']`.
+- Advanced groups can contain subgroups, such as `config.advanced.sso?.saml?.maxAuthenticationAge`.
 - Lists of channel, content type and integer IDs are arrays of numbers.
 - If a configuration page returns something other than an options list (for example a login page), `config()` throws and the next call tries again. Nothing is cached.
 - The configuration objects have no prototype, so read them by property name and don't call `hasOwnProperty` on them.

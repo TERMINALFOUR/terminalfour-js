@@ -153,9 +153,80 @@ describe('parseInstanceConfig', () => {
     expect(result.other).toEqual({ 'previewPublish.mixed': 'a', 'previewPublish.mixed.child': 'b' });
   });
   it('keeps an option supplied as a valueMap under other with its raw name', () => {
-    const valueMap = { en: 'English' };
+    const valueMap = [{ code: 'en', name: 'English', isDefault: true, position: 1 }, { code: 'fr', name: 'French', isDefault: false, position: 2 }];
     const result = parseInstanceConfig([{ name: 'previewPublish.labels', type: 'map', valueMap }], []);
     expect(result.other).toEqual({ 'previewPublish.labels': valueMap });
+  });
+  it('keeps unrelated numeric suffixes in the name instead of treating them as channels', () => {
+    const result = parseInstanceConfig(
+      [],
+      [
+        { name: 'advanced.brand.label-1', type: 'string', value: 'first' },
+        { name: 'advanced.brand.label-2', type: 'string', value: 'second' },
+      ],
+    );
+    expect(result.advanced.brand).toEqual({ 'label-1': 'first', 'label-2': 'second' });
+  });
+  it('keeps a suffixed list that is not ignoreNamesOnPublish under its own name', () => {
+    const result = parseInstanceConfig(
+      [
+        { name: 'previewPublish.skipNames-1', type: 'multiString', valueList: ['A'] },
+        { name: 'previewPublish.skipNames-2', type: 'multiString', valueList: ['B'] },
+      ],
+      [],
+    );
+    expect(result['skipNames-1']).toEqual(['A']);
+    expect(result['skipNames-2']).toEqual(['B']);
+    expect(result.skipNames).toBeUndefined();
+  });
+  describe('names the SDK creates', () => {
+    const realAdvanced: RawConfigOption[] = [{ name: 'advanced.caching.enable', type: 'boolean', value: 'true' }];
+    it('keeps the other dictionary when a setting is called other', () => {
+      const result = parseInstanceConfig(
+        [
+          { name: 'previewPublish.other', type: 'string', value: 'custom' },
+          { name: 'previewPublish.unplaceable', type: 'multiWidget', value: 'x' },
+        ],
+        [],
+      );
+      expect(result.other).toEqual({ 'previewPublish.other': 'custom', 'previewPublish.unplaceable': 'x' });
+    });
+    it('keeps a setting nested under other in other with its raw name', () => {
+      const result = parseInstanceConfig([{ name: 'previewPublish.other.nested', type: 'string', value: 'custom' }], []);
+      expect(result.other).toEqual({ 'previewPublish.other.nested': 'custom' });
+    });
+    it('keeps the advanced settings when a Preview & Publish setting is called advanced', () => {
+      const result = parseInstanceConfig([{ name: 'previewPublish.advanced', type: 'string', value: 'custom' }], realAdvanced);
+      expect(result.advanced.caching).toEqual({ enable: true });
+      expect(result.other).toEqual({ 'previewPublish.advanced': 'custom' });
+    });
+    it('keeps the instantPublish group when a setting is called instantPublish', () => {
+      const result = parseInstanceConfig(
+        [
+          { name: 'previewPublish.instantPublish', type: 'string', value: 'custom' },
+          { name: 'previewPublish.instantPublish.enable', type: 'boolean', value: 'true' },
+        ],
+        [],
+      );
+      expect(result.instantPublish).toEqual({ enable: true });
+      expect(result.other).toEqual({ 'previewPublish.instantPublish': 'custom' });
+    });
+    it('keeps the generated per-channel map when a setting has its name', () => {
+      const result = parseInstanceConfig(
+        [
+          { name: 'previewPublish.ignoreNamesOnPublish-1', type: 'multiString', valueList: ['A'] },
+          { name: 'previewPublish.ignoreNamesOnPublish-5', type: 'multiString', valueList: ['B'] },
+          { name: 'previewPublish.ignoreNamesOnPublishByChannel', type: 'string', value: 'custom' },
+        ],
+        [],
+      );
+      expect(result.ignoreNamesOnPublishByChannel).toEqual({ 1: ['A'], 5: ['B'] });
+      expect(result.other).toEqual({ 'previewPublish.ignoreNamesOnPublishByChannel': 'custom' });
+    });
+  });
+  it('places nested advanced groups', () => {
+    const result = parseInstanceConfig([], [{ name: 'advanced.sso.saml.maxAuthenticationAge', type: 'integer', value: '3600' }]);
+    expect(result.advanced.sso!.saml!.maxAuthenticationAge).toBe(3600);
   });
   it.each([
     ['preview and publish', 'previewPublish.__proto__.polluted'],
