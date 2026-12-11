@@ -639,6 +639,22 @@ export function normaliseBaseUrl(baseUrl: string): string {
 }
 
 
+/** Upper bound (exclusive) for the temporary IDs given to new elements before the server assigns real ones. */
+const TEMPORARY_ID_RANGE = 1_000_000;
+
+/**
+ * Returns a random temporary ID for a new element: strictly negative, so it can't be taken for
+ * a stored ID (or for zero), and different from every ID in `taken`.
+ */
+export function createTemporaryId(taken: Iterable<number> = []): number {
+  const used = new Set(taken);
+  let id = -(1 + Math.floor(Math.random() * TEMPORARY_ID_RANGE));
+  while (used.has(id)) {
+    id -= 1;
+  }
+  return id;
+}
+
 /** Default cache TTL in milliseconds (5 minutes) */
 export const DEFAULT_CACHE_TTL = 5 * 60 * 1000;
 

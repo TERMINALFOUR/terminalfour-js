@@ -459,6 +459,29 @@ describe('ContentType conditionals', () => {
           { conditionType: 'ELEMENT', conditionRule: 'CONTAINS', conditionElement: 2, conditionValue: 'Foo', elements: [{ elementId: 4 }] },
         ]);
       });
+      it('resolves a name that a new element reuses against the final fields', async () => {
+        mockInstance();
+        const edited: ContentTypeConditional[] = [{ if: { element: 'Headline', isNotEmpty: true }, show: ['Title'] }];
+        await resource.update(
+          CONTENT_TYPE_ID,
+          { updateFields: [{ name: 'Title', newName: 'Headline' }], addFields: [{ name: 'Title', type: 'Plain Text' }], conditionals: edited },
+          NO_WAIT,
+        );
+        const [conditional] = putBody().conditionals as RawConditional[];
+        expect(conditional.conditionElement).toBe(2);
+        expect(conditional.elements[0].elementId).toBeLessThan(0);
+      });
+      it('still renames an inherited conditional when a new element reuses the old name', async () => {
+        mockInstance();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.fields.Title.name = 'Headline';
+        contentType.fields.Headline = contentType.fields.Title;
+        delete contentType.fields.Title;
+        await contentType.addField({ name: 'Title', type: 'Plain Text' });
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([STORED_CONDITIONAL]);
+        expect(contentType.conditionals).toEqual([{ if: { element: 'Headline', contains: 'Foo' }, show: ['Notes'] }]);
+      });
       it('lets the next save edit a conditional that shows the renamed element', async () => {
         mockInstance();
         const renamed = await resource.update(CONTENT_TYPE_ID, { updateFields: [{ name: 'Notes', newName: 'Remarks' }] }, NO_WAIT);
@@ -715,6 +738,28 @@ describe('ContentType conditionals', () => {
         const created = await resource.create(createData, SHORT_WAIT);
         expect(created.id).toBe(CREATED_ID);
         expect(created.conditionals).toEqual([]);
+      });
+      it('gives new elements distinct negative IDs and reads the rule back when the random number is tiny', async () => {
+        vi.spyOn(Math, 'random').mockReturnValue(0.0000005);
+        mockCreate();
+        const created = await resource.create(createData, SHORT_WAIT);
+        const elementIds = (postBody().contentTypeElements as Array<{ id: number }>).map((element) => element.id).filter((id) => id !== 1);
+        expect(new Set(elementIds).size).toBe(elementIds.length);
+        expect(Math.max(...elementIds)).toBeLessThan(0);
+        expect(created.conditionals).toEqual([{ if: { element: 'Title', isNotEmpty: true }, show: ['Notes'] }]);
+        vi.restoreAllMocks();
+      });
+      it('gives an added field a negative ID that differs from the existing ones when the random number is zero', async () => {
+        mockInstance();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        vi.spyOn(Math, 'random').mockReturnValue(0);
+        await contentType.addField({ name: 'First', type: 'Plain Text' });
+        await contentType.addField({ name: 'Second', type: 'Plain Text' });
+        vi.restoreAllMocks();
+        const ids = ['First', 'Second'].map((name) => (contentType.fields[name] as unknown as { _elementId: number })._elementId);
+        expect(ids[0]).toBeLessThan(0);
+        expect(ids[1]).toBeLessThan(0);
+        expect(ids[0]).not.toBe(ids[1]);
       });
       it('says the content type exists when it never becomes readable', async () => {
         mockCreate(() => {

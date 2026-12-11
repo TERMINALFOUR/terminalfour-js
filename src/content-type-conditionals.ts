@@ -491,12 +491,13 @@ interface AdjustedConditionals {
 /**
  * Applies a change to the friendly conditionals and to the baseline entries they were read
  * from, so the two stay paired. `adjustFriendly` and `adjustRaw` return null to drop one.
+ * `adjustFriendly` is told whether the conditional is unchanged from what was read (inherited).
  * A baseline entry the SDK can't represent has no friendly form and only goes through `adjustRaw`.
  */
 function adjustConditionals(
   conditionals: ContentTypeConditional[],
   baseline: ConditionalsBaseline,
-  adjustFriendly: (conditional: ContentTypeConditional) => ContentTypeConditional | null,
+  adjustFriendly: (conditional: ContentTypeConditional, isInherited: boolean) => ContentTypeConditional | null,
   adjustRaw: (raw: RawConditional) => RawConditional | null,
 ): AdjustedConditionals {
   const unclaimed = baseline.filter((entry) => entry.key !== null);
@@ -505,7 +506,7 @@ function adjustConditionals(
   for (const conditional of conditionals) {
     const matchIndex = unclaimed.findIndex((entry) => entry.key === conditionalKey(conditional));
     const entry = matchIndex >= 0 ? unclaimed.splice(matchIndex, 1)[0] : undefined;
-    const adjusted = adjustFriendly(conditional);
+    const adjusted = adjustFriendly(conditional, entry !== undefined);
     const adjustedRaw = entry ? adjustRaw(entry.raw) : null;
     if (!adjusted || (entry && !adjustedRaw)) continue;
     nextConditionals.push(adjusted);
@@ -556,18 +557,23 @@ export function dropRemovedElements(
  * Applies element renames (old name to new name) to the friendly conditionals and their
  * baseline keys. The stored form refers to elements by ID, so it is unchanged. Without this,
  * a conditional read before the rename still names the old element and cannot be edited.
+ *
+ * Only references the caller inherited are renamed unconditionally. In a conditional the caller
+ * added or changed, a name that is an element of the final content type (`finalNames`) means that
+ * element, so an old name reused by a new element isn't rewritten to the renamed one.
  */
 export function renameElements(
   conditionals: ContentTypeConditional[],
   baseline: ConditionalsBaseline,
   renames: Map<string, string>,
+  finalNames: ReadonlySet<string> = new Set(),
 ): AdjustedConditionals {
   if (renames.size === 0) return { conditionals, baseline };
-  const renamed = (name: string): string => renames.get(name) ?? name;
   return adjustConditionals(
     conditionals,
     baseline,
-    (conditional) => {
+    (conditional, isInherited) => {
+      const renamed = (name: string): string => (!isInherited && finalNames.has(name) ? name : renames.get(name) ?? name);
       const trigger = conditional.if as ConditionalTrigger;
       const nextTrigger = 'element' in trigger ? { ...trigger, element: renamed(trigger.element) } : trigger;
       return { if: nextTrigger, show: conditional.show.map(renamed) };

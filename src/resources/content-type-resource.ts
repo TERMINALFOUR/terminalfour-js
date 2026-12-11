@@ -1,6 +1,6 @@
 import { HttpClient } from '../http-client.js';
 import { ContentTypeData, ContentTypeFieldDef, ContentTypeSummary, WaitOption } from '../types.js';
-import { decodeHtmlEntities, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, DEFAULT_CACHE_TTL, DEFAULT_WRITE_WAIT_TIMEOUT, WRITE_WAIT_POLL_INTERVAL, sleep, getCacheEpoch, invalidateAllCaches, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, defaultMaxSizeForType, extractMaxLength, assertMaxLength, TtlValue, ValidationRuleSet, RawPrimaryGroup } from '../utils.js';
+import { createTemporaryId, decodeHtmlEntities, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, DEFAULT_CACHE_TTL, DEFAULT_WRITE_WAIT_TIMEOUT, WRITE_WAIT_POLL_INTERVAL, sleep, getCacheEpoch, invalidateAllCaches, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, defaultMaxSizeForType, extractMaxLength, assertMaxLength, TtlValue, ValidationRuleSet, RawPrimaryGroup } from '../utils.js';
 import {
   ConditionalElement,
   ConditionalsBaseline,
@@ -1076,7 +1076,7 @@ export class ContentType implements ContentTypeData {
     }
 
     // Generate a negative random ID for the new element (API convention for new items)
-    const newElementId = -Math.floor(Math.random() * 1000000);
+    const newElementId = createTemporaryId(this._elementIdsInUse());
 
     // Determine the next sequence number
     const existingElements = this._rawData.contentTypeElements ?? [];
@@ -1440,6 +1440,16 @@ export class ContentType implements ContentTypeData {
     return renames;
   }
 
+  /** Every element ID this content type already uses, stored or temporary, so a new one can avoid them. */
+  private _elementIdsInUse(): number[] {
+    const stored = (this._rawData.contentTypeElements ?? []).flatMap((el) => (el.id === undefined ? [] : [el.id]));
+    const added = Object.values(this.fields).flatMap((field) => {
+      const elementId = (field as unknown as { _elementId?: number })._elementId;
+      return elementId === undefined ? [] : [elementId];
+    });
+    return [...stored, ...added];
+  }
+
   private _removedElements(): RemovedElement[] {
     return [...this._removedElementNames].map(([id, name]) => ({ id, name }));
   }
@@ -1488,7 +1498,8 @@ export class ContentType implements ContentTypeData {
       );
     }
     const remaining = dropRemovedElements(this.conditionals, this._conditionalsBaseline, this._removedElements());
-    const renamed = renameElements(remaining.conditionals, remaining.baseline, renamedElements);
+    const finalElementNames = new Set(Object.values(this.fields).map((field) => field.name));
+    const renamed = renameElements(remaining.conditionals, remaining.baseline, renamedElements, finalElementNames);
     const built = await buildRawConditionals(
       renamed.conditionals,
       renamed.baseline,
@@ -1949,7 +1960,7 @@ export class ContentTypeResource {
         throw new Error(`Element "${el.name}" is type "${el.type}" — editor is only valid for HTML elements`);
       }
 
-      const elId = -Math.floor(Math.random() * 1000000);
+      const elId = createTemporaryId(conditionalElements.map((element) => element.id));
 
       const elDef: Record<string, unknown> = {
         id: elId,
