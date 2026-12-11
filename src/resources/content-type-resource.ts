@@ -15,7 +15,6 @@ import {
   hasTemporaryElementIds,
   rawConditionalsMatch,
   readConditionals,
-  renameElements,
   resolveTemporaryElementIds,
   sameConditionals,
 } from '../content-type-conditionals.js';
@@ -1498,16 +1497,14 @@ export class ContentType implements ContentTypeData {
       );
     }
     const remaining = dropRemovedElements(this.conditionals, this._conditionalsBaseline, this._removedElements());
-    const finalElementNames = new Set(Object.values(this.fields).map((field) => field.name));
-    const renamed = renameElements(remaining.conditionals, remaining.baseline, renamedElements, finalElementNames);
     const built = await buildRawConditionals(
-      renamed.conditionals,
-      renamed.baseline,
+      remaining.conditionals,
+      remaining.baseline,
       conditionalElementsOf(this.fields),
       createConditionalLookups(this._httpClient, this._language),
-      { dropUnrepresentable: replacesHidden },
+      { dropUnrepresentable: replacesHidden, renames: renamedElements },
     );
-    return { raw: built.raw, baseline: built.baseline, conditionals: renamed.conditionals };
+    return { raw: built.raw, baseline: built.baseline, conditionals: built.conditionals };
   }
 
   /**
@@ -1522,11 +1519,12 @@ export class ContentType implements ContentTypeData {
   }
 
   /**
-   * Builds a predicate that confirms this save's changes are readable from the
-   * server. Captures added element names, renamed-to names, and removed element
-   * names from the current pending state (must be called before `_rawData` is
-   * overwritten). The returned predicate passes when every added/renamed element
-   * is present and every removed element is absent in a fresh read.
+   * Builds a predicate that confirms this save's changes are readable from the server. It
+   * checks elements by identity, not by name alone, so a name that is reused still settles:
+   * an added element is a new element (an ID that wasn't there) with that name, a renamed
+   * element is the same ID under its new name, and a removed element is its ID gone. Must be
+   * called before `_rawData` is overwritten. Property-only changes (description, maxSize, etc.)
+   * have no element signal, so a single successful read confirms the write landed.
    */
   private _buildSettlePredicate(): (raw: ApiContentType) => boolean {
     const originalElements = (this._rawData.contentTypeElements ?? []) as ApiContentTypeElement[];
@@ -1535,40 +1533,30 @@ export class ContentType implements ContentTypeData {
       if (el.id !== undefined) originalById.set(el.id, el);
     }
 
-    const expectedPresent = new Set<string>();
-    const expectedAbsent = new Set<string>();
-
+    const addedNames: string[] = [];
+    const renamedElements: Array<{ id: number; name: string }> = [];
     for (const field of Object.values(this.fields)) {
       const elementId = (field as unknown as { _elementId?: number })._elementId;
-      // New field (negative/unknown id) → must become present.
       if (elementId === undefined || elementId < 0 || !originalById.has(elementId)) {
-        expectedPresent.add(field.name);
-        continue;
-      }
-      // Existing field: detect a rename against its original name.
-      const originalName = rawElementName(originalById.get(elementId)!);
-      if (originalName !== field.name) {
-        expectedPresent.add(field.name);
-        expectedAbsent.add(originalName);
+        addedNames.push(field.name);
+      } else if (rawElementName(originalById.get(elementId)!) !== field.name) {
+        renamedElements.push({ id: elementId, name: field.name });
       }
     }
+    const removedIds = [...this._removedElementIds].filter((id) => originalById.has(id));
+    const storedIds = new Set([...originalById.keys()].filter((id) => id > 0));
 
-    // Removed elements → must become absent.
-    for (const id of this._removedElementIds) {
-      const el = originalById.get(id);
-      if (el) expectedAbsent.add(rawElementName(el));
-    }
-
-    // Property-only changes (description, maxSize, etc.) have no element-presence
-    // signal; a single successful read is enough to confirm the write landed.
     return (raw: ApiContentType): boolean => {
-      for (const name of expectedPresent) {
-        if (!rawHasElement(raw, name)) return false;
-      }
-      for (const name of expectedAbsent) {
-        if (rawHasElement(raw, name)) return false;
-      }
-      return true;
+      const stored = (raw.contentTypeElements ?? []) as ApiContentTypeElement[];
+      const storedById = new Map(stored.map((el) => [el.id, el]));
+      const hasNewElementNamed = (name: string) => stored.some((el) => !storedIds.has(el.id as number) && rawElementName(el) === name);
+      const isRenamed = ({ id, name }: { id: number; name: string }) => {
+        const el = storedById.get(id);
+        return el !== undefined && rawElementName(el) === name;
+      };
+      return addedNames.every(hasNewElementNamed)
+        && renamedElements.every(isRenamed)
+        && removedIds.every((id) => !storedById.has(id));
     };
   }
 }

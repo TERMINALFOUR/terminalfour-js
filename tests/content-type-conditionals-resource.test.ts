@@ -482,6 +482,80 @@ describe('ContentType conditionals', () => {
         expect(putBody().conditionals).toEqual([STORED_CONDITIONAL]);
         expect(contentType.conditionals).toEqual([{ if: { element: 'Headline', contains: 'Foo' }, show: ['Notes'] }]);
       });
+      describe('when a new element takes the old name', () => {
+        async function renameTitleAndAddNewTitle() {
+          mockInstance();
+          const contentType = await resource.get(CONTENT_TYPE_ID);
+          contentType.fields.Title.name = 'Headline';
+          contentType.fields.Headline = contentType.fields.Title;
+          delete contentType.fields.Title;
+          await contentType.addField({ name: 'Title', type: 'Plain Text' });
+          return contentType;
+        }
+        it('keeps the original trigger when only the target of a read conditional changes', async () => {
+          const contentType = await renameTitleAndAddNewTitle();
+          contentType.conditionals[0].show = ['Size'];
+          await contentType.save(NO_WAIT);
+          expect(putBody().conditionals).toEqual([
+            { conditionType: 'ELEMENT', conditionRule: 'CONTAINS', conditionElement: 2, conditionValue: 'Foo', elements: [{ elementId: 4 }] },
+          ]);
+          expect(contentType.conditionals).toEqual([{ if: { element: 'Headline', contains: 'Foo' }, show: ['Size'] }]);
+        });
+        it('uses the new element when the same words are assigned explicitly', async () => {
+          const contentType = await renameTitleAndAddNewTitle();
+          contentType.conditionals = [{ if: { element: 'Title', contains: 'Foo' }, show: ['Notes'] }];
+          await contentType.save(NO_WAIT);
+          const [conditional] = putBody().conditionals as RawConditional[];
+          expect(conditional.conditionElement).toBeLessThan(0);
+          expect(conditional.elements).toEqual([{ elementId: 3 }]);
+        });
+        it('keeps the original trigger of an unchanged read conditional', async () => {
+          const contentType = await renameTitleAndAddNewTitle();
+          await contentType.save(NO_WAIT);
+          expect(putBody().conditionals).toEqual([STORED_CONDITIONAL]);
+          expect(contentType.conditionals).toEqual([{ if: { element: 'Headline', contains: 'Foo' }, show: ['Notes'] }]);
+        });
+        it('settles on the first read when the stored fields and rule have the new identities', async () => {
+          const NEW_TITLE_ID = 9;
+          const existing = rawContentType({ conditionals: [STORED_CONDITIONAL] });
+          const afterWrite = rawContentType({
+            conditionals: [{ conditionType: 'ELEMENT', conditionRule: 'NOT_EMPTY', conditionElement: 2, elements: [{ id: 30, elementId: NEW_TITLE_ID }] }],
+            contentTypeElements: [
+              rawElement(1, 'Name'),
+              { ...rawElement(2, 'Title'), alias: 'Headline' },
+              rawElement(3, 'Notes'),
+              rawElement(4, 'Size', 7, 10),
+              { ...rawElement(NEW_TITLE_ID, 'Title_9'), alias: 'Title' },
+            ],
+          });
+          let written = false;
+          let readsAfterWrite = 0;
+          request.mockImplementation(async (options: { method: string; path: string }) => {
+            if (options.path === '/type/') return ELEMENT_TYPES;
+            if (options.path === '/htmlEditor') return HTML_EDITORS;
+            if (options.path === CONTENT_TYPE_PATH && options.method === 'PUT') {
+              written = true;
+              return undefined;
+            }
+            if (options.path === CONTENT_TYPE_PATH && options.method === 'GET') {
+              if (!written) return existing;
+              readsAfterWrite++;
+              return afterWrite;
+            }
+            throw new Error(`Unexpected: ${options.method} ${options.path}`);
+          });
+          await resource.update(
+            CONTENT_TYPE_ID,
+            {
+              updateFields: [{ name: 'Title', newName: 'Headline' }],
+              addFields: [{ name: 'Title', type: 'Plain Text' }],
+              conditionals: [{ if: { element: 'Headline', isNotEmpty: true }, show: ['Title'] }],
+            },
+            { waitTimeout: 2000 },
+          );
+          expect(readsAfterWrite).toBe(1);
+        });
+      });
       it('lets the next save edit a conditional that shows the renamed element', async () => {
         mockInstance();
         const renamed = await resource.update(CONTENT_TYPE_ID, { updateFields: [{ name: 'Notes', newName: 'Remarks' }] }, NO_WAIT);
