@@ -1102,6 +1102,69 @@ describe('MediaResource', () => {
       expect(item.categories).toEqual(rawMediaResponse.categories);
       expect(item.fields['Photo Credit']).toBe('Jane Smith');
     });
+    it('sends a URL assigned to a field as its string', async () => {
+      const CREDIT_URL = 'https://example.com/credit';
+      const requests = stubServer({ before: rawMediaResponse, after: rawMediaResponse });
+      const item = await resource.get(10928);
+      item.fields['Photo Credit'] = new URL(CREDIT_URL);
+      await item.save();
+      const sentElements = JSON.parse(savePosts(requests)[0].formData!.get('elements') as string);
+      expect(sentElements['Photo Credit#14:1']).toBe(CREDIT_URL);
+    });
+    it('keeps a URL field edited while the re-read is pending', async () => {
+      const CREDIT_AT_SAVE = 'https://example.com/first';
+      const CREDIT_DURING_SAVE = 'https://example.com/second';
+      let item!: Awaited<ReturnType<typeof resource.get>>;
+      const requests = stubServer({
+        before: rawMediaResponse,
+        after: rawMediaResponse,
+        duringReread: () => { item.fields['Photo Credit'] = new URL(CREDIT_DURING_SAVE); },
+      });
+      item = await resource.get(10928);
+      item.fields['Photo Credit'] = new URL(CREDIT_AT_SAVE);
+      await item.save();
+      await item.save();
+      const secondElements = JSON.parse(savePosts(requests)[1].formData!.get('elements') as string);
+      expect(secondElements['Photo Credit#14:1']).toBe(CREDIT_DURING_SAVE);
+    });
+    it('uploads the file and filename it held when save() started when the caller edits the same object', async () => {
+      const FIRST_NAME = 'first.gif';
+      const SECOND_NAME = 'second.gif';
+      const selection = { file: new Blob(['first bytes']), filename: FIRST_NAME };
+      const requests = stubServer({ before: rawMediaResponse, after: STORED_BINARY_AFTER_SAVE });
+      const item = await resource.get(10928);
+      item.file = selection;
+      const saving = item.save();
+      selection.file = new Blob(['second bytes']);
+      selection.filename = SECOND_NAME;
+      await saving;
+      const uploaded = savePosts(requests)[0].formData!.get('file') as File;
+      expect(uploaded.name).toBe(FIRST_NAME);
+      expect(await uploaded.text()).toBe('first bytes');
+      expect(item.file).toBe(selection);
+      await item.save();
+      const nextUpload = savePosts(requests)[1].formData!.get('file') as File;
+      expect(nextUpload.name).toBe(SECOND_NAME);
+      expect(await nextUpload.text()).toBe('second bytes');
+    });
+    it('clears file after saving when the caller did not change the selection', async () => {
+      stubServer({ before: rawMediaResponse, after: STORED_BINARY_AFTER_SAVE });
+      const item = await resource.get(10928);
+      item.file = { file: new Blob(['gif']), filename: 'dog.gif' };
+      await item.save();
+      expect(item.file).toBeNull();
+    });
+    it('rejects a re-read whose elements is an array and keeps the media type and fields', async () => {
+      const requests = stubServer({ before: rawMediaResponse, after: { ...rawMediaResponse, elements: [] } });
+      const item = await resource.get(10928);
+      const failure = await item.save().catch((error: Error) => error);
+      expect(failure.message).toContain('saved but could not be re-read');
+      expect(item.mediaTypeId).toBe(1);
+      expect(item.fields['Photo Credit']).toBe('Jane Smith');
+      item.description = 'description only';
+      await item.save().catch(() => undefined);
+      expect(savePosts(requests)[1].formData!.get('type')).toBe('1');
+    });
     it('surfaces a failed re-read with the original error as cause', async () => {
       const rereadError = new Error('server unavailable');
       stubServer({ before: rawMediaResponse, after: rawMediaResponse, rereadError });

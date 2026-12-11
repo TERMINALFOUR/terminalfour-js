@@ -43,11 +43,23 @@ export interface RawMediaDTO {
 
 /** Resolves a media type id to its name. Supplied by `MediaResource` so its cached type list is reused. */
 export type MediaTypeNameLookup = (mediaTypeId: number) => Promise<string>;
+/** The file and filename a caller selected, read once so a later edit to the caller's object can't split them. */
+interface FileSelection {
+  source: string | Blob;
+  filename: string;
+}
+
+/** The caller's file input, and what it held when `save()` started. */
+interface SentFile {
+  input: MediaFileInput;
+  selection: FileSelection;
+}
+
 /**
  * The user-editable values of a media item at the moment `save()` started. The request is
  * built from this copy, and the refresh compares against it, so both describe exactly what
- * was sent. `fields` is a deep copy, because an in-place edit such as `push()` would
- * otherwise change the snapshot too.
+ * was sent. `fields` holds the JSON values the request sends, copied, because an in-place
+ * edit such as `push()` would otherwise change the snapshot too.
  */
 interface SentState {
   name: string;
@@ -56,7 +68,7 @@ interface SentState {
   syntaxType: string | null;
   mediaTypeId: number;
   fields: Record<string, unknown>;
-  file: MediaFileInput | null;
+  file: SentFile | null;
 }
 
 /** What the caller changed on a media item while `save()` was running. */
@@ -67,6 +79,23 @@ interface EditsDuringSave {
 }
 /** Accepted file input for replacing a media file */
 export type MediaFileInput = FileInput;
+
+function selectFile(input: MediaFileInput): FileSelection {
+  const source = typeof input === 'object' && !(input instanceof Blob) && 'file' in input
+    ? (input as { file: string | Blob }).file
+    : input as string | Blob;
+  return { source, filename: deriveFilename(input) };
+}
+
+function isSameSelection(left: FileSelection, right: FileSelection): boolean {
+  return left.source === right.source && left.filename === right.filename;
+}
+
+/** The value `JSON.stringify` sends for `value`, so a snapshot and a comparison see what the request carries. */
+function toJsonValue(value: unknown): unknown {
+  const json = JSON.stringify(value);
+  return json === undefined ? undefined : JSON.parse(json);
+}
 
 /** Maps syntax type IDs to friendly names */
 const SYNTAX_TYPE_MAP: Record<number, string> = {
@@ -189,12 +218,8 @@ export class MediaItem {
 
     // If replacing the file, resolve it and recalculate media type + syntax
     if (hasFileReplacement) {
-      const fileInput = sent.file!;
-      const rawFile = typeof fileInput === 'object' && !(fileInput instanceof Blob) && 'file' in fileInput
-        ? (fileInput as { file: string | Blob }).file
-        : fileInput as string | Blob;
-      resolvedBlob = await resolveFileToBlob(rawFile);
-      resolvedFilename = deriveFilename(fileInput);
+      resolvedBlob = await resolveFileToBlob(sent.file!.selection.source);
+      resolvedFilename = sent.file!.selection.filename;
 
       // Recalculate media type from the new file's extension
       const ext = resolvedFilename.lastIndexOf('.') >= 0
@@ -254,10 +279,15 @@ export class MediaItem {
       formData,
     });
 
-    if (this.file === sent.file) {
+    if (this.hasStillSelected(sent.file)) {
       this.file = null;
     }
     await this.refreshFromServer(sent);
+  }
+
+  /** True when `file` still holds the file `save()` submitted, not another file or an edited copy of the same object. */
+  private hasStillSelected(submitted: SentFile | null): boolean {
+    return submitted !== null && this.file === submitted.input && isSameSelection(selectFile(this.file), submitted.selection);
   }
 
   private captureSentState(): SentState {
@@ -267,8 +297,8 @@ export class MediaItem {
       content: this.content,
       syntaxType: this.syntaxType,
       mediaTypeId: this.mediaTypeId,
-      fields: structuredClone(this.fields),
-      file: this.file,
+      fields: Object.fromEntries(Object.entries(this.fields).map(([key, value]) => [key, toJsonValue(value)])),
+      file: this.file === null ? null : { input: this.file, selection: selectFile(this.file) },
     };
   }
 
@@ -299,7 +329,7 @@ export class MediaItem {
   }
 
   /**
-   * Throws unless `raw` is this media item with every value the refresh assigns, so a
+   * Throws unless `raw` is this media item with every value the refresh assigns, with `elements` as a map of named fields, so a
    * truncated response can't clear the categories or fields and leave an item that can't be saved.
    */
   private assertIsCompleteCopyOfThisItem(raw: unknown): asserts raw is RawMediaDTO {
@@ -313,7 +343,7 @@ export class MediaItem {
     const isComplete = typeof candidate.name === 'string'
       && typeof candidate.version === 'string'
       && typeof candidate.status === 'number'
-      && typeof candidate.elements === 'object' && candidate.elements !== null
+      && typeof candidate.elements === 'object' && candidate.elements !== null && !Array.isArray(candidate.elements)
       && hasCategories;
     if (!isComplete) {
       throw new Error(`the response for media item ${this.id} is missing its name, version, status, categories or elements`);
@@ -326,7 +356,7 @@ export class MediaItem {
     if (this.syntaxType !== sent.syntaxType) values.syntaxType = this.syntaxType;
     if (this.mediaTypeId !== sent.mediaTypeId) values.mediaTypeId = this.mediaTypeId;
     const changedFields = Object.fromEntries(
-      Object.entries(this.fields).filter(([key, value]) => !(key in sent.fields) || !isDeepEqual(value, sent.fields[key])),
+      Object.entries(this.fields).filter(([key, value]) => !(key in sent.fields) || !isDeepEqual(toJsonValue(value), sent.fields[key])),
     );
     const removedFields = Object.keys(sent.fields).filter((key) => !(key in this.fields));
     return { values, changedFields, removedFields };
