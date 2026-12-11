@@ -112,6 +112,21 @@ export class List {
     this.items[data.name] = mapped;
   }
 
+  /**
+   * Changes an existing item's value, selected state or sublist, keeping its id and position.
+   * The name identifies the item and cannot be changed. A `sublistId` of 0 clears the sublist.
+   * Takes effect on save().
+   */
+  updateItem(changes: UpdateListItemData): void {
+    const item = this.items[changes.name];
+    if (!item) throw new Error(`List item "${changes.name}" not found`);
+    if (changes.value !== undefined) item.value = changes.value;
+    if (changes.selected !== undefined) item.selected = changes.selected;
+    if (changes.sublistId === undefined) return;
+    if (changes.sublistId) item.sublistId = changes.sublistId;
+    else delete item.sublistId;
+  }
+
   /** Removes a list item by name. Takes effect on save(). */
   removeItem(itemName: string): void {
     if (!this.items[itemName]) throw new Error(`List item "${itemName}" not found`);
@@ -155,10 +170,38 @@ export class List {
   }
 }
 
+/** An item to add through `lists.update({ addItems })`. */
+export interface AddListItemData {
+  name: string;
+  value: string;
+  selected?: boolean;
+  sublistId?: number;
+}
+
+/** Changes to an existing item through `lists.update({ updateItems })`. The name identifies the item. */
+export interface UpdateListItemData {
+  name: string;
+  value?: string;
+  selected?: boolean;
+  sublistId?: number;
+}
+
+const LIST_ITEM_UPDATE_OPTIONS = declareUpdateOptions<UpdateListItemData>({
+  name: true, value: true, selected: true, sublistId: true,
+});
+
+function assertItemEntries(entries: unknown[] | undefined, option: string): void {
+  const allObjects = entries === undefined || entries.every((entry) => typeof entry === 'object' && entry !== null && !Array.isArray(entry));
+  if (!allObjects) throw new Error(`${option} must be an array of item objects`);
+}
+
 /**
  * Resource for list operations.
  */
-/** Options accepted by `lists.update()`. */
+/**
+ * Options accepted by `lists.update()`.
+ * Item options are applied in this order: `removeItems`, `updateItems`, `addItems`.
+ */
 export interface UpdateListData {
   name?: string;
   description?: string;
@@ -166,10 +209,14 @@ export interface UpdateListData {
   isDefaultLanguage?: boolean;
   primaryGroup?: number;
   sharedGroups?: number[];
+  addItems?: AddListItemData[];
+  updateItems?: UpdateListItemData[];
+  removeItems?: string[];
 }
 
 export const LIST_UPDATE_OPTIONS = declareUpdateOptions<UpdateListData>({
   name: true, description: true, isForcedLanguage: true, isDefaultLanguage: true, primaryGroup: true, sharedGroups: true,
+  addItems: true, updateItems: true, removeItems: true,
 });
 
 export class ListResource {
@@ -210,6 +257,9 @@ export class ListResource {
   /** Updates a list's properties (immutable pattern). */
   async update(id: number, data: UpdateListData, options?: LanguageOption): Promise<List> {
     assertKnownKeys(data, LIST_UPDATE_OPTIONS, 'lists.update()');
+    assertItemEntries(data.addItems, 'addItems');
+    assertItemEntries(data.updateItems, 'updateItems');
+    data.updateItems?.forEach((entry) => assertKnownKeys(entry, LIST_ITEM_UPDATE_OPTIONS, 'lists.update() updateItems entry'));
     const list = await this.get(id, options);
     if (data.name !== undefined) list.name = data.name;
     if (data.description !== undefined) list.description = data.description;
@@ -217,6 +267,9 @@ export class ListResource {
     if (data.isDefaultLanguage !== undefined) list.isDefaultLanguage = data.isDefaultLanguage;
     if (data.primaryGroup !== undefined) list.primaryGroup = data.primaryGroup;
     if (data.sharedGroups !== undefined) list.sharedGroups = data.sharedGroups;
+    data.removeItems?.forEach((name) => list.removeItem(name));
+    data.updateItems?.forEach((changes) => list.updateItem(changes));
+    data.addItems?.forEach((item) => list.addItem(item));
     await list.save();
     return list;
   }
