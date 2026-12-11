@@ -4,7 +4,7 @@ import { HttpClient } from '../src/http-client.js';
 import { ElementResolver, TemplateElement } from '../src/element-resolver.js';
 import { TypeRegistry } from '../src/type-registry.js';
 import { ContentDTO } from '../src/types.js';
-import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf } from './helpers.js';
+import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 import { cacheSectionMirrorStatus, invalidateAllCaches } from '../src/utils.js';
 
 /** Marks the section ids used in these tests as non-mirrors so the read-only
@@ -1206,6 +1206,28 @@ describe('ContentItem – additional coverage', () => {
         expect(second.fields['Group Select']).toEqual([{ id: 41, name: 'Renamed Group', selected: true }]);
         expect(fetchesOf(calls, '/group/topLevelGroups')).toHaveLength(2);
       });
+
+      it('does not keep a group tree whose request resolves after invalidateAllCaches()', async () => {
+        const RESPONSE_DELAY_MS = 20;
+        const calls: RecordedCall[] = [];
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+          calls.push({ method: opts.method, path: opts.path });
+          if (opts.path === '/type/') return ELEMENT_TYPES;
+          if (opts.path === '/group/topLevelGroups') {
+            const response = nth([mockGroups, renamedGroups], fetchesOf(calls, '/group/topLevelGroups').length - 1);
+            await delay(RESPONSE_DELAY_MS);
+            return response;
+          }
+          throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+        });
+        const inFlight = createContentItem(dto, http, 10, resolver, elems, typeRegistry);
+        await vi.waitFor(() => expect(fetchesOf(calls, '/group/topLevelGroups')).toHaveLength(1), { interval: 1 });
+        invalidateAllCaches();
+        await inFlight;
+        const afterInvalidation = await createContentItem(dto, http, 10, resolver, elems, typeRegistry);
+        expect(afterInvalidation.fields['Group Select']).toEqual([{ id: 41, name: 'Renamed Group', selected: true }]);
+        expect(fetchesOf(calls, '/group/topLevelGroups')).toHaveLength(2);
+      });
     });
   });
 
@@ -1655,114 +1677,253 @@ describe('ContentItem – additional coverage', () => {
   });
 
   describe('duplicate()', () => {
-    it('duplicates to same section with (1) suffix', async () => {
-      const dto: ContentDTO = {
-        id: 100, contentTypeID: 44, name: 'Test Content Item', language: 'en',
-        status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
-      };
-      const contentsResponse = {
-        children: [
-          { content: { name: 'Test Content Item' } },
-        ],
-      };
+    const SOURCE_SECTION = 10;
+    const OTHER_SECTION = 500;
+    const SOURCE_NAME = 'Test Content Item';
+    const sourceDto: ContentDTO = {
+      id: 100, contentTypeID: 44, name: SOURCE_NAME, language: 'en',
+      status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+    };
+    type Entry = { id: number; name: string };
+    const asChildren = (entries: Entry[]) => ({
+      children: entries.map((entry) => ({ content: entry })),
+    });
+    const copyDto = (entry: Entry): ContentDTO => ({ ...sourceDto, id: entry.id, name: entry.name });
+    const SOURCE_CONTENT_TYPE = 44;
+    const UNRELATED_ITEM_ID = 999;
+    let sectionOwnedContent: { metaData?: { id: number; type?: number }; accessControl?: { id: number; type?: number } };
+    let configuredMetaDataType: number;
+    let firstListingResponse: unknown;
+    beforeEach(() => {
+      sectionOwnedContent = {};
+      configuredMetaDataType = 0;
+      firstListingResponse = undefined;
+    });
+    const requestsWithMethod = (method: string) => (http.request as ReturnType<typeof vi.fn>).mock.calls
+      .map((c: unknown[]) => c[0] as { method: string; path: string })
+      .filter((call) => call.method === method);
+
+    function mockSection(sectionId: number, before: Entry[], after: Entry[]) {
+      let copied = false;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
-        if (opts.method === 'GET' && opts.path.includes('/contents')) return contentsResponse;
-        if (opts.method === 'COPY') return undefined;
+        if (opts.method === 'COPY') {
+          copied = true;
+          return undefined;
+        }
+        if (opts.method === 'GET' && opts.path === '/config/hierarchy.metaDataContentType') {
+          return { name: 'hierarchy.metaDataContentType', type: 'INTEGER', value: String(configuredMetaDataType) };
+        }
+        if (opts.method === 'GET' && opts.path.startsWith(`/hierarchy/${sectionId}/en/contents`)) {
+          if (!copied && firstListingResponse !== undefined) return firstListingResponse;
+          return asChildren(copied ? after : before);
+        }
+        const contentMatch = opts.path.match(/^\/content\/(\d+)\/(\d+)\/en$/);
+        if (opts.method === 'GET' && contentMatch) {
+          const entry = after.find((candidate) => candidate.id === Number(contentMatch[2]));
+          if (entry) return copyDto(entry);
+        }
+        if (opts.method === 'GET' && opts.path.startsWith('/hierarchy/')) {
+          return { id: Number(opts.path.split('/')[2]), name: 'Section', parent: 1, ...sectionOwnedContent };
+        }
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
+    }
 
-      const item = await createContentItem(dto, http, 10, resolver, templateElements, typeRegistry);
-      await item.duplicate();
-
+    function copyRequestBody() {
       const copyCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
         (c: unknown[]) => (c[0] as { method: string }).method === 'COPY',
       );
-      expect(copyCall).toBeDefined();
-      const body = (copyCall![0] as { body: { source: number; destination: number; contents: Record<string, Array<{ name: string }>> } }).body;
-      expect(body.source).toBe(10);
-      expect(body.destination).toBe(10);
-      expect(body.contents['100'][0].name).toBe('Test Content Item (1)');
+      return (copyCall![0] as { body: { source: number; destination: number; contents: Record<string, Array<{ name: string; language: string }>> } }).body;
+    }
+
+    async function sourceItem() {
+      return createContentItem(sourceDto, http, SOURCE_SECTION, resolver, templateElements, typeRegistry);
+    }
+
+    it('returns the new item named with a (1) suffix for a same-section duplicate', async () => {
+      const original = { id: 100, name: SOURCE_NAME };
+      const copy = { id: 101, name: `${SOURCE_NAME} (1)` };
+      mockSection(SOURCE_SECTION, [original], [original, copy]);
+      const result = await (await sourceItem()).duplicate();
+      expect(result.id).toBe(101);
+      expect(result.name).toBe(`${SOURCE_NAME} (1)`);
+      expect(copyRequestBody().source).toBe(SOURCE_SECTION);
+      expect(copyRequestBody().destination).toBe(SOURCE_SECTION);
+      expect(copyRequestBody().contents['100'][0].name).toBe(`${SOURCE_NAME} (1)`);
     });
 
-    it('increments suffix when (1) already exists', async () => {
-      const dto: ContentDTO = {
-        id: 100, contentTypeID: 44, name: 'Test Content Item', language: 'en',
-        status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+    it('increments the suffix when (1) already exists', async () => {
+      const original = { id: 100, name: SOURCE_NAME };
+      const firstCopy = { id: 101, name: `${SOURCE_NAME} (1)` };
+      const secondCopy = { id: 102, name: `${SOURCE_NAME} (2)` };
+      mockSection(SOURCE_SECTION, [original, firstCopy], [original, firstCopy, secondCopy]);
+      const result = await (await sourceItem()).duplicate();
+      expect(copyRequestBody().contents['100'][0].name).toBe(`${SOURCE_NAME} (2)`);
+      expect(result.id).toBe(102);
+    });
+
+    it('returns the new item with the original name for a duplicate into another section', async () => {
+      const copy = { id: 700, name: SOURCE_NAME };
+      mockSection(OTHER_SECTION, [], [copy]);
+      const result = await (await sourceItem()).duplicate(OTHER_SECTION);
+      expect(result.id).toBe(700);
+      expect(result.name).toBe(SOURCE_NAME);
+      expect(copyRequestBody().destination).toBe(OTHER_SECTION);
+      expect(copyRequestBody().contents['100'][0].name).toBe(SOURCE_NAME);
+    });
+
+    it('returns an item that saves into the destination section', async () => {
+      const copy = { id: 700, name: SOURCE_NAME };
+      mockSection(OTHER_SECTION, [], [copy]);
+      const result = await (await sourceItem()).duplicate(OTHER_SECTION);
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue({ ...copyDto(copy), version: 2 });
+      result.name = 'Renamed copy';
+      await result.save();
+      const putCall = (http.request as ReturnType<typeof vi.fn>).mock.calls
+        .map((c: unknown[]) => c[0] as { method: string; path: string })
+        .find((call) => call.method === 'POST');
+      expect(putCall?.path).toContain(`/content/${OTHER_SECTION}/700/`);
+    });
+
+    it('picks the id with the expected name when several new items appear', async () => {
+      const original = { id: 100, name: SOURCE_NAME };
+      const expectedCopy = { id: 102, name: `${SOURCE_NAME} (1)` };
+      const unrelated = { id: 103, name: 'Created by someone else' };
+      mockSection(SOURCE_SECTION, [original], [original, unrelated, expectedCopy]);
+      const result = await (await sourceItem()).duplicate();
+      expect(result.id).toBe(102);
+    });
+    it('throws naming the item and destination when no new item appears', async () => {
+      const original = { id: 100, name: SOURCE_NAME };
+      mockSection(OTHER_SECTION, [original], [original]);
+      await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(
+        /content item 100 \("Test Content Item"\) into section 500.*could not identify.*may already exist/,
+      );
+    });
+    it('throws when a single new item has an unrelated name', async () => {
+      mockSection(OTHER_SECTION, [], [{ id: 801, name: 'Created by someone else' }]);
+      await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/could not identify the new copy \(0 new items/);
+    });
+    it('throws when several new items have the expected name', async () => {
+      const first = { id: 801, name: SOURCE_NAME };
+      const second = { id: 802, name: SOURCE_NAME };
+      mockSection(OTHER_SECTION, [], [first, second]);
+      await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/could not identify the new copy \(2 new items/);
+    });
+    it('throws when several new items appear and none has the expected name', async () => {
+      mockSection(OTHER_SECTION, [], [{ id: 801, name: 'Other A' }, { id: 802, name: 'Other B' }]);
+      await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/section 500/);
+    });
+    it.each([
+      ['metadata item id', { metaData: { id: 100 } }],
+      ['access control item id', { accessControl: { id: 100 } }],
+      ['metadata type of another item', { metaData: { id: UNRELATED_ITEM_ID, type: SOURCE_CONTENT_TYPE } }],
+      ['access control type of another item', { accessControl: { id: UNRELATED_ITEM_ID, type: SOURCE_CONTENT_TYPE } }],
+    ])('throws before COPY for the section %s', async (_label, owned) => {
+      sectionOwnedContent = owned;
+      mockSection(SOURCE_SECTION, [], []);
+      await expect((await sourceItem()).duplicate()).rejects.toThrow(/metadata or access control content of section 10/);
+      expect(requestsWithMethod('COPY')).toHaveLength(0);
+    });
+    it('throws before COPY when the instance metadata type applies because the section has none', async () => {
+      configuredMetaDataType = SOURCE_CONTENT_TYPE;
+      mockSection(SOURCE_SECTION, [], []);
+      await expect((await sourceItem()).duplicate()).rejects.toThrow(/metadata or access control content of section 10/);
+      expect(requestsWithMethod('COPY')).toHaveLength(0);
+    });
+    it('copies an item whose content type differs from the section metadata and access control types', async () => {
+      const copy = { id: 700, name: SOURCE_NAME };
+      sectionOwnedContent = {
+        metaData: { id: UNRELATED_ITEM_ID, type: SOURCE_CONTENT_TYPE + 1 },
+        accessControl: { id: UNRELATED_ITEM_ID + 1, type: SOURCE_CONTENT_TYPE + 2 },
       };
-      const contentsResponse = {
-        children: [
-          { content: { name: 'Test Content Item' } },
-          { content: { name: 'Test Content Item (1)' } },
-        ],
-      };
+      mockSection(OTHER_SECTION, [], [copy]);
+      const result = await (await sourceItem()).duplicate(OTHER_SECTION);
+      expect(result.id).toBe(700);
+    });
+    it.each([
+      ['has no children', {}],
+      ['has children that is not an array', { children: 'none' }],
+      ['has an entry without a content id', { children: [{ content: { name: SOURCE_NAME } }] }],
+      ['has an entry without content', { children: [{}] }],
+    ])('sends no COPY when the first destination listing %s', async (_label, response) => {
+      mockSection(OTHER_SECTION, [], [{ id: 700, name: SOURCE_NAME }]);
+      firstListingResponse = response;
+      await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/Unexpected content listing for section 500/);
+      expect(requestsWithMethod('COPY')).toHaveLength(0);
+    });
+    it('keeps an invalid listing after COPY as the cause of the follow-up error', async () => {
+      mockSection(OTHER_SECTION, [], [{ id: 700, name: SOURCE_NAME }]);
+      const defaultMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+      let copied = false;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
-        if (opts.path === '/type/') return ELEMENT_TYPES;
-        if (opts.method === 'GET' && opts.path.includes('/contents')) return contentsResponse;
-        if (opts.method === 'COPY') return undefined;
-        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+        if (opts.method === 'COPY') copied = true;
+        if (copied && opts.path.startsWith(`/hierarchy/${OTHER_SECTION}/en/contents`)) return {};
+        return defaultMock(opts);
       });
-
-      const item = await createContentItem(dto, http, 10, resolver, templateElements, typeRegistry);
-      await item.duplicate();
-
-      const copyCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
-        (c: unknown[]) => (c[0] as { method: string }).method === 'COPY',
-      );
-      const body = (copyCall![0] as { body: { contents: Record<string, Array<{ name: string }>> } }).body;
-      expect(body.contents['100'][0].name).toBe('Test Content Item (2)');
+      const error = await (await sourceItem()).duplicate(OTHER_SECTION).catch((caught: Error) => caught);
+      expect(error.message).toMatch(/could not list the destination/);
+      expect((error.cause as Error).message).toMatch(/Unexpected content listing/);
     });
-
-    it('duplicates to different section with original name', async () => {
-      const dto: ContentDTO = {
-        id: 100, contentTypeID: 44, name: 'Test Content Item', language: 'en',
-        status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
-      };
+    it('keeps the listing error as cause when the destination cannot be read after COPY', async () => {
+      const listingFailure = new Error('listing unavailable');
+      let copied = false;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
-        if (opts.path === '/type/') return ELEMENT_TYPES;
-        if (opts.method === 'COPY') return undefined;
-        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+        if (opts.method === 'COPY') {
+          copied = true;
+          return undefined;
+        }
+        if (opts.path.startsWith(`/hierarchy/${OTHER_SECTION}/en/contents`)) {
+          if (copied) throw listingFailure;
+          return asChildren([]);
+        }
+        return { id: OTHER_SECTION, name: 'Section', parent: 1 };
       });
-
-      const item = await createContentItem(dto, http, 10, resolver, templateElements, typeRegistry);
-      await item.duplicate(500);
-
-      const copyCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
-        (c: unknown[]) => (c[0] as { method: string }).method === 'COPY',
-      );
-      const body = (copyCall![0] as { body: { source: number; destination: number; contents: Record<string, Array<{ name: string }>> } }).body;
-      expect(body.source).toBe(10);
-      expect(body.destination).toBe(500);
-      expect(body.contents['100'][0].name).toBe('Test Content Item');
-      // Should NOT fetch the contents list
-      const contentsCalls = (http.request as ReturnType<typeof vi.fn>).mock.calls.filter(
-        (c: unknown[]) => (c[0] as { path: string }).path.includes('/contents'),
-      );
-      expect(contentsCalls).toHaveLength(0);
+      const error = await (await sourceItem()).duplicate(OTHER_SECTION).catch((caught: Error) => caught);
+      expect(error.message).toMatch(/content item 100 \("Test Content Item"\) into section 500.*could not list the destination.*check the destination before retrying/);
+      expect(error.cause).toBe(listingFailure);
     });
-
+    it('names the copy id and keeps the load error as cause when the copy cannot be loaded', async () => {
+      const copy = { id: 700, name: SOURCE_NAME };
+      const loadFailure = new Error('read failed');
+      mockSection(OTHER_SECTION, [], [copy]);
+      const defaultMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'GET' && opts.path === `/content/${OTHER_SECTION}/700/en`) throw loadFailure;
+        return defaultMock(opts);
+      });
+      const error = await (await sourceItem()).duplicate(OTHER_SECTION).catch((caught: Error) => caught);
+      expect(error.message).toMatch(/could not load the new copy \(content item 700\)/);
+      expect(error.cause).toBe(loadFailure);
+    });
+    it('loads the copy through the supplied loader instead of the source template', async () => {
+      const copy = { id: 700, name: SOURCE_NAME };
+      mockSection(OTHER_SECTION, [], [copy]);
+      const loaded = await createContentItem(copyDto(copy), http, OTHER_SECTION);
+      const loadContent = vi.fn().mockResolvedValue(loaded);
+      const item = await createContentItem(sourceDto, http, SOURCE_SECTION, null, null, null, { loadContent });
+      const result = await item.duplicate(OTHER_SECTION);
+      expect(loadContent).toHaveBeenCalledWith(OTHER_SECTION, 700, 'en');
+      expect(result).toBe(loaded);
+    });
     it('uses the item language in the COPY request', async () => {
-      const dto: ContentDTO = {
-        id: 100, contentTypeID: 44, name: 'Test', language: 'fr',
-        status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
-      };
-      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string }) => {
+      const frenchDto: ContentDTO = { ...sourceDto, language: 'fr' };
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.method === 'COPY') return undefined;
+        if (opts.path.startsWith('/hierarchy/500/fr/contents')) return asChildren([]);
         return ELEMENT_TYPES;
       });
-
-      const item = await createContentItem(dto, http, 10, resolver, templateElements, typeRegistry);
-      await item.duplicate(500);
-
+      const item = await createContentItem(frenchDto, http, SOURCE_SECTION, resolver, templateElements, typeRegistry);
+      await item.duplicate(OTHER_SECTION).catch(() => undefined);
       const copyCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
         (c: unknown[]) => (c[0] as { method: string }).method === 'COPY',
       );
       expect((copyCall![0] as { path: string }).path).toBe('/content/fr');
-      const body = (copyCall![0] as { body: { contents: Record<string, Array<{ language: string }>> } }).body;
-      expect(body.contents['100'][0].language).toBe('fr');
+      expect(copyRequestBody().contents['100'][0].language).toBe('fr');
     });
   });
-
   describe('move()', () => {
     it('sends MOVE /content/{language} with source, destination, and contents', async () => {
       const dto: ContentDTO = {
