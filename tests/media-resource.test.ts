@@ -832,6 +832,8 @@ describe('MediaResource', () => {
       after: Record<string, unknown> | string;
       rereadError?: Error;
       duringReread?: () => void;
+      duringSave?: () => void;
+      duringMediaTypeLookup?: () => void;
     }) {
       const requests: Array<{ method: string; path: string; formData?: FormData }> = [];
       let saved = false;
@@ -843,8 +845,12 @@ describe('MediaResource', () => {
           if (saved) options.duringReread?.();
           return saved ? options.after : options.before;
         }
-        if (opts.path === '/mediaType') return mediaTypes;
+        if (opts.path === '/mediaType') {
+          options.duringMediaTypeLookup?.();
+          return mediaTypes;
+        }
         if (opts.method === 'POST' && opts.path.includes('/media/category/')) {
+          options.duringSave?.();
           saved = true;
           return undefined;
         }
@@ -1019,6 +1025,82 @@ describe('MediaResource', () => {
       await item.save();
       expect(requests.filter((r) => r.path === '/mediaType')).toHaveLength(1);
       expect(item.mediaType).toBe('Image');
+    });
+    it('keeps the next file selected while the previous one uploads', async () => {
+      const NEXT_FILE = { file: new Blob(['next']), filename: 'next.gif' };
+      let item!: Awaited<ReturnType<typeof resource.get>>;
+      const requests = stubServer({
+        before: rawMediaResponse,
+        after: STORED_BINARY_AFTER_SAVE,
+        duringSave: () => { item.file = NEXT_FILE; },
+      });
+      item = await resource.get(10928);
+      item.file = { file: new Blob(['first']), filename: 'first.gif' };
+      await item.save();
+      expect(item.file).toBe(NEXT_FILE);
+      await item.save();
+      expect((savePosts(requests)[1].formData!.get('file') as File).name).toBe('next.gif');
+    });
+    it('sends the text it held when save() started, not text edited while the file was prepared', async () => {
+      const TEXT_AT_SAVE = 'a { color: red; }';
+      const TEXT_EDITED_DURING_SAVE = 'a { color: green; }';
+      let item!: Awaited<ReturnType<typeof resource.get>>;
+      const requests = stubServer({
+        before: rawCssMedia,
+        after: STORED_CSS_AFTER_SAVE,
+        duringMediaTypeLookup: () => { if (item) item.content = TEXT_EDITED_DURING_SAVE; },
+      });
+      item = await resource.get(4635);
+      item.content = TEXT_AT_SAVE;
+      item.file = { file: new Blob(['x']), filename: 'site-new.css' };
+      await item.save();
+      expect(savePosts(requests)[0].formData!.get('text')).toBe(TEXT_AT_SAVE);
+      expect(item.content).toBe(TEXT_EDITED_DURING_SAVE);
+      await item.save();
+      expect(savePosts(requests)[1].formData!.get('text')).toBe(TEXT_EDITED_DURING_SAVE);
+    });
+    it('keeps a value added in place to a field while the re-read is pending', async () => {
+      let item!: Awaited<ReturnType<typeof resource.get>>;
+      const requests = stubServer({
+        before: rawMediaResponse,
+        after: rawMediaResponse,
+        duringReread: () => { (item.fields['Photo Credit'] as string[]).push('second'); },
+      });
+      item = await resource.get(10928);
+      item.fields['Photo Credit'] = ['first'];
+      await item.save();
+      expect(item.fields['Photo Credit']).toEqual(['first', 'second']);
+      await item.save();
+      const sentElements = JSON.parse(savePosts(requests)[1].formData!.get('elements') as string);
+      expect(sentElements['Photo Credit#14:1']).toEqual(['first', 'second']);
+    });
+    it('keeps a field deleted while the re-read is pending', async () => {
+      let item!: Awaited<ReturnType<typeof resource.get>>;
+      const requests = stubServer({
+        before: rawMediaResponse,
+        after: rawMediaResponse,
+        duringReread: () => { delete item.fields['Photo Credit']; },
+      });
+      item = await resource.get(10928);
+      await item.save();
+      expect('Photo Credit' in item.fields).toBe(false);
+      await item.save();
+      const sentElements = JSON.parse(savePosts(requests)[1].formData!.get('elements') as string);
+      expect('Photo Credit#14:1' in sentElements).toBe(false);
+    });
+    it.each([
+      ['only an id', { id: 10928 }],
+      ['no categories', { ...rawMediaResponse, categories: undefined }],
+      ['an empty category list', { ...rawMediaResponse, categories: [] }],
+      ['no elements', { ...rawMediaResponse, elements: undefined }],
+      ['no name', { ...rawMediaResponse, name: undefined }],
+    ])('rejects a re-read with %s and leaves the item unchanged', async (_label, reread) => {
+      stubServer({ before: rawMediaResponse, after: reread as Record<string, unknown> });
+      const item = await resource.get(10928);
+      const failure = await item.save().catch((error: Error) => error);
+      expect(failure.message).toContain('saved but could not be re-read');
+      expect(item.categories).toEqual(rawMediaResponse.categories);
+      expect(item.fields['Photo Credit']).toBe('Jane Smith');
     });
     it('surfaces a failed re-read with the original error as cause', async () => {
       const rereadError = new Error('server unavailable');

@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { formatFileSize, parseElementKey, STATUS_MAP, resolveFileToBlob, deriveFilename, FileInput, assertRequired } from '../utils.js';
+import { formatFileSize, parseElementKey, STATUS_MAP, resolveFileToBlob, deriveFilename, FileInput, assertRequired, isDeepEqual } from '../utils.js';
 
 /** Extension → syntax type mapping for non-binary media */
 const EXTENSION_SYNTAX_MAP: Record<string, number> = {
@@ -43,12 +43,27 @@ export interface RawMediaDTO {
 
 /** Resolves a media type id to its name. Supplied by `MediaResource` so its cached type list is reused. */
 export type MediaTypeNameLookup = (mediaTypeId: number) => Promise<string>;
-/** The user-editable values of a media item, as sent by `save()`. */
-interface EditableState {
+/**
+ * The user-editable values of a media item at the moment `save()` started. The request is
+ * built from this copy, and the refresh compares against it, so both describe exactly what
+ * was sent. `fields` is a deep copy, because an in-place edit such as `push()` would
+ * otherwise change the snapshot too.
+ */
+interface SentState {
+  name: string;
+  description: string;
   content: string | null;
   syntaxType: string | null;
   mediaTypeId: number;
   fields: Record<string, unknown>;
+  file: MediaFileInput | null;
+}
+
+/** What the caller changed on a media item while `save()` was running. */
+interface EditsDuringSave {
+  values: Partial<Pick<SentState, 'content' | 'syntaxType' | 'mediaTypeId'>>;
+  changedFields: Record<string, unknown>;
+  removedFields: string[];
 }
 /** Accepted file input for replacing a media file */
 export type MediaFileInput = FileInput;
@@ -143,38 +158,38 @@ export class MediaItem {
    * last read, because the server keeps the stored text when `text` is omitted.
    * The server assigns the new version itself on every save; the version sent is ignored.
    *
-   * Edits made to `name`, `description`, `content`, `syntaxType`, `mediaTypeId` or `fields`
-   * while `save()` is still running are kept, not overwritten by the refresh, and are sent
-   * by the next `save()`.
+   * The request is built from the values the item held when `save()` was called. Edits made to
+   * `name`, `description`, `content`, `syntaxType`, `mediaTypeId`, `fields` (including adding,
+   * changing or deleting a field value in place) or `file` while `save()` is still running
+   * are kept, not overwritten by the refresh, and are sent by the next `save()`.
    *
    * @throws Error with the original error as `cause` if the update succeeded but the re-read
-   * failed or did not return this media item.
+   * failed or did not return a complete copy of this media item.
    */
   async save(): Promise<void> {
     assertRequired(this.name, 'Media name');
-
     const categoryId = this.categories[0];
     if (!categoryId) {
       throw new Error('Cannot save media item — no category assigned.');
     }
-    const editableStateAtSave = this.captureEditableState();
+    const sent = this.captureSentState();
 
     // Build the elements JSON with only user-editable fields
     const elementsObj: Record<string, unknown> = {};
-    for (const [friendlyName, value] of Object.entries(this.fields)) {
+    for (const [friendlyName, value] of Object.entries(sent.fields)) {
       const rawKey = this._fieldKeyMap.get(friendlyName.toLowerCase());
       if (rawKey) elementsObj[rawKey] = value;
     }
 
-    const hasFileReplacement = this.file !== null;
+    const hasFileReplacement = sent.file !== null;
     let resolvedBlob: Blob | null = null;
     let resolvedFilename = '';
-    let newMediaTypeId = this.mediaTypeId;
-    let newSyntaxType = this.syntaxType ? (SYNTAX_TYPE_REVERSE[this.syntaxType] ?? 0) : 0;
+    let newMediaTypeId = sent.mediaTypeId;
+    let newSyntaxType = sent.syntaxType ? (SYNTAX_TYPE_REVERSE[sent.syntaxType] ?? 0) : 0;
 
     // If replacing the file, resolve it and recalculate media type + syntax
     if (hasFileReplacement) {
-      const fileInput = this.file!;
+      const fileInput = sent.file!;
       const rawFile = typeof fileInput === 'object' && !(fileInput instanceof Blob) && 'file' in fileInput
         ? (fileInput as { file: string | Blob }).file
         : fileInput as string | Blob;
@@ -204,8 +219,8 @@ export class MediaItem {
     }
 
     const formData = new FormData();
-    formData.append('name', this.name);
-    formData.append('description', this.description);
+    formData.append('name', sent.name);
+    formData.append('description', sent.description);
     formData.append('type', String(newMediaTypeId));
     formData.append('syntaxType', String(newSyntaxType));
     formData.append('myMedia', '0');
@@ -228,8 +243,8 @@ export class MediaItem {
       formData.append('version', this.version);
     }
 
-    if (this.content !== null && this.content !== this._lastStoredContent) {
-      formData.append('text', this.content);
+    if (sent.content !== null && sent.content !== this._lastStoredContent) {
+      formData.append('text', sent.content);
     }
 
     await this._httpClient.request<void>({
@@ -239,60 +254,82 @@ export class MediaItem {
       formData,
     });
 
-    this.file = null;
-    await this.refreshFromServer(editableStateAtSave);
+    if (this.file === sent.file) {
+      this.file = null;
+    }
+    await this.refreshFromServer(sent);
   }
 
-  private captureEditableState(): EditableState {
+  private captureSentState(): SentState {
     return {
+      name: this.name,
+      description: this.description,
       content: this.content,
       syntaxType: this.syntaxType,
       mediaTypeId: this.mediaTypeId,
-      fields: { ...this.fields },
+      fields: structuredClone(this.fields),
+      file: this.file,
     };
   }
 
   /**
    * Re-reads the item and applies the stored state, keeping name and description as they are
-   * now and every other editable value the caller changed since `editableStateAtSave`.
+   * now and every other editable value the caller changed since `sent` was captured.
    */
-  private async refreshFromServer(editableStateAtSave: EditableState): Promise<void> {
+  private async refreshFromServer(sent: SentState): Promise<void> {
     try {
       const raw = await this._httpClient.request<RawMediaDTO>({
         method: 'GET',
         path: `/media/${this.id}/${this.language}`,
       });
-      this.assertIsThisMediaItem(raw);
+      this.assertIsCompleteCopyOfThisItem(raw);
       const mediaTypeName = raw.typeName ?? await this.lookupMediaTypeName(this.extractMediaTypeId(raw));
       const { name, description } = this;
-      const editsMadeDuringSave = this.editsSince(editableStateAtSave);
+      const editsMadeDuringSave = this.editsSince(sent);
       this.applyStoredState(raw, mediaTypeName);
       this.name = name;
       this.description = description;
       Object.assign(this, editsMadeDuringSave.values);
-      Object.assign(this.fields, editsMadeDuringSave.fields);
+      Object.assign(this.fields, editsMadeDuringSave.changedFields);
+      editsMadeDuringSave.removedFields.forEach((fieldName) => delete this.fields[fieldName]);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`Media item ${this.id} was saved but could not be re-read: ${reason}`, { cause: error });
     }
   }
 
-  private assertIsThisMediaItem(raw: unknown): asserts raw is RawMediaDTO {
-    const isMediaObject = typeof raw === 'object' && raw !== null && (raw as RawMediaDTO).id === this.id;
-    if (!isMediaObject) {
+  /**
+   * Throws unless `raw` is this media item with every value the refresh assigns, so a
+   * truncated response can't clear the categories or fields and leave an item that can't be saved.
+   */
+  private assertIsCompleteCopyOfThisItem(raw: unknown): asserts raw is RawMediaDTO {
+    const candidate = raw as Partial<RawMediaDTO> | null;
+    if (typeof candidate !== 'object' || candidate === null || candidate.id !== this.id) {
       throw new Error(`the response was not media item ${this.id}`);
+    }
+    const hasCategories = Array.isArray(candidate.categories)
+      && candidate.categories.length > 0
+      && candidate.categories.every((categoryId) => typeof categoryId === 'number');
+    const isComplete = typeof candidate.name === 'string'
+      && typeof candidate.version === 'string'
+      && typeof candidate.status === 'number'
+      && typeof candidate.elements === 'object' && candidate.elements !== null
+      && hasCategories;
+    if (!isComplete) {
+      throw new Error(`the response for media item ${this.id} is missing its name, version, status, categories or elements`);
     }
   }
 
-  private editsSince(saved: EditableState): { values: Partial<EditableState>; fields: Record<string, unknown> } {
-    const values: Partial<EditableState> = {};
-    if (this.content !== saved.content) values.content = this.content;
-    if (this.syntaxType !== saved.syntaxType) values.syntaxType = this.syntaxType;
-    if (this.mediaTypeId !== saved.mediaTypeId) values.mediaTypeId = this.mediaTypeId;
-    const fields = Object.fromEntries(
-      Object.entries(this.fields).filter(([key, value]) => saved.fields[key] !== value),
+  private editsSince(sent: SentState): EditsDuringSave {
+    const values: EditsDuringSave['values'] = {};
+    if (this.content !== sent.content) values.content = this.content;
+    if (this.syntaxType !== sent.syntaxType) values.syntaxType = this.syntaxType;
+    if (this.mediaTypeId !== sent.mediaTypeId) values.mediaTypeId = this.mediaTypeId;
+    const changedFields = Object.fromEntries(
+      Object.entries(this.fields).filter(([key, value]) => !(key in sent.fields) || !isDeepEqual(value, sent.fields[key])),
     );
-    return { values, fields };
+    const removedFields = Object.keys(sent.fields).filter((key) => !(key in this.fields));
+    return { values, changedFields, removedFields };
   }
 
   private async lookupMediaTypeName(mediaTypeId: number): Promise<string> {

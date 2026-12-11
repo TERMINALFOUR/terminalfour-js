@@ -75,7 +75,7 @@ css.file = './new-styles.css';
 await css.save();
 ```
 
-After `save()` the item is re-read from the server, so `version`, `fileName`, `content` and the other stored values are current and you can keep saving the same object. Changes you make to the item while a save is still running are kept and sent by the next `save()`. If the save succeeds but the re-read fails or doesn't return this media item, `save()` throws an error saying so, with the original error on `error.cause`.
+After `save()` the item is re-read from the server, so `version`, `fileName`, `content` and the other stored values are current and you can keep saving the same object. The request uses the values the item held when you called `save()`. Changes you make while it is still running, including a different `file`, or adding, changing or deleting a value inside `fields`, are kept and sent by the next `save()`. If the save succeeds but the re-read fails or doesn't return a complete copy of this media item (id, name, version, status, categories and elements), `save()` throws an error saying so, with the original error on `error.cause`.
 
 ## Create and update media
 
