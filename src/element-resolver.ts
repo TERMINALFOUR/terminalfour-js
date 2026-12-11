@@ -1,6 +1,6 @@
 import { HttpClient } from './http-client.js';
 import { TypeRegistry } from './type-registry.js';
-import { FileInput, resolveFileToBlob, deriveFilename, TtlMap } from './utils.js';
+import { FileInput, resolveFileToBlob, deriveFilename, TtlMap, getCacheEpoch } from './utils.js';
 
 /** A content type element from the template */
 export interface TemplateElement {
@@ -424,12 +424,13 @@ export class ElementResolver {
   async getList(listId: number, language: string): Promise<ListResponse> {
     const cached = this.listCache.get(listId);
     if (cached) return cached;
+    const requestEpoch = getCacheEpoch();
 
     const list = await this.httpClient.request<ListResponse>({
       method: 'GET',
       path: `/list/${listId}/${language}?override=false`,
     });
-    this.listCache.set(listId, list);
+    this.listCache.set(listId, list, requestEpoch);
     return list;
   }
 

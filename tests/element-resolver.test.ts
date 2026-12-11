@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ElementResolver, TemplateElement, ResolveContext } from '../src/element-resolver.js';
 import { HttpClient } from '../src/http-client.js';
 import { TypeRegistry } from '../src/type-registry.js';
-import { ELEMENT_TYPES } from './helpers.js';
+import { ELEMENT_TYPES, delay } from './helpers.js';
+import { invalidateAllCaches } from '../src/utils.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -321,6 +322,45 @@ describe('ElementResolver', () => {
       await resolver.getList(1, 'en');
       await resolver.getList(1, 'en');
       expect(http.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not keep a list whose request resolves after invalidateAllCaches()', async () => {
+      const RESPONSE_DELAY_MS = 20;
+      const renamedList = { ...sizeList, items: sizeList.items.map((item) => ({ ...item, name: `${item.name} renamed` })) };
+      const lists = [sizeList, renamedList];
+      let requestCount = 0;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+        const response = lists[Math.min(requestCount++, lists.length - 1)];
+        await delay(RESPONSE_DELAY_MS);
+        return response;
+      });
+      const inFlight = resolver.getList(1, 'en');
+      invalidateAllCaches();
+      await inFlight;
+      expect(await resolver.getList(1, 'en')).toEqual(renamedList);
+      expect(requestCount).toBe(2);
+    });
+    it('keeps the newer list when a request started before invalidateAllCaches() finishes last', async () => {
+      const SLOW_RESPONSE_DELAY_MS = 40;
+      const FAST_RESPONSE_DELAY_MS = 5;
+      const renamedList = { ...sizeList, items: sizeList.items.map((item) => ({ ...item, name: `${item.name} renamed` })) };
+      const responses = [
+        { list: sizeList, delayMs: SLOW_RESPONSE_DELAY_MS },
+        { list: renamedList, delayMs: FAST_RESPONSE_DELAY_MS },
+      ];
+      let requestCount = 0;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+        const { list, delayMs } = responses[Math.min(requestCount++, responses.length - 1)];
+        await delay(delayMs);
+        return list;
+      });
+      const beforeClear = resolver.getList(1, 'en');
+      invalidateAllCaches();
+      const afterClear = resolver.getList(1, 'en');
+      expect(await afterClear).toEqual(renamedList);
+      expect(await beforeClear).toEqual(sizeList);
+      expect(await resolver.getList(1, 'en')).toEqual(renamedList);
+      expect(requestCount).toBe(2);
     });
   });
 

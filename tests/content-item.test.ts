@@ -4,7 +4,7 @@ import { HttpClient } from '../src/http-client.js';
 import { ElementResolver, TemplateElement } from '../src/element-resolver.js';
 import { TypeRegistry } from '../src/type-registry.js';
 import { ContentDTO } from '../src/types.js';
-import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf } from './helpers.js';
+import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf, delay } from './helpers.js';
 import { cacheSectionMirrorStatus, invalidateAllCaches } from '../src/utils.js';
 
 /** Marks the section ids used in these tests as non-mirrors so the read-only
@@ -1204,6 +1204,28 @@ describe('ContentItem – additional coverage', () => {
 
         const second = await createContentItem(dto, http, 10, resolver, elems, typeRegistry);
         expect(second.fields['Group Select']).toEqual([{ id: 41, name: 'Renamed Group', selected: true }]);
+        expect(fetchesOf(calls, '/group/topLevelGroups')).toHaveLength(2);
+      });
+
+      it('does not keep a group tree whose request resolves after invalidateAllCaches()', async () => {
+        const RESPONSE_DELAY_MS = 20;
+        const calls: RecordedCall[] = [];
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+          calls.push({ method: opts.method, path: opts.path });
+          if (opts.path === '/type/') return ELEMENT_TYPES;
+          if (opts.path === '/group/topLevelGroups') {
+            const response = nth([mockGroups, renamedGroups], fetchesOf(calls, '/group/topLevelGroups').length - 1);
+            await delay(RESPONSE_DELAY_MS);
+            return response;
+          }
+          throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+        });
+        const inFlight = createContentItem(dto, http, 10, resolver, elems, typeRegistry);
+        await vi.waitFor(() => expect(fetchesOf(calls, '/group/topLevelGroups')).toHaveLength(1), { interval: 1 });
+        invalidateAllCaches();
+        await inFlight;
+        const afterInvalidation = await createContentItem(dto, http, 10, resolver, elems, typeRegistry);
+        expect(afterInvalidation.fields['Group Select']).toEqual([{ id: 41, name: 'Renamed Group', selected: true }]);
         expect(fetchesOf(calls, '/group/topLevelGroups')).toHaveLength(2);
       });
     });
