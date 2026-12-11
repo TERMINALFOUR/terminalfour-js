@@ -2,6 +2,7 @@ import { ContentDTO } from '../types.js';
 import { HttpClient } from '../http-client.js';
 import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
+import { resolveMetaDataTypeId } from '../section-ref.js';
 import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput } from '../utils.js';
 
 /** Terminalfour content can only be owned by a user; groups can only be given edit rights. */
@@ -547,6 +548,13 @@ async function parseElements(
 }
 
 /**
+ * Loads a full content item (with its content type template) from a section.
+ * Supplied by `ContentResource` so items can load related items, such as the
+ * copy made by `duplicate()`, the same way `content.get()` does.
+ */
+export type ContentItemLoader = (sectionId: number, contentId: number, language: string) => Promise<ContentItem>;
+
+/**
  * Builds the friendly-name → raw-element-key map without resolving any values,
  * so no lookup requests are made. Every template element is included, even when
  * the server omitted its key from `raw`, so a field can always be assigned and saved.
@@ -641,6 +649,7 @@ export class ContentItem {
   private readonly _resolver: ElementResolver | null;
   private readonly _templateElements: TemplateElement[] | null;
   private readonly _typeRegistry: TypeRegistry | null;
+  private readonly _loadContent: ContentItemLoader | null;
   private _keyMap: Map<string, string>;
   private _rawDTO: ContentDTO;
   private _status: string;
@@ -680,6 +689,7 @@ export class ContentItem {
     resolver?: ElementResolver | null,
     templateElements?: TemplateElement[] | null,
     typeRegistry?: TypeRegistry | null,
+    loadContent?: ContentItemLoader | null,
   ) {
     this.id = data.id;
     this.name = data.name;
@@ -698,6 +708,7 @@ export class ContentItem {
     this._resolver = resolver ?? null;
     this._templateElements = templateElements ?? null;
     this._typeRegistry = typeRegistry ?? null;
+    this._loadContent = loadContent ?? null;
     this._rawDTO = data;
 
     // Fields will be populated async via _init()
@@ -710,6 +721,7 @@ export class ContentItem {
     Object.defineProperty(this, '_resolver', { value: resolver ?? null, enumerable: false, writable: false });
     Object.defineProperty(this, '_templateElements', { value: templateElements ?? null, enumerable: false, writable: false });
     Object.defineProperty(this, '_typeRegistry', { value: typeRegistry ?? null, enumerable: false, writable: false });
+    Object.defineProperty(this, '_loadContent', { value: loadContent ?? null, enumerable: false, writable: false });
     Object.defineProperty(this, '_rawDTO', { value: data, enumerable: false, writable: true });
     Object.defineProperty(this, '_status', { value: mapStatus(data.status), enumerable: false, writable: true });
     // Re-defines the already-assigned dates as non-enumerable; this must stay after their assignment above.
@@ -983,51 +995,40 @@ export class ContentItem {
   }
 
   /**
-   * Duplicates this content item, optionally into a different section.
+   * Duplicates this content item, optionally into a different section, and returns the copy.
    *
    * - If `sectionId` is omitted, duplicates within the same section and automatically
    *   appends `(n)` to the name to avoid collisions.
    * - If `sectionId` is provided, duplicates into that section with the original name.
+   *
+   * The COPY request does not return the new item, so the destination section's content
+   * ids are read before and after the request. The copy is the one new id whose name is the
+   * expected copy name. Zero or several matches throw rather than guess, because returning
+   * another editor's item would let `save()` overwrite their work.
+   *
+   * Metadata and access control content is not listed by the server and `COPY` silently
+   * ignores it, so duplicating an item of either content type throws before any write. The
+   * destination listing must also be a valid `children` array, or nothing is written.
+   *
+   * Once `COPY` has succeeded, any failure to find or load the copy throws an error naming
+   * this item and the destination (and the copy id when known), with the original error as
+   * `cause`. Check the destination before retrying, because the copy may already exist.
+   *
+   * The returned copy is loaded like `content.get()` does, so it has `fields` and can be
+   * saved even when this item came from `content.list()`.
    */
-  async duplicate(sectionId?: number): Promise<void> {
-    // Content in a mirrored section is read-only; duplicating it is blocked.
+  async duplicate(sectionId?: number): Promise<ContentItem> {
     await assertSectionNotMirroredCached(this._httpClient, this._sectionId, this.language);
-
     const destination = sectionId ?? this._sectionId;
     const sameSection = destination === this._sectionId;
-
-    // The destination must not be a mirror either (read-only); content copied
-    // into one would be unremovable through the SDK's own guards.
     if (!sameSection) {
       await assertSectionNotMirroredCached(this._httpClient, destination, this.language);
     }
-
-    let name = this.name;
-
-    if (sameSection) {
-      // Fetch all content in this section to determine the next (n) suffix
-      const response = await this._httpClient.request<{
-        children: Array<{ content: { name: string } }>;
-      }>({
-        method: 'GET',
-        path: `/hierarchy/${this._sectionId}/${this.language}/contents?showAll=false&removeNonTranslated=false`,
-      });
-
-      const existingNames = new Set(
-        (response.children ?? []).map((child) => child.content.name),
-      );
-
-      // Strip any existing trailing " (n)" from the base name
-      const baseName = name.replace(/\s*\(\d+\)$/, '');
-      let counter = 1;
-      let candidate = `${baseName} (${counter})`;
-      while (existingNames.has(candidate)) {
-        counter++;
-        candidate = `${baseName} (${counter})`;
-      }
-      name = candidate;
-    }
-
+    await this._assertNotSectionOwnedContent();
+    const existingBefore = await this._listSectionContent(destination);
+    const copyName = sameSection
+      ? nextCopyName(this.name, new Set(existingBefore.map((entry) => entry.name)))
+      : this.name;
     await this._httpClient.request<void>({
       method: 'COPY',
       path: `/content/${this.language}`,
@@ -1035,12 +1036,113 @@ export class ContentItem {
         source: this._sectionId,
         destination,
         contents: {
-          [this.id]: [{ language: this.language, name }],
+          [this.id]: [{ language: this.language, name: copyName }],
         },
       },
     });
+    const copyId = await this._findCopyId(destination, existingBefore, copyName);
+    return this._loadCopy(destination, copyId);
   }
-
+  /**
+   * Throws when this item is of the section's metadata or access control content type. The
+   * server lists one metadata item and one access control item on the section, but hides
+   * every item of either configured type from section listings and ignores a `COPY` of
+   * them, so the copy could never be found. The check is by content type, not item id, so
+   * extra items of those types are rejected too. A section without its own metadata type
+   * uses the instance-level metadata content type.
+   */
+  private async _assertNotSectionOwnedContent(): Promise<void> {
+    const section = await this._httpClient.request<{
+      metaData?: { id?: number; type?: number } | null;
+      accessControl?: { id?: number; type?: number } | null;
+    }>({
+      method: 'GET',
+      path: `/hierarchy/${this._sectionId}/${this.language}`,
+    });
+    const metaDataTypeId = await resolveMetaDataTypeId(this._httpClient, section.metaData?.type ?? 0);
+    const sectionOwnedTypeIds = [metaDataTypeId, section.accessControl?.type ?? 0].filter((typeId) => typeId > 0);
+    const isSectionOwned =
+      this.id === section.metaData?.id ||
+      this.id === section.accessControl?.id ||
+      sectionOwnedTypeIds.includes(this.contentTypeID);
+    if (isSectionOwned) {
+      throw new Error(
+        `Cannot duplicate content item ${this.id} ("${this.name}"): it is metadata or access control content of section ${this._sectionId}, which cannot be copied.`,
+      );
+    }
+  }
+  /**
+   * Finds the id of the copy made by `COPY`: the single new item in the destination with
+   * the expected name. Throws when none or several match.
+   */
+  private async _findCopyId(
+    destination: number,
+    existingBefore: Array<{ id: number; name: string }>,
+    copyName: string,
+  ): Promise<number> {
+    const existingIds = new Set(existingBefore.map((entry) => entry.id));
+    let added: Array<{ id: number; name: string }>;
+    try {
+      added = (await this._listSectionContent(destination)).filter((entry) => !existingIds.has(entry.id));
+    } catch (cause) {
+      throw this._copyFollowUpError(destination, 'could not list the destination to find the new copy', cause);
+    }
+    const matches = added.filter((entry) => entry.name === copyName);
+    if (matches.length !== 1) {
+      throw this._copyFollowUpError(
+        destination,
+        `could not identify the new copy (${matches.length} new items are named "${copyName}")`,
+      );
+    }
+    return matches[0].id;
+  }
+  /** Loads the copy through the shared loader when present, else from this item's own template. */
+  private async _loadCopy(destination: number, copyId: number): Promise<ContentItem> {
+    try {
+      if (this._loadContent) {
+        return await this._loadContent(destination, copyId, this.language);
+      }
+      const dto = await this._httpClient.request<ContentDTO>({
+        method: 'GET',
+        path: `/content/${destination}/${copyId}/${this.language}`,
+      });
+      return await createContentItem(
+        dto, this._httpClient, destination, this._resolver, this._templateElements, this._typeRegistry,
+      );
+    } catch (cause) {
+      throw this._copyFollowUpError(destination, `could not load the new copy (content item ${copyId})`, cause);
+    }
+  }
+  /** Builds the error for a failure after `COPY` succeeded, keeping the original as `cause`. */
+  private _copyFollowUpError(destination: number, problem: string, cause?: unknown): Error {
+    return new Error(
+      `Duplicated content item ${this.id} ("${this.name}") into section ${destination}, but ${problem}. The copy may already exist, so check the destination before retrying.`,
+      cause === undefined ? undefined : { cause },
+    );
+  }
+  /**
+   * Lists the content ids and names of a section. Throws when the response has no `children`
+   * array or an entry has no numeric content id, because treating a bad response as an empty
+   * section would make existing items look like new copies.
+   */
+  private async _listSectionContent(sectionId: number): Promise<Array<{ id: number; name: string }>> {
+    const response = await this._httpClient.request<{
+      children?: Array<{ content?: { id?: number; name?: string } }>;
+    }>({
+      method: 'GET',
+      path: `/hierarchy/${sectionId}/${this.language}/contents?showAll=false&removeNonTranslated=false`,
+    });
+    if (!Array.isArray(response?.children)) {
+      throw new Error(`Unexpected content listing for section ${sectionId}: the response has no "children" array.`);
+    }
+    return response.children.map((child) => {
+      const contentId = child?.content?.id;
+      if (typeof contentId !== 'number') {
+        throw new Error(`Unexpected content listing for section ${sectionId}: an entry has no numeric content id.`);
+      }
+      return { id: contentId, name: child.content?.name ?? '' };
+    });
+  }
   /**
    * Moves this content item to a different section.
    */
@@ -1096,13 +1198,30 @@ export class ContentItem {
   }
 }
 
+/** Picks the first free "Name (n)" for a copy, ignoring any "(n)" already on the source name. */
+function nextCopyName(sourceName: string, existingNames: Set<string>): string {
+  const baseName = sourceName.replace(/\s*\(\d+\)$/, '');
+  let counter = 1;
+  while (existingNames.has(`${baseName} (${counter})`)) {
+    counter++;
+  }
+  return `${baseName} (${counter})`;
+}
+/** Options for {@link createContentItem}. */
+export interface CreateContentItemOptions {
+  /** Internal. When `false`, read values are not resolved to friendly ones. */
+  resolveFields?: boolean;
+  /** Internal. Loads related items, such as the copy made by `duplicate()`. */
+  loadContent?: ContentItemLoader | null;
+}
 /**
  * Factory function to create a ContentItem with async field resolution.
  *
  * Pass `{ resolveFields: false }` (internal use, e.g. `content.update()`) to skip
  * resolving the read values to friendly ones. The item can then be modified and
  * saved: `save()` re-resolves only assigned fields and writes every other value
- * back exactly as it was read. Its `fields` object starts empty.
+ * back exactly as it was read. Its `fields` object starts empty. `loadContent`
+ * (internal) is supplied by `ContentResource` for items that load related items.
  */
 export async function createContentItem(
   data: ContentDTO,
@@ -1111,9 +1230,9 @@ export async function createContentItem(
   resolver?: ElementResolver | null,
   templateElements?: TemplateElement[] | null,
   typeRegistry?: TypeRegistry | null,
-  options: { resolveFields?: boolean } = {},
+  options: CreateContentItemOptions = {},
 ): Promise<ContentItem> {
-  const item = new ContentItem(data, httpClient, sectionId, resolver, templateElements, typeRegistry);
+  const item = new ContentItem(data, httpClient, sectionId, resolver, templateElements, typeRegistry, options.loadContent);
   await item[INIT](data, options.resolveFields ?? true);
   return item;
 }
