@@ -185,7 +185,7 @@ The client provides five read-only platform methods:
 | `about()` | T4 version, uptime, OS, Java, and servlet details | `info.t4.version` is `'8.4.2-FINAL'`; `info.t4.uptime` is a `Date`; `info.os.name` is `'Linux'`; `info.java.version` is `'11.0.18'` |
 | `database()` | Database connection details | `db.name` is `'MySQL'`; `db.version` is `'8.0.32'` |
 | `environment()` | Environment configuration | `env['max_upload_size']` is `'50000'` |
-| `config()` | Preview & Publish and advanced settings, typed | `config.retainFullFilenames` is `true`; `config.advanced.fileManagement.maximumUploadSize` is `50000` |
+| `config()` | Preview & Publish and advanced settings, typed | `config.retainFullFilenames` is `true`; `config.advanced.fileManagement?.maximumUploadSize` is `50000` |
 | `licence()` | Licence usage | `lic.remaining` may be `14121` content items |
 
 ```typescript
@@ -211,14 +211,19 @@ config.replaceSpacesInFilenamesWith;     // '-'
 config.filenameMaxNumberChars;           // 0
 config.ignoreNamesOnPublish;             // ['T4 Footer', 'Sidebar']
 config.instantPublish.enabledChannels;   // [1]
-config.advanced.fileManagement.maximumUploadSize;  // 50000
+config.advanced.fileManagement?.maximumUploadSize;  // 50000
 ```
 
 - Preview & Publish options sit at the top level. The `publish`, `general`, `preview`, `schedule` and `notifications` group names are dropped. `instantPublish` stays nested.
 - Advanced options are nested under `advanced` by group.
 - An option your T4 version does not have is `undefined`.
 - Options the SDK cannot map are returned under `other`, keyed by their original names, so nothing is lost.
-- `ignoreNamesOnPublish` returns the one list that has entries.
+- `ignoreNamesOnPublish` is stored per channel. When one channel has a list, it is returned as `ignoreNamesOnPublish`. When several channels have lists, `ignoreNamesOnPublish` is `undefined` and every list is in `ignoreNamesOnPublishByChannel`, keyed by channel ID.
+- Options whose names would collide, and options the SDK can't convert, are kept under `other` with their original names instead of failing the read.
+- Lists of channel, content type and integer IDs are arrays of numbers.
+- If a configuration page returns something other than an options list (for example a login page), `config()` throws and the next call tries again. Nothing is cached.
+- The configuration objects have no prototype, so read them by property name and don't call `hasOwnProperty` on them.
+- Every value is read-only, and an Advanced group your T4 version doesn't have is `undefined`, so use `config.advanced.fileManagement?.maximumUploadSize`.
 - The result is cached for 5 minutes. `t4.clearCache()` forces a fresh read.
 
 ## Content approval and default status

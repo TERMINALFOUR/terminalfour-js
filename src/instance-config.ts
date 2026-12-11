@@ -7,26 +7,46 @@ export interface RawConfigOption {
   type?: string;
   value?: string;
   valueList?: Array<string | number>;
+  valueMap?: Record<string, string>;
 }
 
 interface RawConfigResponse {
   options?: RawConfigOption[];
 }
 
-export type ConfigValue = string | number | boolean | string[] | number[];
+export type ConfigValue = string | number | boolean | readonly string[] | readonly number[];
+
+/** A value kept under `other` with its raw name because the SDK could not place or convert it. */
+export type RawConfigValue = ConfigValue | readonly (string | number)[] | Readonly<Record<string, string>>;
 
 /** The `instantPublish` group of the Preview & Publish configuration. */
 export interface InstantPublishConfig {
-  enable?: boolean;
-  enableBatching?: boolean;
-  batchTimeout?: number;
-  maximumBatchSize?: number;
-  publishSectionAbove?: boolean;
+  readonly enable?: boolean;
+  readonly enableBatching?: boolean;
+  readonly batchTimeout?: number;
+  readonly maximumBatchSize?: number;
+  readonly publishSectionAbove?: boolean;
   /** Channel IDs instant publish is enabled for. */
-  enabledChannels?: number[];
+  readonly enabledChannels?: readonly number[];
   /** Content type IDs instant publish applies to. */
-  contentTypes?: number[];
-  [option: string]: ConfigValue | undefined;
+  readonly contentTypes?: readonly number[];
+  readonly [option: string]: ConfigValue | undefined;
+}
+
+/** The `fileManagement` group of the Advanced configuration. */
+export interface FileManagementConfig {
+  readonly maximumUploadSize?: number;
+  readonly storageLocation?: string;
+  readonly [option: string]: ConfigValue | undefined;
+}
+
+/** One group of Advanced options, such as `caching`. */
+export type AdvancedGroup = Readonly<Record<string, ConfigValue | undefined>>;
+
+/** The Advanced configuration, by group. A group a T4 version does not have is `undefined`. */
+export interface AdvancedConfig {
+  readonly fileManagement?: FileManagementConfig;
+  readonly [group: string]: AdvancedGroup | undefined;
 }
 
 /**
@@ -35,23 +55,33 @@ export interface InstantPublishConfig {
  *
  * Preview & Publish options sit at the top level with camelCase names.
  * `instantPublish` is nested and Advanced options are nested under
- * `advanced`, by group (e.g. `advanced.fileManagement.maximumUploadSize`).
- * Options the SDK cannot map are kept under `other` with their raw names.
- * Options a given T4 version does not have are `undefined`.
+ * `advanced`, by group (e.g. `advanced.fileManagement?.maximumUploadSize`).
+ * Options the SDK cannot map, and options whose friendly names collide, are
+ * kept under `other` with their raw names. Options a given T4 version does
+ * not have are `undefined`.
+ *
+ * `ignoreNamesOnPublish` is stored per channel. When one channel has a list it
+ * is returned as `ignoreNamesOnPublish`. When several channels have lists,
+ * `ignoreNamesOnPublish` is `undefined` and every list is in
+ * `ignoreNamesOnPublishByChannel`, keyed by channel ID.
+ *
+ * The objects have no prototype, so read them by property name and do not call
+ * `Object.prototype` methods such as `hasOwnProperty` on them.
  */
 export interface InstanceConfig {
-  retainFullFilenames?: boolean;
-  avoidFilenameClashes?: boolean;
-  generateMediaCategories?: boolean;
-  mediaOutputDirectory?: string;
-  charactersToRemoveFromFilenames?: string;
-  replaceSpacesInFilenamesWith?: string;
-  filenameMaxNumberChars?: number;
-  ignoreNamesOnPublish?: string[];
-  instantPublish: InstantPublishConfig;
-  advanced: Record<string, Record<string, ConfigValue>>;
-  other: Record<string, ConfigValue>;
-  [option: string]: unknown;
+  readonly retainFullFilenames?: boolean;
+  readonly avoidFilenameClashes?: boolean;
+  readonly generateMediaCategories?: boolean;
+  readonly mediaOutputDirectory?: string;
+  readonly charactersToRemoveFromFilenames?: string;
+  readonly replaceSpacesInFilenamesWith?: string;
+  readonly filenameMaxNumberChars?: number;
+  readonly ignoreNamesOnPublish?: readonly string[];
+  readonly ignoreNamesOnPublishByChannel?: Readonly<Record<string, readonly string[]>>;
+  readonly instantPublish: InstantPublishConfig;
+  readonly advanced: AdvancedConfig;
+  readonly other: Readonly<Record<string, RawConfigValue>>;
+  readonly [option: string]: unknown;
 }
 
 const PREVIEW_PUBLISH_PATH = '/config/previewPublish';
@@ -60,19 +90,42 @@ const PREVIEW_PUBLISH_ROOT = 'previewPublish';
 const ADVANCED_ROOT = 'advanced';
 const FLATTENED_GROUPS = new Set(['publish', 'general', 'preview', 'schedule', 'notifications']);
 const MISSPELT_OPTION_NAMES = new Set(['previewPublish.instanntPublish.batchTimeout']);
-const NUMERIC_SUFFIX = /-\d+$/;
-const LIST_TYPES = new Set(['multiString', 'multiChannel', 'multiContentType', 'multiInteger']);
+const NUMERIC_SUFFIX = /-(\d+)$/;
+const STRING_LIST_TYPES = new Set(['multiString']);
+const NUMBER_LIST_TYPES = new Set(['multiChannel', 'multiContentType', 'multiInteger']);
+const BY_CHANNEL_SUFFIX = 'ByChannel';
+const PATH_SEPARATOR = '\u0000';
 
-type Tree = Record<string, unknown>;
+/** A dictionary with no prototype, so a server-supplied key such as `__proto__` is only ever an own key. */
+type Dict = Record<string, unknown>;
 
 interface Placement {
   path: string[];
-  isSuffixed: boolean;
+  channelSuffix: string | undefined;
+}
+
+interface PlacedOption {
+  option: RawConfigOption;
+  value: ConfigValue;
+  placement: Placement;
+}
+
+function newDict(): Dict {
+  return Object.create(null) as Dict;
+}
+
+function convertList(option: RawConfigOption, type: string): ConfigValue | undefined {
+  const entries = option.valueList ?? [];
+  if (STRING_LIST_TYPES.has(type)) {
+    return entries.map(String);
+  }
+  const numbers = entries.map((entry) => (typeof entry === 'string' && entry.trim() === '' ? NaN : Number(entry)));
+  return numbers.some(Number.isNaN) ? undefined : numbers;
 }
 
 function convertValue(option: RawConfigOption): ConfigValue | undefined {
-  if (option.type && LIST_TYPES.has(option.type)) {
-    return (option.valueList ?? []) as string[] | number[];
+  if (option.type && (STRING_LIST_TYPES.has(option.type) || NUMBER_LIST_TYPES.has(option.type))) {
+    return convertList(option, option.type);
   }
   if (option.value === undefined) {
     return undefined;
@@ -93,46 +146,101 @@ function convertValue(option: RawConfigOption): ConfigValue | undefined {
 
 function placementOf(optionName: string): Placement | undefined {
   const [root, ...rest] = optionName.split('.');
-  const isSuffixed = NUMERIC_SUFFIX.test(optionName);
+  const channelSuffix = NUMERIC_SUFFIX.exec(optionName)?.[1];
   const segments = rest.map((segment) => segment.replace(NUMERIC_SUFFIX, ''));
   if (segments.length === 0) {
     return undefined;
   }
   if (root === ADVANCED_ROOT) {
-    return { path: [ADVANCED_ROOT, ...segments], isSuffixed };
+    return { path: [ADVANCED_ROOT, ...segments], channelSuffix };
   }
   if (root !== PREVIEW_PUBLISH_ROOT) {
     return undefined;
   }
   const hasFlattenedGroup = segments.length > 1 && FLATTENED_GROUPS.has(segments[0]);
-  return { path: hasFlattenedGroup ? segments.slice(1) : segments, isSuffixed };
+  return { path: hasFlattenedGroup ? segments.slice(1) : segments, channelSuffix };
 }
 
-function isPopulatedList(value: unknown): boolean {
+function rawValueOf(option: RawConfigOption): RawConfigValue | undefined {
+  return option.valueList ?? option.valueMap ?? option.value;
+}
+
+function isPopulatedList(value: ConfigValue): boolean {
   return Array.isArray(value) && value.length > 0;
 }
 
-function assignAtPath(tree: Tree, placement: Placement, value: ConfigValue, optionName: string): void {
-  const parentPath = placement.path.slice(0, -1);
-  const leafKey = placement.path[placement.path.length - 1];
+const pathKey = (path: string[]): string => path.join(PATH_SEPARATOR);
+
+function isStrictPrefix(shorter: string[], longer: string[]): boolean {
+  return shorter.length < longer.length && shorter.every((segment, index) => segment === longer[index]);
+}
+
+/**
+ * Finds the placements that cannot be given a friendly name safely: two options that
+ * share a path, a numerically suffixed option sharing a path with a plain one, or an
+ * option whose path is the parent of another option's path. All of them are kept under
+ * `other`, so the outcome does not depend on response order.
+ */
+function findConflictedPaths(placed: PlacedOption[]): Set<string> {
+  const plainCount = new Map<string, number>();
+  const suffixedCount = new Map<string, number>();
+  for (const { placement } of placed) {
+    const counts = placement.channelSuffix === undefined ? plainCount : suffixedCount;
+    const key = pathKey(placement.path);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const allPaths = [...new Map(placed.map(({ placement }) => [pathKey(placement.path), placement.path])).values()];
+  const conflicted = new Set<string>();
+  for (const path of allPaths) {
+    const key = pathKey(path);
+    const plain = plainCount.get(key) ?? 0;
+    const suffixed = suffixedCount.get(key) ?? 0;
+    if (plain > 1 || (plain > 0 && suffixed > 0)) {
+      conflicted.add(key);
+    }
+    for (const other of allPaths) {
+      if (isStrictPrefix(path, other)) {
+        conflicted.add(key);
+        conflicted.add(pathKey(other));
+      }
+    }
+  }
+  return conflicted;
+}
+
+function parentOf(tree: Dict, path: string[]): Dict {
   let parent = tree;
-  for (const key of parentPath) {
-    const next = parent[key] ?? (parent[key] = {});
-    if (typeof next !== 'object' || Array.isArray(next)) {
-      throw new Error(`Configuration option "${optionName}" conflicts with another option named "${key}"`);
+  for (const key of path.slice(0, -1)) {
+    if (!Object.hasOwn(parent, key)) {
+      parent[key] = newDict();
     }
-    parent = next as Tree;
+    parent = parent[key] as Dict;
   }
-  if (leafKey in parent) {
-    const keepsExisting = placement.isSuffixed && (isPopulatedList(parent[leafKey]) || !isPopulatedList(value));
-    if (!placement.isSuffixed) {
-      throw new Error(`Configuration option "${optionName}" maps to "${placement.path.join('.')}", which is already used by another option`);
+  return parent;
+}
+
+function placeChannelLists(tree: Dict, path: string[], entries: PlacedOption[]): void {
+  const parent = parentOf(tree, path);
+  const leafKey = path[path.length - 1];
+  const populated = entries.filter(({ value }) => isPopulatedList(value));
+  if (populated.length > 1) {
+    const byChannel = newDict();
+    for (const { value, placement } of entries) {
+      byChannel[placement.channelSuffix as string] = value;
     }
-    if (keepsExisting) {
-      return;
-    }
+    parent[`${leafKey}${BY_CHANNEL_SUFFIX}`] = byChannel;
+    return;
   }
-  parent[leafKey] = value;
+  parent[leafKey] = (populated[0] ?? entries[0]).value;
+}
+
+function placeChannelValues(tree: Dict, path: string[], entries: PlacedOption[]): void {
+  const sorted = [...entries].sort((a, b) => Number(a.placement.channelSuffix) - Number(b.placement.channelSuffix));
+  if (sorted.every(({ value }) => Array.isArray(value))) {
+    placeChannelLists(tree, path, sorted);
+    return;
+  }
+  parentOf(tree, path)[path[path.length - 1]] = sorted[0].value;
 }
 
 function deepFreeze<T>(value: T): T {
@@ -147,13 +255,22 @@ function deepFreeze<T>(value: T): T {
  * Converts the raw option lists of the two configuration pages into a typed,
  * frozen {@link InstanceConfig}. Options are placed generically by name, so
  * options added by later T4 versions appear without SDK changes. Anything
- * that cannot be placed or converted goes to `other` under its raw name.
- * A misspelt known duplicate is ignored. Of several numerically suffixed
- * duplicates (`ignoreNamesOnPublish-1`, `-5`, ...), the populated one wins.
+ * that cannot be placed or converted, and any options that would share a
+ * friendly name, goes to `other` under its raw name. A misspelt known
+ * duplicate is ignored. Numerically suffixed options (`ignoreNamesOnPublish-1`,
+ * `-5`, ...) are per channel: one populated list is returned as the setting,
+ * several are kept per channel in `<name>ByChannel`.
+ *
+ * Every object is built without a prototype and only own properties are read,
+ * so a server-supplied name such as `__proto__` cannot reach a shared object.
  */
 export function parseInstanceConfig(previewPublishOptions: RawConfigOption[], advancedOptions: RawConfigOption[]): InstanceConfig {
-  const tree: Tree = { instantPublish: {}, advanced: {}, other: {} };
-  const other = tree.other as Record<string, ConfigValue>;
+  const tree = newDict();
+  const other = newDict();
+  tree.instantPublish = newDict();
+  tree.advanced = newDict();
+  tree.other = other;
+  const placed: PlacedOption[] = [];
   for (const option of [...previewPublishOptions, ...advancedOptions]) {
     if (MISSPELT_OPTION_NAMES.has(option.name)) {
       continue;
@@ -161,13 +278,28 @@ export function parseInstanceConfig(previewPublishOptions: RawConfigOption[], ad
     const value = convertValue(option);
     const placement = placementOf(option.name);
     if (value === undefined || !placement) {
-      const rawValue = option.valueList ?? option.value;
+      const rawValue = rawValueOf(option);
       if (rawValue !== undefined) {
-        other[option.name] = rawValue as ConfigValue;
+        other[option.name] = rawValue;
       }
       continue;
     }
-    assignAtPath(tree, placement, value, option.name);
+    placed.push({ option, value, placement });
+  }
+  const conflicted = findConflictedPaths(placed);
+  const channelEntries = new Map<string, PlacedOption[]>();
+  for (const entry of placed) {
+    const key = pathKey(entry.placement.path);
+    if (conflicted.has(key)) {
+      other[entry.option.name] = rawValueOf(entry.option) as RawConfigValue;
+    } else if (entry.placement.channelSuffix === undefined) {
+      parentOf(tree, entry.placement.path)[entry.placement.path[entry.placement.path.length - 1]] = entry.value;
+    } else {
+      channelEntries.set(key, [...(channelEntries.get(key) ?? []), entry]);
+    }
+  }
+  for (const entries of channelEntries.values()) {
+    placeChannelValues(tree, entries[0].placement.path, entries);
   }
   return deepFreeze(tree) as InstanceConfig;
 }
@@ -207,6 +339,9 @@ export class InstanceConfigLoader {
 
   private async readOptions(path: string): Promise<RawConfigOption[]> {
     const response = await this.httpClient.request<RawConfigResponse>({ method: 'POST', path, body: {} });
-    return response.options ?? [];
+    if (!Array.isArray(response?.options)) {
+      throw new Error(`Unexpected response from ${path}: the response has no "options" array.`);
+    }
+    return response.options;
   }
 }

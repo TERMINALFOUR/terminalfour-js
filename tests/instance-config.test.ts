@@ -124,18 +124,107 @@ describe('parseInstanceConfig', () => {
     expect(result.futureOption).toBeUndefined();
   });
 
-  it('throws when two options map to the same friendly name', () => {
-    expect(() =>
-      parseInstanceConfig(
-        [
-          { name: 'previewPublish.publish.clash', type: 'string', value: 'a' },
-          { name: 'previewPublish.preview.clash', type: 'string', value: 'b' },
-        ],
-        [],
-      ),
-    ).toThrow('clash');
+  it('keeps options that map to the same friendly name under other with their raw names', () => {
+    const result = parseInstanceConfig(
+      [
+        { name: 'previewPublish.publish.clash', type: 'string', value: 'a' },
+        { name: 'previewPublish.preview.clash', type: 'string', value: 'b' },
+        { name: 'previewPublish.unrelated', type: 'string', value: 'c' },
+      ],
+      [],
+    );
+    expect(result.other).toEqual({ 'previewPublish.publish.clash': 'a', 'previewPublish.preview.clash': 'b' });
+    expect(result.clash).toBeUndefined();
+    expect(result.unrelated).toBe('c');
   });
-
+  it('gives the same result whichever order colliding options arrive in', () => {
+    const first = { name: 'previewPublish.publish.clash', type: 'string', value: 'a' };
+    const second = { name: 'previewPublish.preview.clash', type: 'string', value: 'b' };
+    expect(parseInstanceConfig([second, first], [])).toEqual(parseInstanceConfig([first, second], []));
+  });
+  it('keeps an option that is both a value and a group under other', () => {
+    const result = parseInstanceConfig(
+      [
+        { name: 'previewPublish.mixed', type: 'string', value: 'a' },
+        { name: 'previewPublish.mixed.child', type: 'string', value: 'b' },
+      ],
+      [],
+    );
+    expect(result.other).toEqual({ 'previewPublish.mixed': 'a', 'previewPublish.mixed.child': 'b' });
+  });
+  it('keeps an option supplied as a valueMap under other with its raw name', () => {
+    const valueMap = { en: 'English' };
+    const result = parseInstanceConfig([{ name: 'previewPublish.labels', type: 'map', valueMap }], []);
+    expect(result.other).toEqual({ 'previewPublish.labels': valueMap });
+  });
+  it.each([
+    ['preview and publish', 'previewPublish.__proto__.polluted'],
+    ['advanced', 'advanced.__proto__.polluted'],
+    ['a constructor path', 'previewPublish.constructor.prototype.polluted'],
+  ])('does not write to a shared prototype for a %s option name', (_label, optionName) => {
+    const result = parseInstanceConfig([{ name: optionName, type: 'string', value: 'x' }], []);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.prototype).not.toHaveProperty('polluted');
+    expect(JSON.stringify(result)).toContain('polluted');
+  });
+  it('keeps a raw option named __proto__ as an own key of other', () => {
+    const result = parseInstanceConfig([{ name: '__proto__', value: 'x' }], []);
+    expect(Object.keys(result.other)).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(result.other)).toBeNull();
+  });
+  it('builds the config objects without a prototype', () => {
+    expect(Object.getPrototypeOf(config)).toBeNull();
+    expect(Object.getPrototypeOf(config.instantPublish)).toBeNull();
+    expect(Object.getPrototypeOf(config.advanced)).toBeNull();
+    expect(Object.getPrototypeOf(config.advanced.fileManagement)).toBeNull();
+  });
+  describe('channel-specific lists', () => {
+    const channelOne = { name: 'previewPublish.ignoreNamesOnPublish-1', type: 'multiString', valueList: ['A'] };
+    const channelFive = { name: 'previewPublish.ignoreNamesOnPublish-5', type: 'multiString', valueList: ['B', 'C'] };
+    const channelEightEmpty = { name: 'previewPublish.ignoreNamesOnPublish-8', type: 'multiString', valueList: [] };
+    it('keeps every populated list per channel and no single list', () => {
+      const result = parseInstanceConfig([channelOne, channelFive, channelEightEmpty], []);
+      expect(result.ignoreNamesOnPublish).toBeUndefined();
+      expect(result.ignoreNamesOnPublishByChannel).toEqual({ 1: ['A'], 5: ['B', 'C'], 8: [] });
+    });
+    it('gives the same result when the channels arrive in the opposite order', () => {
+      const forward = parseInstanceConfig([channelOne, channelFive, channelEightEmpty], []);
+      const reversed = parseInstanceConfig([channelEightEmpty, channelFive, channelOne], []);
+      expect(reversed).toEqual(forward);
+    });
+    it('does not add a per-channel map when only one list is populated', () => {
+      const result = parseInstanceConfig([channelOne, channelEightEmpty], []);
+      expect(result.ignoreNamesOnPublish).toEqual(['A']);
+      expect(result.ignoreNamesOnPublishByChannel).toBeUndefined();
+    });
+  });
+  describe('list conversion', () => {
+    it('converts string-form channel and content type ids to numbers', () => {
+      const result = parseInstanceConfig(
+        [
+          { name: 'previewPublish.instantPublish.enabledChannels', type: 'multiChannel', valueList: ['1', '12'] },
+          { name: 'previewPublish.instantPublish.contentTypes', type: 'multiContentType', valueList: [127, '128'] },
+        ],
+        [{ name: 'advanced.environment.xformsSections', type: 'multiInteger', valueList: ['3'] }],
+      );
+      expect(result.instantPublish.enabledChannels).toEqual([1, 12]);
+      expect(result.instantPublish.contentTypes).toEqual([127, 128]);
+      expect(result.advanced.environment!.xformsSections).toEqual([3]);
+      expect(result.instantPublish.enabledChannels).toContain(1);
+    });
+    it('converts string list members to strings', () => {
+      const result = parseInstanceConfig([{ name: 'previewPublish.names', type: 'multiString', valueList: [1, 'b'] }], []);
+      expect(result.names).toEqual(['1', 'b']);
+    });
+    it('keeps a numeric list with a non-numeric member under other', () => {
+      const result = parseInstanceConfig(
+        [{ name: 'previewPublish.instantPublish.enabledChannels', type: 'multiChannel', valueList: ['1', 'abc'] }],
+        [],
+      );
+      expect(result.instantPublish.enabledChannels).toBeUndefined();
+      expect(result.other).toEqual({ 'previewPublish.instantPublish.enabledChannels': ['1', 'abc'] });
+    });
+  });
   it('returns a frozen object', () => {
     expect(Object.isFrozen(config)).toBe(true);
     expect(Object.isFrozen(config.instantPublish)).toBe(true);
@@ -181,8 +270,22 @@ describe('InstanceConfigLoader', () => {
     await expect(loader.load()).resolves.toBeDefined();
   });
 
-  it('treats a missing options array as empty', async () => {
-    request.mockResolvedValue({});
+  it.each([
+    ['an empty object', {}],
+    ['a login page string', '<html>Login</html>'],
+    ['options that is not an array', { options: 'none' }],
+  ])('rejects %s instead of treating it as no options', async (_label, response) => {
+    request.mockResolvedValue(response);
+    await expect(loader.load()).rejects.toThrow(/Unexpected response from \/config\/.*"options" array/);
+  });
+  it('retries after an unreadable response instead of caching partial settings', async () => {
+    request.mockResolvedValueOnce('<html>Login</html>');
+    await expect(loader.load()).rejects.toThrow(/"options" array/);
+    const config = await loader.load();
+    expect(config.retainFullFilenames).toBe(true);
+  });
+  it('accepts an explicit empty options array', async () => {
+    request.mockResolvedValue({ options: [] });
     const config = await loader.load();
     expect(config.other).toEqual({});
   });
