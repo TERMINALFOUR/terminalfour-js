@@ -1667,9 +1667,15 @@ describe('ContentItem – additional coverage', () => {
       children: entries.map((entry) => ({ content: entry })),
     });
     const copyDto = (entry: Entry): ContentDTO => ({ ...sourceDto, id: entry.id, name: entry.name });
-    let sectionOwnedContent: { metaData?: { id: number }; accessControl?: { id: number } };
+    const SOURCE_CONTENT_TYPE = 44;
+    const UNRELATED_ITEM_ID = 999;
+    let sectionOwnedContent: { metaData?: { id: number; type?: number }; accessControl?: { id: number; type?: number } };
+    let configuredMetaDataType: number;
+    let firstListingResponse: unknown;
     beforeEach(() => {
       sectionOwnedContent = {};
+      configuredMetaDataType = 0;
+      firstListingResponse = undefined;
     });
     const requestsWithMethod = (method: string) => (http.request as ReturnType<typeof vi.fn>).mock.calls
       .map((c: unknown[]) => c[0] as { method: string; path: string })
@@ -1683,7 +1689,11 @@ describe('ContentItem – additional coverage', () => {
           copied = true;
           return undefined;
         }
+        if (opts.method === 'GET' && opts.path === '/config/hierarchy.metaDataContentType') {
+          return { name: 'hierarchy.metaDataContentType', type: 'INTEGER', value: String(configuredMetaDataType) };
+        }
         if (opts.method === 'GET' && opts.path.startsWith(`/hierarchy/${sectionId}/en/contents`)) {
+          if (!copied && firstListingResponse !== undefined) return firstListingResponse;
           return asChildren(copied ? after : before);
         }
         const contentMatch = opts.path.match(/^\/content\/(\d+)\/(\d+)\/en$/);
@@ -1785,13 +1795,55 @@ describe('ContentItem – additional coverage', () => {
       await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/section 500/);
     });
     it.each([
-      ['metadata', { metaData: { id: 100 } }],
-      ['access control', { accessControl: { id: 100 } }],
-    ])('throws before COPY when the item is the section %s content', async (_label, owned) => {
+      ['metadata item id', { metaData: { id: 100 } }],
+      ['access control item id', { accessControl: { id: 100 } }],
+      ['metadata type of another item', { metaData: { id: UNRELATED_ITEM_ID, type: SOURCE_CONTENT_TYPE } }],
+      ['access control type of another item', { accessControl: { id: UNRELATED_ITEM_ID, type: SOURCE_CONTENT_TYPE } }],
+    ])('throws before COPY for the section %s', async (_label, owned) => {
       sectionOwnedContent = owned;
       mockSection(SOURCE_SECTION, [], []);
       await expect((await sourceItem()).duplicate()).rejects.toThrow(/metadata or access control content of section 10/);
       expect(requestsWithMethod('COPY')).toHaveLength(0);
+    });
+    it('throws before COPY when the instance metadata type applies because the section has none', async () => {
+      configuredMetaDataType = SOURCE_CONTENT_TYPE;
+      mockSection(SOURCE_SECTION, [], []);
+      await expect((await sourceItem()).duplicate()).rejects.toThrow(/metadata or access control content of section 10/);
+      expect(requestsWithMethod('COPY')).toHaveLength(0);
+    });
+    it('copies an item whose content type differs from the section metadata and access control types', async () => {
+      const copy = { id: 700, name: SOURCE_NAME };
+      sectionOwnedContent = {
+        metaData: { id: UNRELATED_ITEM_ID, type: SOURCE_CONTENT_TYPE + 1 },
+        accessControl: { id: UNRELATED_ITEM_ID + 1, type: SOURCE_CONTENT_TYPE + 2 },
+      };
+      mockSection(OTHER_SECTION, [], [copy]);
+      const result = await (await sourceItem()).duplicate(OTHER_SECTION);
+      expect(result.id).toBe(700);
+    });
+    it.each([
+      ['has no children', {}],
+      ['has children that is not an array', { children: 'none' }],
+      ['has an entry without a content id', { children: [{ content: { name: SOURCE_NAME } }] }],
+      ['has an entry without content', { children: [{}] }],
+    ])('sends no COPY when the first destination listing %s', async (_label, response) => {
+      mockSection(OTHER_SECTION, [], [{ id: 700, name: SOURCE_NAME }]);
+      firstListingResponse = response;
+      await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/Unexpected content listing for section 500/);
+      expect(requestsWithMethod('COPY')).toHaveLength(0);
+    });
+    it('keeps an invalid listing after COPY as the cause of the follow-up error', async () => {
+      mockSection(OTHER_SECTION, [], [{ id: 700, name: SOURCE_NAME }]);
+      const defaultMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+      let copied = false;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'COPY') copied = true;
+        if (copied && opts.path.startsWith(`/hierarchy/${OTHER_SECTION}/en/contents`)) return {};
+        return defaultMock(opts);
+      });
+      const error = await (await sourceItem()).duplicate(OTHER_SECTION).catch((caught: Error) => caught);
+      expect(error.message).toMatch(/could not list the destination/);
+      expect((error.cause as Error).message).toMatch(/Unexpected content listing/);
     });
     it('keeps the listing error as cause when the destination cannot be read after COPY', async () => {
       const listingFailure = new Error('listing unavailable');

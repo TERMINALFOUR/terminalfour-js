@@ -230,7 +230,7 @@ function stripNameField(fields: Record<string, unknown> | null): Record<string, 
  * created via the API without one, while a metadata content type is now configured
  * on the instance. Returns `0` when no metadata content type is configured anywhere.
  */
-async function resolveMetaDataTypeId(httpClient: HttpClient, sectionMetaDataType: number): Promise<number> {
+export async function resolveMetaDataTypeId(httpClient: HttpClient, sectionMetaDataType: number): Promise<number> {
   if (sectionMetaDataType > 0) return sectionMetaDataType;
 
   try {

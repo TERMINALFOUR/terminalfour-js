@@ -2,6 +2,7 @@ import { ContentDTO } from '../types.js';
 import { HttpClient } from '../http-client.js';
 import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
+import { resolveMetaDataTypeId } from '../section-ref.js';
 import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput } from '../utils.js';
 
 /** Terminalfour content can only be owned by a user; groups can only be given edit rights. */
@@ -1005,8 +1006,9 @@ export class ContentItem {
    * expected copy name. Zero or several matches throw rather than guess, because returning
    * another editor's item would let `save()` overwrite their work.
    *
-   * The section's own metadata and access control content is not listed by the server and
-   * `COPY` silently ignores it, so duplicating that content throws before any write.
+   * Metadata and access control content is not listed by the server and `COPY` silently
+   * ignores it, so duplicating an item of either content type throws before any write. The
+   * destination listing must also be a valid `children` array, or nothing is written.
    *
    * Once `COPY` has succeeded, any failure to find or load the copy throws an error naming
    * this item and the destination (and the copy id when known), with the original error as
@@ -1042,22 +1044,30 @@ export class ContentItem {
     return this._loadCopy(destination, copyId);
   }
   /**
-   * Throws when this item is its section's metadata or access control content. The server
-   * hides that content from section listings and ignores a `COPY` of it, so the copy could
-   * never be found.
+   * Throws when this item is of the section's metadata or access control content type. The
+   * server lists one metadata item and one access control item on the section, but hides
+   * every item of either configured type from section listings and ignores a `COPY` of
+   * them, so the copy could never be found. The check is by content type, not item id, so
+   * extra items of those types are rejected too. A section without its own metadata type
+   * uses the instance-level metadata content type.
    */
   private async _assertNotSectionOwnedContent(): Promise<void> {
     const section = await this._httpClient.request<{
-      metaData?: { id?: number } | null;
-      accessControl?: { id?: number } | null;
+      metaData?: { id?: number; type?: number } | null;
+      accessControl?: { id?: number; type?: number } | null;
     }>({
       method: 'GET',
       path: `/hierarchy/${this._sectionId}/${this.language}`,
     });
-    const isSectionOwned = this.id === section.metaData?.id || this.id === section.accessControl?.id;
+    const metaDataTypeId = await resolveMetaDataTypeId(this._httpClient, section.metaData?.type ?? 0);
+    const sectionOwnedTypeIds = [metaDataTypeId, section.accessControl?.type ?? 0].filter((typeId) => typeId > 0);
+    const isSectionOwned =
+      this.id === section.metaData?.id ||
+      this.id === section.accessControl?.id ||
+      sectionOwnedTypeIds.includes(this.contentTypeID);
     if (isSectionOwned) {
       throw new Error(
-        `Cannot duplicate content item ${this.id} ("${this.name}"): it is the metadata or access control content of section ${this._sectionId}, which cannot be copied.`,
+        `Cannot duplicate content item ${this.id} ("${this.name}"): it is metadata or access control content of section ${this._sectionId}, which cannot be copied.`,
       );
     }
   }
@@ -1110,14 +1120,28 @@ export class ContentItem {
       cause === undefined ? undefined : { cause },
     );
   }
+  /**
+   * Lists the content ids and names of a section. Throws when the response has no `children`
+   * array or an entry has no numeric content id, because treating a bad response as an empty
+   * section would make existing items look like new copies.
+   */
   private async _listSectionContent(sectionId: number): Promise<Array<{ id: number; name: string }>> {
     const response = await this._httpClient.request<{
-      children: Array<{ content: { id: number; name: string } }>;
+      children?: Array<{ content?: { id?: number; name?: string } }>;
     }>({
       method: 'GET',
       path: `/hierarchy/${sectionId}/${this.language}/contents?showAll=false&removeNonTranslated=false`,
     });
-    return (response.children ?? []).map((child) => ({ id: child.content.id, name: child.content.name }));
+    if (!Array.isArray(response?.children)) {
+      throw new Error(`Unexpected content listing for section ${sectionId}: the response has no "children" array.`);
+    }
+    return response.children.map((child) => {
+      const contentId = child?.content?.id;
+      if (typeof contentId !== 'number') {
+        throw new Error(`Unexpected content listing for section ${sectionId}: an entry has no numeric content id.`);
+      }
+      return { id: contentId, name: child.content?.name ?? '' };
+    });
   }
   /**
    * Moves this content item to a different section.
