@@ -2900,6 +2900,17 @@ describe('SectionRef — length validation (#49)', () => {
     expect(await rules.section()).toEqual(rulesV2);
     expect(fetchesOf(calls, SECTION_RULES_PATH)).toHaveLength(2);
   });
+  it('does not share a pending section rules request with a lookup started after invalidateAllCaches()', async () => {
+    const rulesV2 = { ...SECTION_VALIDATION_RULES, name: [{ msgTemplate: 'maxLength', maxLength: 80 }] };
+    const calls = mockDelayedResponses({ [SECTION_RULES_PATH]: [SECTION_VALIDATION_RULES, rulesV2] });
+    const rules = new SectionValidationRules(http);
+    const beforeClear = rules.section();
+    invalidateAllCaches();
+    const afterClear = rules.section();
+    expect(await afterClear).toEqual(rulesV2);
+    expect(await beforeClear).toEqual(SECTION_VALIDATION_RULES);
+    expect(fetchesOf(calls, SECTION_RULES_PATH)).toHaveLength(2);
+  });
 
   it('does not keep a mirror status whose request resolves after invalidateAllCaches()', async () => {
     const calls = mockDelayedResponses({ [SECTION_PATH]: [{ id: 233, name: 'Home', parent: 1 }, MIRRORED_SECTION] });

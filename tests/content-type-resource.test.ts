@@ -2986,6 +2986,24 @@ describe('ValidationRules', () => {
       expect(await rules.templateElement()).toEqual(TEMPLATE_ELEMENT_RULES_V2);
       expect(fetchesOf(calls, TEMPLATE_ELEMENT_PATH)).toHaveLength(2);
     });
+    it('does not share a pending content type rules request with a lookup started after invalidateAllCaches()', async () => {
+      const calls = mockRuleEndpoints([CONTENT_TYPE_RULES, CONTENT_TYPE_RULES_V2], [TEMPLATE_ELEMENT_RULES], RESPONSE_DELAY_MS);
+      const beforeClear = rules.contentType();
+      invalidateAllCaches();
+      const afterClear = rules.contentType();
+      expect(await afterClear).toEqual(CONTENT_TYPE_RULES_V2);
+      expect(await beforeClear).toEqual(CONTENT_TYPE_RULES);
+      expect(fetchesOf(calls, CONTENT_TYPE_PATH)).toHaveLength(2);
+    });
+    it('does not share a pending template element rules request with a lookup started after invalidateAllCaches()', async () => {
+      const calls = mockRuleEndpoints([CONTENT_TYPE_RULES], [TEMPLATE_ELEMENT_RULES, TEMPLATE_ELEMENT_RULES_V2], RESPONSE_DELAY_MS);
+      const beforeClear = rules.templateElement();
+      invalidateAllCaches();
+      const afterClear = rules.templateElement();
+      expect(await afterClear).toEqual(TEMPLATE_ELEMENT_RULES_V2);
+      expect(await beforeClear).toEqual(TEMPLATE_ELEMENT_RULES);
+      expect(fetchesOf(calls, TEMPLATE_ELEMENT_PATH)).toHaveLength(2);
+    });
 
     it('shares one in-flight GET /validationrule/contenttype across concurrent callers', async () => {
       const calls = mockRuleEndpoints([CONTENT_TYPE_RULES, CONTENT_TYPE_RULES_V2], [TEMPLATE_ELEMENT_RULES], RESPONSE_DELAY_MS);

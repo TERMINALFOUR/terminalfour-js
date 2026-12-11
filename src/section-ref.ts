@@ -6,7 +6,7 @@ import {
   AddSectionData,
   ApiSectionDTO,
 } from './types.js';
-import { resolveLanguage, mapSectionTreeNode, ApiSectionTreeNode, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions } from './utils.js';
+import { resolveLanguage, mapSectionTreeNode, ApiSectionTreeNode, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions, isOlderThanEntry } from './utils.js';
 import { ContentResource } from './resources/content-resource.js';
 import { SectionItem } from './models/section-item.js';
 import { SubsectionList } from './models/subsection-list.js';
@@ -131,37 +131,42 @@ const SECTION_FIELD_LABELS = {
 export class SectionValidationRules {
   private readonly httpClient: HttpClient;
   private readonly cache = new TtlValue<ValidationRuleSet>();
-  private promise: Promise<ValidationRuleSet> | null = null;
-
+  private pending: { promise: Promise<ValidationRuleSet>; epoch: number } | null = null;
   constructor(httpClient: HttpClient) {
     this.httpClient = httpClient;
   }
 
   /**
    * Returns the cached rule set, or fetches it once (deduping concurrent calls
-   * via the in-flight promise). On any error the result is an empty rule set so
-   * callers skip validation rather than block the write.
+   * via the in-flight promise). A request started before `clearCache()` is not
+   * shared with callers that start after it. On any error the result is an empty
+   * rule set so callers skip validation rather than block the write.
    */
   section(): Promise<ValidationRuleSet> {
     const cached = this.cache.get();
     if (cached) return Promise.resolve(cached);
-    if (this.promise) return this.promise;
     const requestEpoch = getCacheEpoch();
-    this.promise = this.httpClient
+    if (this.pending?.epoch === requestEpoch) return this.pending.promise;
+    const promise: Promise<ValidationRuleSet> = this.httpClient
       .request<ValidationRuleSet>({ method: 'GET', path: '/validationrule/section' })
       .then((rules) => {
         const value = rules && typeof rules === 'object' ? rules : {};
         this.cache.set(value, requestEpoch);
-        this.promise = null;
+        this.releasePending(promise);
         return value;
       })
       .catch((error) => {
         debugWarn('Failed to fetch validation rules from /validationrule/section; skipping length validation', error);
-        this.promise = null;
+        this.releasePending(promise);
         return {} as ValidationRuleSet;
       });
+    this.pending = { promise, epoch: requestEpoch };
+    return promise;
+  }
 
-    return this.promise;
+  /** Forgets the in-flight request once it settles, unless a newer one has replaced it. */
+  private releasePending(promise: Promise<ValidationRuleSet>): void {
+    if (this.pending?.promise === promise) this.pending = null;
   }
 }
 
@@ -575,7 +580,7 @@ export class SectionRef {
       method: 'GET',
       path: '/meta',
     });
-    metaTagCacheMap.set(this.httpClient, { data: tags, expiresAt: Date.now() + DEFAULT_CACHE_TTL, epoch: requestEpoch });
+    if (!isOlderThanEntry(metaTagCacheMap.get(this.httpClient), requestEpoch)) metaTagCacheMap.set(this.httpClient, { data: tags, expiresAt: Date.now() + DEFAULT_CACHE_TTL, epoch: requestEpoch });
     return tags;
   }
 

@@ -340,6 +340,28 @@ describe('ElementResolver', () => {
       expect(await resolver.getList(1, 'en')).toEqual(renamedList);
       expect(requestCount).toBe(2);
     });
+    it('keeps the newer list when a request started before invalidateAllCaches() finishes last', async () => {
+      const SLOW_RESPONSE_DELAY_MS = 40;
+      const FAST_RESPONSE_DELAY_MS = 5;
+      const renamedList = { ...sizeList, items: sizeList.items.map((item) => ({ ...item, name: `${item.name} renamed` })) };
+      const responses = [
+        { list: sizeList, delayMs: SLOW_RESPONSE_DELAY_MS },
+        { list: renamedList, delayMs: FAST_RESPONSE_DELAY_MS },
+      ];
+      let requestCount = 0;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+        const { list, delayMs } = responses[Math.min(requestCount++, responses.length - 1)];
+        await delay(delayMs);
+        return list;
+      });
+      const beforeClear = resolver.getList(1, 'en');
+      invalidateAllCaches();
+      const afterClear = resolver.getList(1, 'en');
+      expect(await afterClear).toEqual(renamedList);
+      expect(await beforeClear).toEqual(sizeList);
+      expect(await resolver.getList(1, 'en')).toEqual(renamedList);
+      expect(requestCount).toBe(2);
+    });
   });
 
   describe('resolveItemName', () => {
