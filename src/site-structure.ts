@@ -1,17 +1,7 @@
 import { HttpClient } from './http-client.js';
 import { LanguageOption } from './types.js';
-import { resolveLanguage, mapStatus } from './utils.js';
+import { resolveLanguage, ApiSectionTreeNode, mapSectionTreeNode } from './utils.js';
 import { SectionTreeNode } from './section-ref.js';
-
-/** Raw tree node from POST /hierarchy/section */
-interface ApiSectionTreeNode {
-  id: number;
-  name: string;
-  status: number;
-  subsections: ApiSectionTreeNode[];
-  hasChildren: boolean;
-  [key: string]: unknown;
-}
 
 /**
  * Provides operations on the site hierarchy as a whole.
@@ -55,20 +45,6 @@ export class SiteStructure {
       return { id: 1, name: '' };
     }
 
-    return this.mapNode(root);
-  }
-
-  /** Recursively maps API tree nodes to clean SectionTreeNode objects */
-  private mapNode(node: ApiSectionTreeNode): SectionTreeNode {
-    const children = (node.subsections ?? []).map((child) => this.mapNode(child));
-    const result: SectionTreeNode = {
-      id: node.id,
-      name: node.name,
-      status: mapStatus(node.status),
-    };
-    if (children.length > 0) {
-      result.children = children;
-    }
-    return result;
+    return mapSectionTreeNode(root);
   }
 }
