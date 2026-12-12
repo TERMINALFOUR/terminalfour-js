@@ -45,7 +45,7 @@ await t4.pageLayouts.create({
 
 ## Processor, syntax, and file extension
 
-These values are instance-specific, so the SDK always resolves them against what your Terminalfour instance actually has. Nothing is hardcoded, and nothing is silently substituted.
+These values are instance-specific, so the SDK always resolves them against what your Terminalfour instance actually has.
 
 | Field | Accepted values | Default on `create()` | When it can't be resolved |
 |---|---|---|---|
