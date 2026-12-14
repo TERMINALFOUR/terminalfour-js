@@ -816,6 +816,57 @@ describe('ContentType conditionals', () => {
         const [conditional] = putBody().conditionals as RawConditional[];
         expect(conditional.elements[0].elementId).toBeLessThan(0);
       });
+      it('adopts the stored ID of a field whose earlier draft was discarded before the first write', async () => {
+        const FIRST_ID = 12;
+        const REPLACEMENT_ID = 13;
+        const STALE_READS_AFTER_REMOVAL = 2;
+        const base = rawContentType({ conditionals: [] });
+        const captionRule = (elementId: number) => ({
+          conditionType: 'ELEMENT', conditionRule: 'NOT_EMPTY', conditionElement: 2, elements: [{ id: 30, elementId }],
+        });
+        const withCaption = (id: number) => rawContentType({
+          conditionals: [captionRule(id)],
+          contentTypeElements: [...base.contentTypeElements, rawElement(id, 'Caption')],
+        });
+        let writes = 0;
+        let readsAfterRemoval = 0;
+        request.mockImplementation(async (options: { method: string; path: string }) => {
+          if (options.path === '/type/') return ELEMENT_TYPES;
+          if (options.path === '/htmlEditor') return HTML_EDITORS;
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'PUT') {
+            writes++;
+            return undefined;
+          }
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'GET') {
+            if (writes === 0) return structuredClone(base);
+            if (writes === 1) return structuredClone(withCaption(FIRST_ID));
+            if (writes === 2) {
+              readsAfterRemoval++;
+              return structuredClone(readsAfterRemoval <= STALE_READS_AFTER_REMOVAL ? withCaption(FIRST_ID) : base);
+            }
+            return structuredClone(withCaption(REPLACEMENT_ID));
+          }
+          throw new Error(`Unexpected: ${options.method} ${options.path}`);
+        });
+        const caption = (contentType: Awaited<ReturnType<typeof resource.get>>) => (contentType.fields.Caption as unknown as { _elementId: number })._elementId;
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        await contentType.addField({ name: 'Caption', type: 'Plain Text' });
+        contentType.removeField('Caption');
+        await contentType.addField({ name: 'Caption', type: 'Plain Text' });
+        contentType.conditionals.push({ if: { element: 'Title', isNotEmpty: true }, show: ['Caption'] });
+        await contentType.save(SETTLE_OPTIONS);
+        expect(caption(contentType)).toBe(FIRST_ID);
+        contentType.removeField('Caption');
+        await contentType.save(SETTLE_OPTIONS);
+        expect(readsAfterRemoval).toBe(STALE_READS_AFTER_REMOVAL + 1);
+        await contentType.addField({ name: 'Caption', type: 'Plain Text' });
+        contentType.conditionals.push({ if: { element: 'Title', isNotEmpty: true }, show: ['Caption'] });
+        await contentType.save(SETTLE_OPTIONS);
+        expect(caption(contentType)).toBe(REPLACEMENT_ID);
+        request.mockClear();
+        await contentType.save(NO_WAIT);
+        expect((putBody().conditionals as RawConditional[])[0].elements).toEqual([{ elementId: REPLACEMENT_ID }]);
+      });
       it('does not wait for rules when the write leaves the stored rules unchanged', async () => {
         mockInstance();
         const contentType = await resource.get(CONTENT_TYPE_ID);

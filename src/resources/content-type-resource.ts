@@ -814,7 +814,7 @@ export class ContentType implements ContentTypeData {
   private _conditionalsAssigned!: boolean;
   private readonly _language!: string;
   private _removedElementNames!: Map<number, string>;
-
+  private _unconfirmedElementIds!: Set<number>;
   constructor(
     data: ContentTypeData,
     httpClient: HttpClient,
@@ -842,6 +842,7 @@ export class ContentType implements ContentTypeData {
     Object.defineProperty(this, '_conditionalsAssigned', { value: false, enumerable: false, writable: true });
     Object.defineProperty(this, '_language', { value: language ?? 'en', enumerable: false });
     Object.defineProperty(this, '_removedElementNames', { value: new Map(), enumerable: false, writable: true });
+    Object.defineProperty(this, '_unconfirmedElementIds', { value: new Set(), enumerable: false, writable: true });
     Object.defineProperty(this, 'conditionals', {
       enumerable: true,
       configurable: true,
@@ -1422,9 +1423,12 @@ export class ContentType implements ContentTypeData {
       this._conditionalList = conditionalsWrite.conditionals;
     }
     this._conditionalsAssigned = false;
+    this._removedElementIds.forEach((id) => this._unconfirmedElementIds.delete(id));
+    rawElements.forEach((el) => {
+      if (el.id !== undefined && el.id < 0) this._unconfirmedElementIds.add(el.id);
+    });
     this._removedElementIds.clear();
     this._removedElementNames.clear();
-
     // Wait until the write is readable from the server (issue #37). Runs after
     // the cache invalidation so the poll reads fresh data.
     const settled = await waitForContentTypeReadable(
@@ -1436,9 +1440,13 @@ export class ContentType implements ContentTypeData {
     if (settled) this._adoptStoredElementIds(settled, storedElementIdsBeforeSave, retiredUnconfirmedNames);
   }
 
-  /** The names of elements removed in this save that were added earlier and never confirmed under a stored ID. */
+  /**
+   * The names of elements removed in this save that an earlier write sent and whose stored ID was
+   * never confirmed. A draft discarded before its first write was never sent, so it can't match.
+   */
   private _retiredUnconfirmedElementNames(): Set<string> {
-    return new Set([...this._removedElementNames].filter(([id]) => id < 0).map(([, name]) => name));
+    const retired = [...this._removedElementNames].filter(([id]) => this._unconfirmedElementIds.has(id));
+    return new Set(retired.map(([, name]) => name));
   }
 
   /** The IDs the server has stored for this content type's elements, as last read or confirmed. */
@@ -1469,6 +1477,7 @@ export class ContentType implements ContentTypeData {
       ));
       if (!match || match.id === undefined) continue;
       adopted.set(temporaryId, match.id);
+      this._unconfirmedElementIds.delete(temporaryId);
       Object.defineProperty(field, '_elementId', { value: match.id, enumerable: false, writable: true, configurable: true });
     }
     if (adopted.size === 0) return;
