@@ -6,6 +6,7 @@ import {
   ConditionalsBaseline,
   ContentTypeConditional,
   RawConditional,
+  ConditionalLinks,
   RemovedElement,
   assertConditionalsList,
   buildRawConditionals,
@@ -16,7 +17,6 @@ import {
   rawConditionalsMatch,
   readConditionals,
   resolveTemporaryElementIds,
-  sameConditionals,
 } from '../content-type-conditionals.js';
 import { CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES, LayoutLookups, LayoutOptions, LayoutProcessor, resolveFileExtension, resolveProcessorId, resolveSyntaxId } from '../layout-lookups.js';
 
@@ -218,9 +218,8 @@ async function waitForContentTypeReadable(
   id: number,
   predicate: (raw: ApiContentType) => boolean,
   options?: WaitOption,
-): Promise<void> {
-  if (options?.wait === false) return;
-
+): Promise<ApiContentType | undefined> {
+  if (options?.wait === false) return undefined;
   const timeout = options?.waitTimeout ?? DEFAULT_WRITE_WAIT_TIMEOUT;
   const raw = await pollContentType(httpClient, id, predicate, timeout);
   if (raw === undefined) {
@@ -230,6 +229,7 @@ async function waitForContentTypeReadable(
       'immediately after may still be stale. Pass a larger waitTimeout if this persists.',
     );
   }
+  return raw;
 }
 
 /**
@@ -278,6 +278,11 @@ function conditionalsAreStored(
     }
     return rawConditionalsMatch(raw.conditionals, resolveTemporaryElementIds(written, storedIds));
   };
+}
+
+/** True when both lists hold the very same conditional objects in the same order. */
+function isSameList(left: ContentTypeConditional[], right: ContentTypeConditional[]): boolean {
+  return left.length === right.length && left.every((conditional, index) => conditional === right[index]);
 }
 
 /** Returns the friendly name of a raw element (alias wins, decoded). */
@@ -347,7 +352,7 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
     }
 
     // Store element ID as non-enumerable for internal matching on save
-    Object.defineProperty(field, '_elementId', { value: el.id, enumerable: false });
+    Object.defineProperty(field, '_elementId', { value: el.id, enumerable: false, writable: true, configurable: true });
 
     fieldsRecord[friendlyName] = field;
   }
@@ -1147,7 +1152,7 @@ export class ContentType implements ContentTypeData {
       field.editor = data.editor;
     }
 
-    Object.defineProperty(field, '_elementId', { value: newElementId, enumerable: false });
+    Object.defineProperty(field, '_elementId', { value: newElementId, enumerable: false, writable: true, configurable: true });
     this.fields[data.name] = field;
   }
 
@@ -1304,6 +1309,7 @@ export class ContentType implements ContentTypeData {
     const renamedElements = this._renamedElements();
     const conditionalsWrite = await this._buildConditionalsWrite(renamedElements);
     const settleConditionals = this._buildConditionalsSettlePredicate(conditionalsWrite.raw, this._temporaryElementNames());
+    const storedElementIdsBeforeSave = this._storedElementIds();
 
     // Remove elements that were deleted via removeField()
     if (this._removedElementIds.size > 0) {
@@ -1408,7 +1414,8 @@ export class ContentType implements ContentTypeData {
     // Update raw data for next save
     this._rawData = updated as unknown as ApiContentType;
     this._conditionalsBaseline = conditionalsWrite.baseline;
-    if (!sameConditionals(this._conditionalList, conditionalsWrite.conditionals)) {
+    conditionalsWrite.links.commit();
+    if (!isSameList(this._conditionalList, conditionalsWrite.conditionals)) {
       this._conditionalList = conditionalsWrite.conditionals;
     }
     this._conditionalsAssigned = false;
@@ -1417,12 +1424,51 @@ export class ContentType implements ContentTypeData {
 
     // Wait until the write is readable from the server (issue #37). Runs after
     // the cache invalidation so the poll reads fresh data.
-    await waitForContentTypeReadable(
+    const settled = await waitForContentTypeReadable(
       this._httpClient,
       this.id,
       (fresh) => settlePredicate(fresh) && settleConditionals(fresh),
       options,
     );
+    if (settled) this._adoptStoredElementIds(settled, storedElementIdsBeforeSave);
+  }
+
+  /** The IDs the server has stored for this content type's elements, as last read or confirmed. */
+  private _storedElementIds(): Set<number> {
+    const ids = (this._rawData.contentTypeElements ?? []).flatMap((el) => (el.id !== undefined && el.id > 0 ? [el.id] : []));
+    return new Set(ids);
+  }
+
+  /**
+   * Replaces the temporary IDs of elements added by this save with the IDs the server gave them,
+   * found in the read that confirmed the write, wherever they are kept. The next save, and a
+   * deletion of the same field, then refer to the stored element. Elements that can't be found
+   * keep their temporary ID.
+   */
+  private _adoptStoredElementIds(stored: ApiContentType, storedIdsBeforeSave: ReadonlySet<number>): void {
+    const adopted = new Map<number, number>();
+    const storedElements = (stored.contentTypeElements ?? []) as ApiContentTypeElement[];
+    for (const field of Object.values(this.fields)) {
+      const temporaryId = (field as unknown as { _elementId?: number })._elementId;
+      if (temporaryId === undefined || temporaryId >= 0) continue;
+      const match = storedElements.find((el) => (
+        el.id !== undefined && !storedIdsBeforeSave.has(el.id) && ![...adopted.values()].includes(el.id) && rawElementName(el) === field.name
+      ));
+      if (!match || match.id === undefined) continue;
+      adopted.set(temporaryId, match.id);
+      Object.defineProperty(field, '_elementId', { value: match.id, enumerable: false, writable: true, configurable: true });
+    }
+    if (adopted.size === 0) return;
+    for (const el of (this._rawData.contentTypeElements ?? []) as ApiContentTypeElement[]) {
+      const storedId = el.id === undefined ? undefined : adopted.get(el.id);
+      if (storedId !== undefined) el.id = storedId;
+    }
+    if (this._rawData.conditionals) {
+      this._rawData.conditionals = resolveTemporaryElementIds(this._rawData.conditionals, adopted);
+    }
+    for (const entry of this._conditionalsBaseline) {
+      entry.raw = resolveTemporaryElementIds([entry.raw], adopted)[0];
+    }
   }
 
   /** Maps the old name of each element renamed since the last read to its new name. */
@@ -1486,7 +1532,7 @@ export class ContentType implements ContentTypeData {
    */
   private async _buildConditionalsWrite(
     renamedElements: Map<string, string>,
-  ): Promise<{ raw: RawConditional[]; baseline: ConditionalsBaseline; conditionals: ContentTypeConditional[] }> {
+  ): Promise<{ raw: RawConditional[]; baseline: ConditionalsBaseline; conditionals: ContentTypeConditional[]; links: ConditionalLinks }> {
     const replacesHidden = this._replacesUnrepresentableConditionals();
     const hasHidden = this._conditionalsBaseline.some((entry) => entry.key === null);
     const isChanging = conditionalsDiffer(this.conditionals, this._conditionalsBaseline) || (replacesHidden && hasHidden);
@@ -1496,15 +1542,17 @@ export class ContentType implements ContentTypeData {
         'Terminalfour does not support conditional elements on system content types.',
       );
     }
-    const remaining = dropRemovedElements(this.conditionals, this._conditionalsBaseline, this._removedElements());
+    const links = new ConditionalLinks();
+    const remaining = dropRemovedElements(this.conditionals, this._conditionalsBaseline, this._removedElements(), links);
     const built = await buildRawConditionals(
       remaining.conditionals,
       remaining.baseline,
       conditionalElementsOf(this.fields),
       createConditionalLookups(this._httpClient, this._language),
       { dropUnrepresentable: replacesHidden, renames: renamedElements },
+      links,
     );
-    return { raw: built.raw, baseline: built.baseline, conditionals: built.conditionals };
+    return { raw: built.raw, baseline: built.baseline, conditionals: built.conditionals, links };
   }
 
   /**

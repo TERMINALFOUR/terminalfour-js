@@ -93,6 +93,28 @@ export interface BaselineEntry {
  */
 const originOf = new WeakMap<ContentTypeConditional, BaselineEntry>();
 
+/**
+ * The links made while building one write. They are only added to the shared record by
+ * {@link ConditionalLinks.commit}, after the write succeeded, so a write that is rejected or
+ * fails leaves every conditional linked to the stored element it was read with.
+ */
+export class ConditionalLinks {
+  private readonly pending = new Map<ContentTypeConditional, BaselineEntry>();
+
+  get(conditional: ContentTypeConditional): BaselineEntry | undefined {
+    return this.pending.get(conditional) ?? originOf.get(conditional);
+  }
+
+  set(conditional: ContentTypeConditional, entry: BaselineEntry): void {
+    this.pending.set(conditional, entry);
+  }
+
+  commit(): void {
+    this.pending.forEach((entry, conditional) => originOf.set(conditional, entry));
+    this.pending.clear();
+  }
+}
+
 function snapshotOf(conditional: ContentTypeConditional): ContentTypeConditional {
   return { if: { ...conditional.if } as ConditionalTrigger, show: [...conditional.show] };
 }
@@ -309,8 +331,10 @@ export function conditionalsDiffer(conditionals: ContentTypeConditional[], basel
 interface ResolutionContext {
   elementsByName: Map<string, ConditionalElement>;
   lookups: ConditionalLookups;
-  /** Elements the conditional being resolved kept from what was read, by the name it used then. */
-  inherited: Map<string, ConditionalElement>;
+  /** The trigger element a changed conditional kept from what was read, and the name it used then. */
+  inheritedSource?: { name: string; element: ConditionalElement };
+  /** The shown elements a changed conditional kept from what was read, by the name it used then. */
+  inheritedTargets: Map<string, ConditionalElement>;
   /** Old name to new name for elements renamed in this write, for names that no element has any more. */
   renames: Map<string, string>;
 }
@@ -319,9 +343,17 @@ function describeValidElements(context: ResolutionContext): string {
   return Array.from(context.elementsByName.keys()).join(', ');
 }
 
+function findSourceElement(name: string, context: ResolutionContext): ConditionalElement {
+  const inherited = context.inheritedSource?.name === name ? context.inheritedSource.element : undefined;
+  return inherited ?? findElement(name, context);
+}
+
+function findTargetElement(name: string, context: ResolutionContext): ConditionalElement {
+  return context.inheritedTargets.get(name) ?? findElement(name, context);
+}
+
 function findElement(name: string, context: ResolutionContext): ConditionalElement {
-  const element = context.inherited.get(name)
-    ?? context.elementsByName.get(name)
+  const element = context.elementsByName.get(name)
     ?? context.elementsByName.get(context.renames.get(name) ?? '');
   if (!element) {
     throw new Error(`Element "${name}" does not exist on this content type. Valid elements: ${describeValidElements(context)}`);
@@ -390,7 +422,7 @@ async function resolveElementTrigger(
   targets: ConditionalElement[],
   context: ResolutionContext,
 ): Promise<Pick<RawConditional, 'conditionType' | 'conditionRule' | 'conditionElement' | 'conditionValue'>> {
-  const source = findElement(String(trigger.element), context);
+  const source = findSourceElement(String(trigger.element), context);
   const rule = pickElementRule(trigger);
   if (targets.some((target) => target.id === source.id)) {
     throw new Error(`Element "${source.name}" cannot be shown based on its own value`);
@@ -442,7 +474,7 @@ async function resolveNewConditional(conditional: ContentTypeConditional, contex
   assertExactlyOneTriggerKind(conditional?.if);
   assertShowTargets(conditional);
   const trigger = conditional.if as unknown as Record<string, unknown>;
-  const targets = conditional.show.map((name) => findElement(name, context));
+  const targets = conditional.show.map((name) => findTargetElement(name, context));
   const elements = targets.map((target) => ({ elementId: target.id }));
   if ('element' in trigger) {
     return { ...(await resolveElementTrigger(trigger, targets, context)), elements };
@@ -482,6 +514,7 @@ export async function buildRawConditionals(
   elements: ConditionalElement[],
   lookups: ConditionalLookups,
   options: BuildConditionalsOptions = {},
+  links: ConditionalLinks = new ConditionalLinks(),
 ): Promise<{ raw: RawConditional[]; baseline: ConditionalsBaseline; conditionals: ContentTypeConditional[] }> {
   assertConditionalsList(conditionals);
   const renames = options.renames ?? new Map<string, string>();
@@ -489,7 +522,7 @@ export async function buildRawConditionals(
   const context: ResolutionContext = {
     elementsByName: new Map(elements.map((element) => [element.name, element])),
     lookups: memoiseLookups(lookups),
-    inherited: new Map(),
+    inheritedTargets: new Map(),
     renames,
   };
   const reusedNames = new Set([...renames.keys()].filter((name) => context.elementsByName.has(name)));
@@ -497,13 +530,13 @@ export async function buildRawConditionals(
   const nextBaseline: ConditionalsBaseline = [];
   const nextConditionals: ContentTypeConditional[] = [];
   for (const conditional of conditionals) {
-    const entry = claimBaselineEntry(conditional, unclaimed, reusedNames);
+    const entry = claimBaselineEntry(conditional, unclaimed, reusedNames, links);
     const raw = entry && entry.key === conditionalKey(conditional)
       ? entry.raw
-      : await resolveNewConditional(conditional, { ...context, inherited: inheritedElements(entry, conditional, elementsById) });
+      : await resolveNewConditional(conditional, { ...context, ...inheritedElements(entry, conditional, elementsById, links) });
     const friendly = withCurrentNames(conditional, raw, elementsById);
     const nextEntry: BaselineEntry = { key: conditionalKey(friendly), raw, friendly: snapshotOf(friendly) };
-    originOf.set(friendly, nextEntry);
+    links.set(friendly, nextEntry);
     nextBaseline.push(nextEntry);
     nextConditionals.push(friendly);
   }
@@ -528,8 +561,9 @@ function claimBaselineEntry(
   conditional: ContentTypeConditional,
   unclaimed: BaselineEntry[],
   reusedNames: ReadonlySet<string>,
+  links: ConditionalLinks,
 ): BaselineEntry | undefined {
-  const origin = originOf.get(conditional);
+  const origin = links.get(conditional);
   const originIndex = origin ? unclaimed.indexOf(origin) : -1;
   if (originIndex >= 0) return unclaimed.splice(originIndex, 1)[0];
   if (referencedNames(conditional).some((name) => reusedNames.has(name))) return undefined;
@@ -539,29 +573,30 @@ function claimBaselineEntry(
 }
 
 /**
- * The elements a changed conditional still refers to as it did when it was read: the trigger
- * element if its name is unchanged, and each shown element whose name is still listed.
+ * The elements a changed conditional still refers to as it did when it was read. The trigger
+ * element is kept when its name is unchanged, and each shown element whose name is still listed.
+ * They are kept apart, so a name used for the trigger on read can mean another element as a target.
  */
 function inheritedElements(
   entry: BaselineEntry | undefined,
   conditional: ContentTypeConditional,
   elementsById: Map<number, ConditionalElement>,
-): Map<string, ConditionalElement> {
-  const inherited = new Map<string, ConditionalElement>();
+  links: ConditionalLinks,
+): Pick<ResolutionContext, 'inheritedSource' | 'inheritedTargets'> {
+  const inheritedTargets = new Map<string, ConditionalElement>();
   const read = entry?.friendly;
-  if (!entry || !read || originOf.get(conditional) !== entry) return inherited;
-  const remember = (name: string, id: number | undefined) => {
-    const element = id === undefined ? undefined : elementsById.get(id);
-    if (element) inherited.set(name, element);
-  };
+  if (!entry || !read || links.get(conditional) !== entry) return { inheritedTargets };
+  const elementOf = (id: number | undefined) => (id === undefined ? undefined : elementsById.get(id));
   const trigger = conditional.if as ConditionalTrigger | undefined;
-  if ('element' in read.if && trigger && 'element' in trigger && trigger.element === read.if.element) {
-    remember(read.if.element, entry.raw.conditionElement);
-  }
+  const sourceElement = 'element' in read.if && trigger && 'element' in trigger && trigger.element === read.if.element
+    ? elementOf(entry.raw.conditionElement)
+    : undefined;
   read.show.forEach((name, index) => {
-    if (conditional.show.includes(name)) remember(name, entry.raw.elements[index]?.elementId);
+    const element = elementOf(entry.raw.elements[index]?.elementId);
+    if (element && conditional.show.includes(name)) inheritedTargets.set(name, element);
   });
-  return inherited;
+  const inheritedSource = sourceElement && 'element' in read.if ? { name: read.if.element, element: sourceElement } : undefined;
+  return { inheritedSource, inheritedTargets };
 }
 
 /**
@@ -601,79 +636,97 @@ interface AdjustedConditionals {
 }
 
 /**
- * Applies a change to the friendly conditionals and to the baseline entries they were read
- * from, so the two stay paired. `adjustFriendly` and `adjustRaw` return null to drop one.
- * A baseline entry the SDK can't represent has no friendly form and only goes through `adjustRaw`.
- * A conditional is paired with its entry through the link made when it was read or written, and
- * the adjusted copy keeps that link.
- */
-function adjustConditionals(
-  conditionals: ContentTypeConditional[],
-  baseline: ConditionalsBaseline,
-  adjustFriendly: (conditional: ContentTypeConditional) => ContentTypeConditional | null,
-  adjustRaw: (raw: RawConditional) => RawConditional | null,
-): AdjustedConditionals {
-  const unclaimed = baseline.filter((entry) => entry.key !== null);
-  const nextConditionals: ContentTypeConditional[] = [];
-  const nextBaseline: ConditionalsBaseline = [];
-  for (const conditional of conditionals) {
-    const origin = originOf.get(conditional);
-    const entryIndex = origin ? unclaimed.indexOf(origin) : -1;
-    const entry = entryIndex >= 0 ? unclaimed.splice(entryIndex, 1)[0] : undefined;
-    const adjusted = adjustFriendly(conditional);
-    const adjustedRaw = entry ? adjustRaw(entry.raw) : null;
-    if (!adjusted || (entry && !adjustedRaw)) continue;
-    nextConditionals.push(adjusted);
-    if (entry && adjustedRaw) {
-      const adjustedRead = entry.friendly ? adjustFriendly(entry.friendly) : null;
-      const nextEntry: BaselineEntry = {
-        key: adjustedRead ? conditionalKey(adjustedRead) : entry.key,
-        raw: adjustedRaw,
-        friendly: adjustedRead ?? entry.friendly,
-      };
-      originOf.set(adjusted, nextEntry);
-      nextBaseline.push(nextEntry);
-    }
-  }
-  const carriedOver = [...unclaimed, ...baseline.filter((entry) => entry.key === null)];
-  for (const entry of carriedOver) {
-    const adjustedRaw = adjustRaw(entry.raw);
-    if (adjustedRaw) nextBaseline.push({ ...entry, raw: adjustedRaw });
-  }
-  return { conditionals: nextConditionals, baseline: nextBaseline };
-}
-
-/**
- * Removes what depends on elements that are being removed: a conditional whose condition
+ * Removes what depends on elements that are being removed. A conditional whose condition
  * element was removed is dropped, a removed element is taken out of every `show` list, and a
  * conditional left with nothing to show because of that is dropped. Without this the write
- * would send the removed element's ID as a target. A conditional that had nothing to show
+ * would send the removed element's ID as a target.
+ *
+ * A conditional that was read is matched to the removed elements by ID, through the entry it
+ * was read as, so a target that was renamed before it was removed is still found. Conditionals
+ * the caller built are matched by name. A conditional the caller changed keeps what it still
+ * refers to, even when the target it was read with has gone. One that had nothing to show
  * before is left alone, so building the write rejects it instead of erasing it.
  */
 export function dropRemovedElements(
   conditionals: ContentTypeConditional[],
   baseline: ConditionalsBaseline,
   removed: RemovedElement[],
+  links: ConditionalLinks = new ConditionalLinks(),
 ): AdjustedConditionals {
+  if (removed.length === 0) return { conditionals, baseline };
   const removedNames = new Set(removed.map((element) => element.name));
   const removedIds = new Set(removed.map((element) => element.id));
-  return adjustConditionals(
-    conditionals,
-    baseline,
-    (conditional) => {
-      const source = 'element' in (conditional.if ?? {}) ? (conditional.if as ElementTrigger).element : undefined;
-      if (source !== undefined && removedNames.has(source)) return null;
-      if (!Array.isArray(conditional.show) || conditional.show.length === 0) return conditional;
-      const show = conditional.show.filter((name) => !removedNames.has(name));
-      return show.length === 0 ? null : show.length === conditional.show.length ? conditional : { ...conditional, show };
-    },
-    (raw) => {
-      const sourceRemoved = raw.conditionType === ELEMENT_CONDITION_TYPE && removedIds.has(raw.conditionElement ?? NaN);
-      const elements = raw.elements.filter(({ elementId }) => !removedIds.has(elementId));
-      if (sourceRemoved || (elements.length === 0 && raw.elements.length > 0)) return null;
-      return elements.length === raw.elements.length ? raw : { ...raw, elements };
-    },
-  );
+  const unclaimed = baseline.filter((entry) => entry.key !== null);
+  const nextConditionals: ContentTypeConditional[] = [];
+  const nextBaseline: ConditionalsBaseline = [];
+
+  for (const conditional of conditionals) {
+    const origin = links.get(conditional);
+    const entryIndex = origin ? unclaimed.indexOf(origin) : -1;
+    const entry = entryIndex >= 0 ? unclaimed.splice(entryIndex, 1)[0] : undefined;
+    const read = entry?.friendly;
+    const readRemovedNames = new Set(
+      read ? read.show.filter((_, index) => removedIds.has(entry!.raw.elements[index]?.elementId)) : [],
+    );
+    const sourceRemoved = entry !== undefined && isSourceRemoved(entry.raw, removedIds);
+    const keepsRemovedSource = sourceRemoved && read !== undefined && hasSameSource(read, conditional);
+    const live = keepsRemovedSource ? null : pruneLive(conditional, removedNames, readRemovedNames);
+    if (live && entry && !sourceRemoved) {
+      const prunedRead = read ? pruneSnapshot(read, readRemovedNames) : undefined;
+      const nextEntry: BaselineEntry = {
+        key: prunedRead && prunedRead.show.length > 0 ? conditionalKey(prunedRead) : entry.key,
+        raw: withoutElements(entry.raw, removedIds),
+        friendly: prunedRead,
+      };
+      links.set(live, nextEntry);
+      nextBaseline.push(nextEntry);
+    }
+    if (live) nextConditionals.push(live);
+  }
+
+  const carriedOver = [...unclaimed, ...baseline.filter((entry) => entry.key === null)];
+  for (const entry of carriedOver) {
+    if (isSourceRemoved(entry.raw, removedIds)) continue;
+    const raw = withoutElements(entry.raw, removedIds);
+    const isEmptiedByRemoval = raw.elements.length === 0 && entry.raw.elements.length > 0;
+    if (!isEmptiedByRemoval) nextBaseline.push({ ...entry, raw });
+  }
+  return { conditionals: nextConditionals, baseline: nextBaseline };
+}
+
+function hasSameSource(read: ContentTypeConditional, conditional: ContentTypeConditional): boolean {
+  const trigger = conditional.if as ConditionalTrigger | undefined;
+  return 'element' in read.if && trigger !== undefined && 'element' in trigger && trigger.element === read.if.element;
+}
+
+function isSourceRemoved(raw: RawConditional, removedIds: ReadonlySet<number>): boolean {
+  return raw.conditionType === ELEMENT_CONDITION_TYPE && removedIds.has(raw.conditionElement ?? NaN);
+}
+
+function withoutElements(raw: RawConditional, removedIds: ReadonlySet<number>): RawConditional {
+  const elements = raw.elements.filter(({ elementId }) => !removedIds.has(elementId));
+  return elements.length === raw.elements.length ? raw : { ...raw, elements };
+}
+
+function pruneSnapshot(read: ContentTypeConditional, removedNames: ReadonlySet<string>): ContentTypeConditional {
+  return { if: read.if, show: read.show.filter((name) => !removedNames.has(name)) };
+}
+
+/**
+ * The conditional without the removed elements, or null when it should go: its condition element
+ * was removed, or the removal left it with nothing to show.
+ */
+function pruneLive(
+  conditional: ContentTypeConditional,
+  removedNames: ReadonlySet<string>,
+  readRemovedNames: ReadonlySet<string>,
+): ContentTypeConditional | null {
+  const source = 'element' in (conditional.if ?? {}) ? (conditional.if as ElementTrigger).element : undefined;
+  if (source !== undefined && removedNames.has(source)) return null;
+  if (!Array.isArray(conditional.show) || conditional.show.length === 0) return conditional;
+  const show = conditional.show.filter((name) => !removedNames.has(name) && !readRemovedNames.has(name));
+  if (show.length === 0) return null;
+  return show.length === conditional.show.length ? conditional : { ...conditional, show };
 }
 
 /** True when two friendly lists hold the same conditionals, ignoring order. */

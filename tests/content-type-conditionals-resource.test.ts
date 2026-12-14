@@ -426,6 +426,59 @@ describe('ContentType conditionals', () => {
         expect(putBody().conditionals).toEqual([]);
       });
     });
+    describe('removing an element that a changed conditional used to show', () => {
+      it('keeps the conditional the caller changed instead of erasing it', async () => {
+        mockInstance();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals[0].show = ['Size'];
+        contentType.removeField('Notes');
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([
+          { conditionType: 'ELEMENT', conditionRule: 'CONTAINS', conditionElement: 2, conditionValue: 'Foo', elements: [{ elementId: 4 }] },
+        ]);
+        expect(contentType.conditionals).toEqual([{ if: { element: 'Title', contains: 'Foo' }, show: ['Size'] }]);
+      });
+      it('drops a conditional whose trigger was renamed and then removed', async () => {
+        mockInstance();
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.fields.Title.name = 'Headline';
+        contentType.fields.Headline = contentType.fields.Title;
+        delete contentType.fields.Title;
+        contentType.removeField('Headline');
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([]);
+        expect(contentType.conditionals).toEqual([]);
+      });
+    });
+    describe('removing a renamed target', () => {
+      const THREE_TARGETS: RawConditional = { ...STORED_CONDITIONAL, elements: [{ id: 9, elementId: 3 }, { id: 10, elementId: 4 }, { id: 11, elementId: 5 }] };
+      const withExtra = () => rawContentType({
+        conditionals: [THREE_TARGETS],
+        contentTypeElements: [...stored.contentTypeElements, rawElement(5, 'Extra')],
+      });
+      async function renameNotesAndRemoveIt() {
+        mockInstance(withExtra());
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.fields.Notes.name = 'Remarks';
+        contentType.fields.Remarks = contentType.fields.Notes;
+        delete contentType.fields.Notes;
+        contentType.removeField('Remarks');
+        await contentType.save(NO_WAIT);
+        return contentType;
+      }
+      it('sends the remaining targets and shows them by name', async () => {
+        const contentType = await renameNotesAndRemoveIt();
+        expect((putBody().conditionals as RawConditional[])[0].elements).toEqual([{ id: 10, elementId: 4 }, { id: 11, elementId: 5 }]);
+        expect(contentType.conditionals[0].show).toEqual(['Size', 'Extra']);
+      });
+      it('keeps the right target when the next save keeps only the first remaining one', async () => {
+        const contentType = await renameNotesAndRemoveIt();
+        request.mockClear();
+        contentType.conditionals[0].show = ['Size'];
+        await contentType.save(NO_WAIT);
+        expect((putBody().conditionals as RawConditional[])[0].elements).toEqual([{ elementId: 4 }]);
+      });
+    });
     describe('renaming an element', () => {
       it('lets the next save edit a conditional on the renamed element', async () => {
         mockInstance();
@@ -508,6 +561,40 @@ describe('ContentType conditionals', () => {
           const [conditional] = putBody().conditionals as RawConditional[];
           expect(conditional.conditionElement).toBeLessThan(0);
           expect(conditional.elements).toEqual([{ elementId: 3 }]);
+        });
+        it('resolves the trigger and the target independently when the target is the new element', async () => {
+          const contentType = await renameTitleAndAddNewTitle();
+          contentType.conditionals[0].show = ['Title'];
+          await contentType.save(NO_WAIT);
+          const [conditional] = putBody().conditionals as RawConditional[];
+          expect(conditional.conditionElement).toBe(2);
+          expect(conditional.elements[0].elementId).toBeLessThan(0);
+        });
+        it('keeps the original trigger when a retry follows a rejected save', async () => {
+          const contentType = await renameTitleAndAddNewTitle();
+          contentType.conditionals.push({ if: { element: 'Missing', isEmpty: true }, show: ['Notes'] });
+          await expect(contentType.save(NO_WAIT)).rejects.toThrow('Element "Missing" does not exist');
+          expect(requestsTo('PUT', CONTENT_TYPE_PATH)).toHaveLength(0);
+          contentType.conditionals.pop();
+          await contentType.save(NO_WAIT);
+          expect(putBody().conditionals).toEqual([STORED_CONDITIONAL]);
+        });
+        it('keeps the original trigger when a retry follows a failed write', async () => {
+          const contentType = await renameTitleAndAddNewTitle();
+          const readOrWrite = request.getMockImplementation()!;
+          let failNextWrite = true;
+          request.mockImplementation(async (options: { method: string; path: string }) => {
+            if (options.method === 'PUT' && failNextWrite) {
+              failNextWrite = false;
+              throw new Error('server unavailable');
+            }
+            return readOrWrite(options);
+          });
+          contentType.conditionals[0].show = ['Size'];
+          await expect(contentType.save(NO_WAIT)).rejects.toThrow('server unavailable');
+          request.mockClear();
+          await contentType.save(NO_WAIT);
+          expect((putBody().conditionals as RawConditional[])[0].conditionElement).toBe(2);
         });
         it('keeps the original trigger of an unchanged read conditional', async () => {
           const contentType = await renameTitleAndAddNewTitle();
@@ -625,6 +712,37 @@ describe('ContentType conditionals', () => {
           SETTLE_OPTIONS,
         );
         expect(readsAfterWrite).toBe(STALE_READS + 1);
+      });
+      it('waits for a field added and then removed through the same object to be gone under its stored ID', async () => {
+        const STORED_EXTRA_ID = 9;
+        const STALE_READS_AFTER_REMOVAL = 2;
+        const before = rawContentType({ conditionals: [] });
+        const withExtra = rawContentType({ conditionals: [], contentTypeElements: [...before.contentTypeElements, rawElement(STORED_EXTRA_ID, 'Extra')] });
+        let phase: 'adding' | 'removing' = 'adding';
+        let writes = 0;
+        let readsAfterRemoval = 0;
+        request.mockImplementation(async (options: { method: string; path: string }) => {
+          if (options.path === '/type/') return ELEMENT_TYPES;
+          if (options.path === '/htmlEditor') return HTML_EDITORS;
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'PUT') {
+            writes++;
+            return undefined;
+          }
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'GET') {
+            if (writes === 0) return structuredClone(before);
+            if (phase === 'adding') return structuredClone(withExtra);
+            readsAfterRemoval++;
+            return structuredClone(readsAfterRemoval <= STALE_READS_AFTER_REMOVAL ? withExtra : before);
+          }
+          throw new Error(`Unexpected: ${options.method} ${options.path}`);
+        });
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        await contentType.addField({ name: 'Extra', type: 'Plain Text' });
+        await contentType.save(SETTLE_OPTIONS);
+        phase = 'removing';
+        contentType.removeField('Extra');
+        await contentType.save(SETTLE_OPTIONS);
+        expect(readsAfterRemoval).toBe(STALE_READS_AFTER_REMOVAL + 1);
       });
       it('does not wait for rules when the write leaves the stored rules unchanged', async () => {
         mockInstance();
