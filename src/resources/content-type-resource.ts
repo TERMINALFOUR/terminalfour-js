@@ -1300,7 +1300,9 @@ export class ContentType implements ContentTypeData {
     const authLevel = String(AUTH_LEVEL_REVERSE[this.minUserLevel] ?? this._rawData.minAuthLevel ?? 2);
 
     // Sync field changes back to raw contentTypeElements
-    let rawElements = (this._rawData.contentTypeElements ?? []) as Array<ApiContentTypeElement>;
+    // Work on a copy: the aliases and other values synced below belong to this write only, so a
+    // failed PUT leaves the stored state intact for a retry.
+    let rawElements = structuredClone((this._rawData.contentTypeElements ?? []) as Array<ApiContentTypeElement>);
 
     // Block element removal/renaming on system content types (except the two
     // exempt types). Runs before any mutation so nothing is persisted on failure.
@@ -1310,6 +1312,7 @@ export class ContentType implements ContentTypeData {
     const conditionalsWrite = await this._buildConditionalsWrite(renamedElements);
     const settleConditionals = this._buildConditionalsSettlePredicate(conditionalsWrite.raw, this._temporaryElementNames());
     const storedElementIdsBeforeSave = this._storedElementIds();
+    const retiredUnconfirmedNames = this._retiredUnconfirmedElementNames();
 
     // Remove elements that were deleted via removeField()
     if (this._removedElementIds.size > 0) {
@@ -1430,7 +1433,12 @@ export class ContentType implements ContentTypeData {
       (fresh) => settlePredicate(fresh) && settleConditionals(fresh),
       options,
     );
-    if (settled) this._adoptStoredElementIds(settled, storedElementIdsBeforeSave);
+    if (settled) this._adoptStoredElementIds(settled, storedElementIdsBeforeSave, retiredUnconfirmedNames);
+  }
+
+  /** The names of elements removed in this save that were added earlier and never confirmed under a stored ID. */
+  private _retiredUnconfirmedElementNames(): Set<string> {
+    return new Set([...this._removedElementNames].filter(([id]) => id < 0).map(([, name]) => name));
   }
 
   /** The IDs the server has stored for this content type's elements, as last read or confirmed. */
@@ -1443,14 +1451,19 @@ export class ContentType implements ContentTypeData {
    * Replaces the temporary IDs of elements added by this save with the IDs the server gave them,
    * found in the read that confirmed the write, wherever they are kept. The next save, and a
    * deletion of the same field, then refer to the stored element. Elements that can't be found
-   * keep their temporary ID.
+   * keep their temporary ID. So does an element whose name was also used by an element removed in
+   * this save that was never confirmed: the stored element with that name could be either one.
    */
-  private _adoptStoredElementIds(stored: ApiContentType, storedIdsBeforeSave: ReadonlySet<number>): void {
+  private _adoptStoredElementIds(
+    stored: ApiContentType,
+    storedIdsBeforeSave: ReadonlySet<number>,
+    retiredUnconfirmedNames: ReadonlySet<string>,
+  ): void {
     const adopted = new Map<number, number>();
     const storedElements = (stored.contentTypeElements ?? []) as ApiContentTypeElement[];
     for (const field of Object.values(this.fields)) {
       const temporaryId = (field as unknown as { _elementId?: number })._elementId;
-      if (temporaryId === undefined || temporaryId >= 0) continue;
+      if (temporaryId === undefined || temporaryId >= 0 || retiredUnconfirmedNames.has(field.name)) continue;
       const match = storedElements.find((el) => (
         el.id !== undefined && !storedIdsBeforeSave.has(el.id) && ![...adopted.values()].includes(el.id) && rawElementName(el) === field.name
       ));
@@ -1543,7 +1556,8 @@ export class ContentType implements ContentTypeData {
       );
     }
     const links = new ConditionalLinks();
-    const remaining = dropRemovedElements(this.conditionals, this._conditionalsBaseline, this._removedElements(), links);
+    const currentElementNames = new Set(Object.values(this.fields).map((field) => field.name));
+    const remaining = dropRemovedElements(this.conditionals, this._conditionalsBaseline, this._removedElements(), links, currentElementNames);
     const built = await buildRawConditionals(
       remaining.conditionals,
       remaining.baseline,

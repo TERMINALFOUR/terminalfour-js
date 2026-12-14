@@ -958,7 +958,7 @@ describe('ContentTypeResource', () => {
     it('renames an existing element via newName and writes the new alias in the PUT body', async () => {
       mockFor(ctForUpdate());
 
-      const ct = await resource.update(343, { updateFields: [{ name: 'Title', newName: 'Headline' }] });
+      const ct = await resource.update(343, { updateFields: [{ name: 'Title', newName: 'Headline' }] }, { wait: false });
 
       // The field is renamed on the returned model
       expect(ct.fields['Headline']).toBeDefined();
@@ -974,7 +974,7 @@ describe('ContentTypeResource', () => {
 
       const ct = await resource.update(343, {
         updateFields: [{ name: 'Title', newName: 'Headline', maxSize: 300, required: true }],
-      });
+      }, { wait: false });
 
       expect(ct.fields['Headline'].maxSize).toBe(300);
       expect(ct.fields['Headline'].required).toBe(true);

@@ -643,7 +643,8 @@ interface AdjustedConditionals {
  *
  * A conditional that was read is matched to the removed elements by ID, through the entry it
  * was read as, so a target that was renamed before it was removed is still found. Conditionals
- * the caller built are matched by name. A conditional the caller changed keeps what it still
+ * the caller built are matched by name, unless a current element has that name (`existingNames`),
+ * because then the caller means that element. A conditional the caller changed keeps what it still
  * refers to, even when the target it was read with has gone. One that had nothing to show
  * before is left alone, so building the write rejects it instead of erasing it.
  */
@@ -652,9 +653,10 @@ export function dropRemovedElements(
   baseline: ConditionalsBaseline,
   removed: RemovedElement[],
   links: ConditionalLinks = new ConditionalLinks(),
+  existingNames: ReadonlySet<string> = new Set(),
 ): AdjustedConditionals {
   if (removed.length === 0) return { conditionals, baseline };
-  const removedNames = new Set(removed.map((element) => element.name));
+  const removedNames = new Set(removed.map((element) => element.name).filter((name) => !existingNames.has(name)));
   const removedIds = new Set(removed.map((element) => element.id));
   const unclaimed = baseline.filter((entry) => entry.key !== null);
   const nextConditionals: ContentTypeConditional[] = [];
@@ -671,7 +673,7 @@ export function dropRemovedElements(
     const sourceRemoved = entry !== undefined && isSourceRemoved(entry.raw, removedIds);
     const keepsRemovedSource = sourceRemoved && read !== undefined && hasSameSource(read, conditional);
     const live = keepsRemovedSource ? null : pruneLive(conditional, removedNames, readRemovedNames);
-    if (live && entry && !sourceRemoved) {
+    if (live && entry) {
       const prunedRead = read ? pruneSnapshot(read, readRemovedNames) : undefined;
       const nextEntry: BaselineEntry = {
         key: prunedRead && prunedRead.show.length > 0 ? conditionalKey(prunedRead) : entry.key,

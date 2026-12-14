@@ -337,6 +337,7 @@ await contentType.save({ waitTimeout: 30000 });
 ```
 
 `wait` defaults to `true`. If the change does not become readable within `waitTimeout`, the call resolves anyway (the write itself succeeded) — it does not throw. Set the `T4_DEBUG=1` environment variable to see a warning when that happens.
+Elements you add keep a temporary ID until a save reads the content type back. With `wait: false`, or when the read times out, they keep it, so fetch the content type again with `contentTypes.get(id)` before you change or save it again.
 
 ## Add or remove fields
 

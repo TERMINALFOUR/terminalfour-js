@@ -450,6 +450,28 @@ describe('ContentType conditionals', () => {
         expect(contentType.conditionals).toEqual([]);
       });
     });
+    describe('removing the trigger a conditional was read with', () => {
+      it('keeps the original target when names are reused after the trigger changed', async () => {
+        const withExtra = rawContentType({
+          conditionals: [STORED_CONDITIONAL],
+          contentTypeElements: [...stored.contentTypeElements, rawElement(5, 'Extra')],
+        });
+        mockInstance(withExtra);
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals[0].if = { element: 'Size', isNotEmpty: true };
+        contentType.removeField('Title');
+        contentType.fields.Notes.name = 'Remarks';
+        contentType.fields.Remarks = contentType.fields.Notes;
+        delete contentType.fields.Notes;
+        contentType.fields.Extra.name = 'Notes';
+        contentType.fields.Notes = contentType.fields.Extra;
+        delete contentType.fields.Extra;
+        await contentType.save(NO_WAIT);
+        const [conditional] = putBody().conditionals as RawConditional[];
+        expect(conditional.conditionElement).toBe(4);
+        expect(conditional.elements).toEqual([{ elementId: 3 }]);
+      });
+    });
     describe('removing a renamed target', () => {
       const THREE_TARGETS: RawConditional = { ...STORED_CONDITIONAL, elements: [{ id: 9, elementId: 3 }, { id: 10, elementId: 4 }, { id: 11, elementId: 5 }] };
       const withExtra = () => rawContentType({
@@ -578,6 +600,23 @@ describe('ContentType conditionals', () => {
           contentType.conditionals.pop();
           await contentType.save(NO_WAIT);
           expect(putBody().conditionals).toEqual([STORED_CONDITIONAL]);
+        });
+        it('keeps the new field as the trigger when an explicit rule is retried after a failed write', async () => {
+          const contentType = await renameTitleAndAddNewTitle();
+          const readOrWrite = request.getMockImplementation()!;
+          let failNextWrite = true;
+          request.mockImplementation(async (options: { method: string; path: string }) => {
+            if (options.method === 'PUT' && failNextWrite) {
+              failNextWrite = false;
+              throw new Error('server unavailable');
+            }
+            return readOrWrite(options);
+          });
+          contentType.conditionals = [{ if: { element: 'Title', contains: 'Foo' }, show: ['Notes'] }];
+          await expect(contentType.save(NO_WAIT)).rejects.toThrow('server unavailable');
+          request.mockClear();
+          await contentType.save(NO_WAIT);
+          expect((putBody().conditionals as RawConditional[])[0].conditionElement).toBeLessThan(0);
         });
         it('keeps the original trigger when a retry follows a failed write', async () => {
           const contentType = await renameTitleAndAddNewTitle();
@@ -743,6 +782,39 @@ describe('ContentType conditionals', () => {
         contentType.removeField('Extra');
         await contentType.save(SETTLE_OPTIONS);
         expect(readsAfterRemoval).toBe(STALE_READS_AFTER_REMOVAL + 1);
+      });
+      it('does not adopt a stored ID for a replacement of a field that was never confirmed', async () => {
+        const RETIRED_ID = 12;
+        const before = rawContentType({ conditionals: [] });
+        const staleWithRetiredCaption = rawContentType({
+          conditionals: [{ conditionType: 'ELEMENT', conditionRule: 'NOT_EMPTY', conditionElement: 2, elements: [{ id: 30, elementId: RETIRED_ID }] }],
+          contentTypeElements: [...before.contentTypeElements, rawElement(RETIRED_ID, 'Caption')],
+        });
+        let writes = 0;
+        request.mockImplementation(async (options: { method: string; path: string }) => {
+          if (options.path === '/type/') return ELEMENT_TYPES;
+          if (options.path === '/htmlEditor') return HTML_EDITORS;
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'PUT') {
+            writes++;
+            return undefined;
+          }
+          if (options.path === CONTENT_TYPE_PATH && options.method === 'GET') {
+            return structuredClone(writes === 0 ? before : staleWithRetiredCaption);
+          }
+          throw new Error(`Unexpected: ${options.method} ${options.path}`);
+        });
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        await contentType.addField({ name: 'Caption', type: 'Plain Text' });
+        await contentType.save(NO_WAIT);
+        contentType.removeField('Caption');
+        await contentType.addField({ name: 'Caption', type: 'Plain Text' });
+        contentType.conditionals.push({ if: { element: 'Title', isNotEmpty: true }, show: ['Caption'] });
+        await contentType.save(SETTLE_OPTIONS);
+        expect((contentType.fields.Caption as unknown as { _elementId: number })._elementId).toBeLessThan(0);
+        request.mockClear();
+        await contentType.save(NO_WAIT);
+        const [conditional] = putBody().conditionals as RawConditional[];
+        expect(conditional.elements[0].elementId).toBeLessThan(0);
       });
       it('does not wait for rules when the write leaves the stored rules unchanged', async () => {
         mockInstance();
