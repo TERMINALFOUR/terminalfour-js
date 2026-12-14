@@ -122,11 +122,11 @@ This covers content types, content items, sections, lists, groups, page layouts,
 
 ## Unknown update options
 
-Every `update()` rejects an option it does not support, before any request is sent. A misspelt or unsupported option therefore fails instead of resolving as a silent no-op:
+Every `update()` rejects an option it does not support before any request is sent, so a misspelt or unsupported option fails straight away:
 
 ```typescript
-await t4.section(233).update({ outputUri: 'new-uri' });
-// Error: Unknown option "outputUri" for section.update(). Supported options: name, show, status, customFields
+await t4.section(233).update({ title: 'News' });
+// Error: Unknown option "title" for section.update(). Supported options: name, show, status, outputUri, filename, archive, customFields
 ```
 
 `contentTypes.update()` also checks the keys of each `addFields` and `updateFields` entry.
