@@ -1,3 +1,4 @@
+import type { ContentTypeConditional } from './content-type-conditionals.js';
 /** Configuration for the T4Client */
 export interface T4ClientConfig {
   /**
@@ -180,6 +181,7 @@ export interface ContentTypeData extends ContentTypeSummary {
   sharedGroups: number[];
   primaryGroup: number;
   directEdit: boolean;
+  conditionals: ContentTypeConditional[];
   fields: Record<string, ContentTypeFieldDef>;
 }
 

@@ -76,7 +76,7 @@ Construct the client in server-side code and return only the data the browser ne
 |---|---|
 | **Sections** | get, create, update, delete, purge, move, tree, subsections, channels, owner, metadata, page layouts, edit rights, content types, publish |
 | **Content** | list, get, create, update, delete, purge, move, duplicate, approve, approveAll |
-| **Content Types** | list, get, create, update, delete, add/remove fields, content layouts (CRUD) |
+| **Content Types** | list, get, create, update, delete, add/remove fields, conditional elements, content layouts (CRUD) |
 | **Lists** | list, get, create, update, delete, add/remove items |
 | **Groups** | list, get, create, update, delete, add/remove members |
 | **Users** | list, get, create, update, delete, auth methods, custom fields |
