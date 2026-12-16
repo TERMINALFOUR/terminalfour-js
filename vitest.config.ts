@@ -1,7 +1,26 @@
 import { defineConfig } from 'vitest/config';
 
+/**
+ * Minimum coverage for `src/`. `npm run test:coverage` fails when any metric drops below its
+ * threshold. Raise these by hand when coverage goes up, so they only ever move upward.
+ */
+const coverageThresholds = {
+  statements: 92,
+  branches: 74,
+  functions: 94,
+  lines: 94,
+};
+
 export default defineConfig({
   test: {
     globals: true,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/generated-version.ts'],
+      reporter: ['text-summary', 'html', 'json-summary'],
+      reportsDirectory: 'coverage',
+      thresholds: coverageThresholds,
+    },
   },
 });

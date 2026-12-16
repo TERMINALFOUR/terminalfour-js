@@ -124,6 +124,7 @@ The shared `tsconfig.json` uses the ES2020 module mode so editors can check sour
 npm run build # writes dual ESM/CJS output to dist/
 npm test      # runs Vitest
 npm run lint  # runs ESLint on src/ and tests/
+npm run test:coverage # runs Vitest and checks the coverage thresholds
 ```
 
 ---
