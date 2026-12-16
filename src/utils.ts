@@ -69,12 +69,10 @@ const ENTITY_RE = /&#x[0-9a-fA-F]+;|&#\d+;|&\w+;/g;
 export function decodeHtmlEntities(str: string): string {
   return str.replace(ENTITY_RE, (match) => {
     if (HTML_ENTITIES[match]) return HTML_ENTITIES[match];
-    // Hex entity: &#xHH;
     if (match.startsWith('&#x')) {
       const code = parseInt(match.slice(3, -1), 16);
       return isNaN(code) ? match : String.fromCharCode(code);
     }
-    // Decimal entity: &#DD;
     if (match.startsWith('&#')) {
       const code = parseInt(match.slice(2, -1), 10);
       return isNaN(code) ? match : String.fromCharCode(code);
@@ -154,10 +152,10 @@ export function parseElementKey(key: string): { name: string; elementId: number;
  * explicit value, including `0`, is always honoured.
  */
 export const DEFAULT_MAX_SIZE_BY_TYPE: Record<number, number> = {
-  1: 240,    // Plain Text
-  2: 10000,  // Image
-  3: 5000,   // HTML
-  4: 10000,  // File
+  1: 240,
+  2: 10000,
+  3: 5000,
+  4: 10000,
 };
 
 /** Fallback max size for element types without a type-specific default. */
@@ -516,6 +514,7 @@ export type FileInput = string | Blob | NodeJS.ReadableStream | { file: string |
 
 /**
  * Resolves a file input (path, URL, Blob, or ReadableStream) to a Blob.
+ * A ReadableStream is read to the end and its chunks are collected into one Blob.
  */
 export async function resolveFileToBlob(file: string | Blob | NodeJS.ReadableStream): Promise<Blob> {
   if (file instanceof Blob) return file;
@@ -534,7 +533,6 @@ export async function resolveFileToBlob(file: string | Blob | NodeJS.ReadableStr
     return new Blob([buffer]);
   }
 
-  // ReadableStream — collect into buffer
   const chunks: Uint8Array[] = [];
   for await (const chunk of file as AsyncIterable<Buffer>) {
     chunks.push(new Uint8Array(chunk));
@@ -544,6 +542,7 @@ export async function resolveFileToBlob(file: string | Blob | NodeJS.ReadableStr
 
 /**
  * Derives a filename from a file input (path, URL, Blob, ReadableStream, or { file, filename }).
+ * Returns `'file'` when no name can be derived, as for a Blob or a ReadableStream.
  */
 export function deriveFilename(input: FileInput): string {
   if (typeof input === 'string') {
@@ -557,7 +556,6 @@ export function deriveFilename(input: FileInput): string {
     return (input as { file: string | Blob | NodeJS.ReadableStream; filename?: string }).filename
       || (typeof input.file === 'string' ? deriveFilename(input.file) : 'file');
   }
-  // ReadableStream — no filename derivable
   return 'file';
 }
 
@@ -928,6 +926,8 @@ function mirrorError(sectionId: number, mirrorOf: number, scope: 'section' | 'co
  *   committed success.
  * - On failure the error message surfaces the **end** of the response (where
  *   the real `ERROR:` line lives), not the start (which is just path lines).
+ *   It uses the last `ERROR:` line when there is one, and otherwise the last
+ *   500 characters of the response.
  */
 export function parseDuplicatedSectionId(responseBody: unknown): number {
   const text = typeof responseBody === 'string'
@@ -938,7 +938,6 @@ export function parseDuplicatedSectionId(responseBody: unknown): number {
   const lastLine = lines[lines.length - 1] ?? '';
 
   if (lastLine !== 'DUPLICATE_BRANCH_SUCCESS') {
-    // Prefer the explicit ERROR: line if present; otherwise show the tail.
     const errorLine = [...lines].reverse().find((l) => l.startsWith('ERROR:'));
     const detail = errorLine ?? text.slice(-500);
     throw new Error(

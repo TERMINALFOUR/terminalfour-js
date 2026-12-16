@@ -67,12 +67,10 @@ export function parseRetryAfter(value: string | null | undefined, now: number = 
   const trimmed = value.trim();
   if (trimmed === '') return undefined;
 
-  // delta-seconds form (a non-negative integer)
   if (/^\d+$/.test(trimmed)) {
     return Number(trimmed) * 1000;
   }
 
-  // HTTP-date form
   const dateMs = Date.parse(trimmed);
   if (Number.isNaN(dateMs)) return undefined;
   return Math.max(0, dateMs - now);

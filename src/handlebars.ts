@@ -65,7 +65,6 @@ export class HandlebarsItem {
     this.name = dto.name;
     this.lastModified = dto.lastModified ? new Date(dto.lastModified) : null;
 
-    // Extract the code field value from elements
     this.code = this.extractCode(dto.elements, codeElementName) ?? '';
 
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
@@ -77,12 +76,11 @@ export class HandlebarsItem {
 
   /**
    * Persists changes to name and/or code back to the server.
-   * Always saves with approved status.
+   * Always saves with approved status (`status: 0`).
    */
   async save(): Promise<void> {
     assertRequired(this.name, 'Name');
 
-    // Update elements with current name and code
     const elements = { ...this._rawDTO.elements };
     for (const key of Object.keys(elements)) {
       if (key.toLowerCase().startsWith('name#')) {
@@ -100,7 +98,7 @@ export class HandlebarsItem {
         contentTypeID: this._rawDTO.contentTypeID,
         name: this.name,
         language: this._language,
-        status: 0, // approved
+        status: 0,
         elements,
         channels: this._rawDTO.channels,
         canPublishNow: true,
@@ -117,7 +115,6 @@ export class HandlebarsItem {
       },
     });
 
-    // Update internal state from response
     (this as { id: number }).id = response.id;
     this.name = response.name;
     (this as { lastModified: Date | null }).lastModified = response.lastModified ? new Date(response.lastModified) : null;
@@ -152,7 +149,6 @@ export class HandlebarsContentResource {
   private readonly httpClient: HttpClient;
   private readonly config: HandlebarsResourceConfig;
 
-  // Cached config values
   private sectionIdPromise: Promise<number> | null = null;
   private sectionIdExpiresAt = 0;
   private sectionIdEpoch = -1;
@@ -264,15 +260,15 @@ export class HandlebarsContentResource {
   }
 
   /**
-   * Creates a new item. Always created as approved.
+   * Creates a new item. Always created as approved (`status: 0`).
    * Throws if an item with the same name already exists.
+   * Element keys are read from the content type's section template.
    * Returns a mutable HandlebarsItem.
    */
   async create(data: { name: string; code: string }): Promise<HandlebarsItem> {
     if (!data.name?.trim()) throw new Error(`${this.config.displayName} name is required`);
     if (!data.code?.trim()) throw new Error(`${this.config.displayName} code is required`);
 
-    // Check for duplicate names
     const existing = await this.list();
     const duplicate = existing.find((item) => item.name === data.name);
     if (duplicate) {
@@ -287,7 +283,6 @@ export class HandlebarsContentResource {
     ]);
     const language = 'en';
 
-    // Fetch the content type template to get element keys
     const template = await this.httpClient.request<{
       contentType: { id: number; contentTypeElements: Array<{ id: number; name: string; type: number; sequence: number }> };
       channels: number[];
@@ -316,7 +311,7 @@ export class HandlebarsContentResource {
         contentTypeID: contentTypeId,
         name: data.name,
         language,
-        status: 0, // approved
+        status: 0,
         elements,
         channels: template.channels,
         canPublishNow: true,
@@ -377,8 +372,6 @@ export class HandlebarsContentResource {
     });
   }
 }
-
-// ── Type aliases for backward compatibility and clarity ──
 
 /** A mutable Handlebars Custom Helper (alias for HandlebarsItem) */
 export type Helper = HandlebarsItem;

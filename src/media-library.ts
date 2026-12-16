@@ -43,6 +43,8 @@ export class MediaLibrary {
   /**
    * Returns the full media category tree.
    * Fetches the media library root, then retrieves the complete tree structure.
+   * The root has a single child (the "Categorised" node), and the tree is
+   * fetched from that child.
    */
   async tree(options?: LanguageOption & { depth?: number }): Promise<MediaCategoryNode> {
     const language = resolveLanguage(options?.language, 'en');
@@ -50,7 +52,6 @@ export class MediaLibrary {
 
     const rootId = await this.getRootId();
 
-    // Get the single child of the root (the "Categorised" node)
     const subsResponse = await this.httpClient.request<{ children: Array<{ id: number; name: string }> }>({
       method: 'GET',
       path: `/hierarchy/${rootId}/${language}/subsections?showAll=false&removeNonTranslated=false`,
@@ -61,7 +62,6 @@ export class MediaLibrary {
       return { id: rootId, name: 'Media Library' };
     }
 
-    // Fetch the full tree from the top child
     const treeResponse = await this.httpClient.request<ApiTreeNode[]>({
       method: 'POST',
       path: '/mediacategory',

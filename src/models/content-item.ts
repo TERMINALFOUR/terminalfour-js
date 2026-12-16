@@ -73,7 +73,6 @@ async function reverseCascadingValue(
   resolver: ElementResolver,
   language: string,
 ): Promise<string[]> {
-  // Split on comma (with optional space) to get each level
   const parts = value.split(/,\s*/).map((s) => s.trim()).filter(Boolean);
   const names: string[] = [];
   for (const part of parts) {
@@ -104,7 +103,6 @@ async function reverseKeywordValue(
   resolver: ElementResolver,
   language: string,
 ): Promise<unknown> {
-  // Split on commas, but not within && groups
   const orParts: string[] = [];
   let current = '';
   for (let i = 0; i < value.length; i++) {
@@ -112,7 +110,6 @@ async function reverseKeywordValue(
       orParts.push(current);
       current = '';
     } else if (value[i] === ',' && current.includes('&&')) {
-      // Check if remaining has && — if so this comma is between OR groups
       orParts.push(current);
       current = '';
     } else {
@@ -173,6 +170,7 @@ export function clearGroupCache(httpClient: HttpClient): void {
 
 /**
  * Reverse-resolves a Group Select value to an array of group objects.
+ * The group tree is fetched once and cached per `HttpClient`.
  */
 async function reverseGroupSelect(
   value: string,
@@ -183,7 +181,6 @@ async function reverseGroupSelect(
   const ids = value.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n));
   if (ids.length === 0) return [];
 
-  // Fetch and cache group tree per client
   const cached = groupCacheMap.get(httpClient);
   let groupData = cached && Date.now() < cached.expiresAt && cached.epoch >= getCacheEpoch() ? cached.data : null;
   if (!groupData) {
@@ -293,6 +290,7 @@ const T4_SSLINK_REGEX = /<t4\s+[^>]*sslink_id="(\d+)"[^>]*\/?\s*>/gi;
 /**
  * Resolves T4 SS link tags within an HTML string to friendly anchor elements.
  * `<t4 type="sslink" sslink_id="39"/>` → `<a href="#" data-t4-sslink="39" data-section-id="233" ...>linkText</a>`
+ * All links in the string are resolved in parallel.
  */
 async function resolveHtmlSsLinks(
   html: string,
@@ -301,7 +299,6 @@ async function resolveHtmlSsLinks(
   sectionId: number,
   contentId: number,
 ): Promise<string> {
-  // Find all sslink tags
   const matches: Array<{ full: string; sslId: number }> = [];
   let match: RegExpExecArray | null;
   const regex = new RegExp(T4_SSLINK_REGEX.source, T4_SSLINK_REGEX.flags);
@@ -311,7 +308,6 @@ async function resolveHtmlSsLinks(
 
   if (matches.length === 0) return html;
 
-  // Resolve all SS links in parallel
   const resolved = await Promise.all(
     matches.map(async ({ full, sslId }) => {
       try {
@@ -335,7 +331,6 @@ async function resolveHtmlSsLinks(
     }),
   );
 
-  // Apply replacements
   let result = html;
   for (const { original, replacement } of resolved) {
     result = result.replace(original, replacement);
@@ -452,7 +447,6 @@ async function parseElements(
         } else if (typeName === 'Group Select' && typeof value === 'string' && httpClient) {
           friendlyValue = await reverseGroupSelect(value, httpClient);
         } else if (typeName === 'Repeater' && Array.isArray(value)) {
-          // Recursively resolve repeater items
           const repeaterElements = templateEl.contentTypeElementConfiguration?.contentTypeDTO?.contentTypeElements ?? null;
           const resolvedItems: unknown[] = [];
           for (const item of value) {
@@ -513,7 +507,6 @@ async function parseElements(
             fileSize: formatFileSize(Number(fileObj.fileSize) || 0),
           };
 
-          // Fetch download link if we have the context and the file exists
           if (httpClient && contentId && version && (fileObj.existingFile || fileObj.code)) {
             try {
               const download = await httpClient.request<DownloadResponse>({
@@ -683,6 +676,12 @@ export class ContentItem {
     this._statusDirty = true;
   }
 
+  /**
+   * Sets metadata and makes the internal properties non-enumerable. `fields`
+   * starts as an empty placeholder and is populated asynchronously by `_init()`.
+   * The date backing fields are re-defined as non-enumerable after they are
+   * assigned, so that re-definition must stay after the assignments.
+   */
   constructor(
     data: ContentDTO,
     httpClient: HttpClient,
@@ -712,11 +711,9 @@ export class ContentItem {
     this._loadContent = loadContent ?? null;
     this._rawDTO = data;
 
-    // Fields will be populated async via _init()
     this.fields = {};
     this._keyMap = new Map();
 
-    // Make internal properties non-enumerable
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false, writable: false });
     Object.defineProperty(this, '_sectionId', { value: sectionId, enumerable: false, writable: false });
     Object.defineProperty(this, '_resolver', { value: resolver ?? null, enumerable: false, writable: false });
@@ -725,7 +722,6 @@ export class ContentItem {
     Object.defineProperty(this, '_loadContent', { value: loadContent ?? null, enumerable: false, writable: false });
     Object.defineProperty(this, '_rawDTO', { value: data, enumerable: false, writable: true });
     Object.defineProperty(this, '_status', { value: mapStatus(data.status), enumerable: false, writable: true });
-    // Re-defines the already-assigned dates as non-enumerable; this must stay after their assignment above.
     Object.defineProperty(this, '_publishDate', { enumerable: false });
     Object.defineProperty(this, '_expiryDate', { enumerable: false });
     Object.defineProperty(this, '_reviewDate', { enumerable: false });
@@ -788,10 +784,16 @@ export class ContentItem {
     return obj;
   }
 
-  /** @internal Async initialization — resolves friendly field values. Only callable via the factory. */
+  /**
+   * @internal Async initialization — resolves friendly field values. Only callable via the factory.
+   *
+   * List items have no template elements. They are summary objects, so the
+   * `fields` property is removed entirely to make clear they hold metadata
+   * only. For full items, the constructor's plain `fields` placeholder is
+   * replaced by the dirty-tracking accessor, so both property-level mutation
+   * and wholesale replacement are tracked.
+   */
   async [INIT](data: ContentDTO, resolveFields = true): Promise<void> {
-    // List items have no template elements — they're summary objects without fields.
-    // Remove the fields property entirely so it's clear this is metadata only.
     if (!this._templateElements) {
       delete (this as Partial<ContentItem>).fields;
       return;
@@ -813,12 +815,8 @@ export class ContentItem {
     this._keyMap = completeKeyMap(parsed.keyMap, this._templateElements);
     this._dirtyFields = new Set();
 
-    // Remove the plain placeholder property set in the constructor, then install
-    // the dirty-tracking accessor so both property-level mutation and wholesale
-    // replacement are tracked.
     delete (this as Partial<ContentItem>).fields;
     this._defineFieldsAccessor();
-    // Wrap fields in a Proxy to track which fields the developer modifies.
     this._fields = this._wrapFields(parsed.fields);
   }
 
@@ -833,18 +831,27 @@ export class ContentItem {
    * The name is only required when it was changed: content such as section
    * metadata can legitimately be stored with an empty name, and saving it
    * without renaming must keep working.
+   *
+   * - Throws when the section is mirrored, because mirrored content is read-only.
+   * - Starts from the original raw elements, which are already in API format,
+   *   and re-resolves only the dirty fields through the `ElementResolver` so
+   *   friendly values (list names, `Date` objects, SS link objects and so on)
+   *   are converted back to the format the API expects.
+   * - Repeater fields are built with `buildRepeaterValue()`, the same
+   *   resolution `ContentResource` uses on create and update, because
+   *   `resolveValue()` passes repeater arrays through untouched.
+   * - `maxSize` is checked on the raw string and again on the resolved value.
+   *   Repeaters skip the resolved-value check because they are arrays.
+   * - After saving, the response is re-parsed and the backing `_fields` store
+   *   is re-wrapped for dirty tracking. The `fields` accessor installed by
+   *   `_init()` is reused.
    */
   async save(): Promise<void> {
     if (this.name !== this._rawDTO.name) assertRequired(this.name, 'Content name');
-    // Content in a mirrored section is read-only.
     await assertSectionNotMirroredCached(this._httpClient, this._sectionId, this.language);
 
-    // Start from the original raw elements (correct API format)
     const rawElements = { ...this._rawDTO.elements };
 
-    // Re-resolve dirty fields through the ElementResolver so friendly values
-    // (list names, Date objects, SS link objects, etc.) are converted back
-    // to the format the API expects.
     const context: ResolveContext = {
       fromSectionId: this._sectionId,
       fromContentId: this.id,
@@ -868,10 +875,8 @@ export class ContentItem {
 
       if (value === undefined) continue;
 
-      // Find the matching template element for this field
       const templateEl = findTemplateElement(this._templateElements, friendlyName);
 
-      // Validate maxSize for string values
       if (templateEl?.maxSize && typeof value === 'string' && value.length > templateEl.maxSize) {
         throw new Error(
           `Field "${friendlyName}" exceeds max size: ${value.length} characters (max ${templateEl.maxSize})`,
@@ -880,10 +885,6 @@ export class ContentItem {
 
       let resolved: unknown;
       if (templateEl && this._resolver) {
-        // Repeater fields need the same dedicated resolution ContentResource
-        // uses on create/update — each item's sub-fields resolved into element
-        // keys and wrapped in { repeaterId, repeaterContent }. resolveValue()
-        // passes repeater arrays through untouched, so branch here explicitly.
         const typeName = this._typeRegistry
           ? await this._typeRegistry.getNameById(templateEl.type)
           : null;
@@ -900,7 +901,6 @@ export class ContentItem {
         resolved = value;
       }
 
-      // Validate maxSize on the resolved value (skip repeaters — they're arrays)
       if (templateEl?.maxSize && !Array.isArray(resolved) && !isClearValue(value)) {
         const resolvedStr = String(resolved ?? '');
         if (resolvedStr.length > templateEl.maxSize) {
@@ -913,7 +913,6 @@ export class ContentItem {
       rawElements[rawKey] = resolved;
     }
 
-    // Update the Name element to match the current name
     if (this._templateElements) {
       const nameEl = this._templateElements.find((el) => el.name.toLowerCase() === 'name');
       if (nameEl) {
@@ -977,8 +976,6 @@ export class ContentItem {
     this._keyMap = completeKeyMap(parsed.keyMap, this._templateElements);
     this._dirtyFields = new Set();
 
-    // Re-wrap fields in Proxy for dirty tracking. The accessor was already
-    // installed in _init(); just refresh the backing store.
     this._fields = this._wrapFields(parsed.fields);
   }
 
@@ -1146,11 +1143,12 @@ export class ContentItem {
   }
   /**
    * Moves this content item to a different section.
+   *
+   * Throws if either the current section or the destination is a mirror,
+   * because content in a mirrored section is read-only.
    */
   async move(sectionId: number): Promise<void> {
-    // Content in a mirrored section is read-only; moving it out is blocked.
     await assertSectionNotMirroredCached(this._httpClient, this._sectionId, this.language);
-    // The destination must not be a mirror either (read-only destination).
     await assertSectionNotMirroredCached(this._httpClient, sectionId, this.language);
     await this._httpClient.request<void>({
       method: 'MOVE',
@@ -1170,6 +1168,9 @@ export class ContentItem {
    * item (with the same ID) then exists in both this section and the target, and
    * editing it from either section updates both.
    *
+   * Throws if either the current section or the target is a mirror, because
+   * content in a mirrored section is read-only.
+   *
    * @param targetSectionId The section to mirror this item into.
    */
   async mirror(targetSectionId: number): Promise<void> {
@@ -1183,9 +1184,7 @@ export class ContentItem {
         `Cannot mirror content ${this.id} into section ${targetSectionId}: it already lives there.`,
       );
     }
-    // Content in a mirrored section is read-only; mirroring it elsewhere is blocked.
     await assertSectionNotMirroredCached(this._httpClient, this._sectionId, this.language);
-    // The target must not be a mirror either (read-only destination).
     await assertSectionNotMirroredCached(this._httpClient, targetSectionId, this.language);
     await this._httpClient.request<void>({
       method: 'LINK',
