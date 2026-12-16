@@ -43,7 +43,7 @@ console.log(item.publishDate); // Date object or null
 | `contentTypeID` | `number` | no | Content type ID |
 | `language` | `string` | no | Language code |
 | `status` | `string` | yes | `'approved'`, `'pending'`, `'draft'`, or `'inactive'` |
-| `version` | `number` | no | Version number |
+| `version` | `string \| null` | no | Version, such as `'1.0'` or `'2.2'`. The part after the dot is a count, so `'1.10'` is a later version than `'1.9'`. Don't compare versions as numbers or as plain strings. `null` when the content has no version in the requested language |
 | `lastModified` | `Date \| null` | no | Last modification date |
 | `publishDate` | `Date \| null` | yes | Publish date. Assign a `Date`, a timestamp (ms), a date string, or `null` to clear |
 | `expiryDate` | `Date \| null` | yes | Expiry date. Accepts the same values as `publishDate` |
