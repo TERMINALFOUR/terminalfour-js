@@ -79,7 +79,7 @@ Construct the client in server-side code and return only the data the browser ne
 | **Content Types** | list, get, create, update, delete, add/remove fields, conditional elements, content layouts (CRUD) |
 | **Lists** | list, get, create, update, delete, add/remove items |
 | **Groups** | list, get, create, update, delete, add/remove members |
-| **Users** | list, get, create, update, delete, auth methods, custom fields |
+| **Users** | list, get, create, update, delete, the API key's own user, auth methods, custom fields |
 | **Page Layouts** | list, get, create, update, delete |
 | **Channels** | list, get, create, update, delete, publish, microsites |
 | **Media** | get, create, update, delete, purge (auto-detects type, handles binary and text) |

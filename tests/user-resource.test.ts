@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { UserResource } from '../src/resources/user-resource.js';
 import { HttpClient } from '../src/http-client.js';
+import { T4ApiError } from '../src/errors.js';
+import { RequestMock, rejectionOf } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -680,5 +682,95 @@ describe('UserResource field mapping and validation', () => {
         body: { userLevel: '1', defaultLanguage: 'ga', enabled: false, password: 'pass123' },
       });
     });
+  });
+});
+
+describe('UserResource me()', () => {
+  const MODERATOR_LEVEL = 1;
+  const UNMAPPED_LEVEL = 7;
+  const KEY_USER_ID = 61;
+  const profile = {
+    userID: KEY_USER_ID,
+    username: 'dl-mod',
+    firstName: 'Dee',
+    lastName: 'Mod',
+    emailAddress: 'mod@example.com',
+    userLevel: MODERATOR_LEVEL,
+    defaultLanguage: 'es',
+    uiLocale: 'en',
+    htmlEditorId: 5,
+    contentId: 11780,
+  };
+  const groupsOfKeyUser = [{ id: 41, name: 'Editors' }, { id: 34, name: 'News' }];
+  const keyUserRecord = { id: KEY_USER_ID, username: 'dl-mod', userLevel: MODERATOR_LEVEL, groupUser: groupsOfKeyUser.map((group) => ({ ...group, description: '' })) };
+  const apiError = (statusCode: number, path: string) => new T4ApiError({
+    statusCode, statusText: String(statusCode), responseBody: { errorText: 'USER_DOES_NOT_HAVE_ACCESS' }, requestUrl: path, requestMethod: 'GET',
+  });
+
+  let http: HttpClient;
+  let resource: UserResource;
+
+  function mockKeyUser(userRecord: () => unknown) {
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+      if (opts.path === '/profile') return profile;
+      if (opts.path === `/user/${KEY_USER_ID}`) return userRecord();
+      throw new Error(`Unexpected request: ${opts.method} ${opts.path}`);
+    });
+  }
+
+  beforeEach(() => {
+    http = mockHttpClient();
+    resource = new UserResource(http);
+  });
+
+  it('returns the key user with a friendly user level and their groups', async () => {
+    mockKeyUser(() => keyUserRecord);
+    expect(await resource.me()).toEqual({
+      id: KEY_USER_ID,
+      username: 'dl-mod',
+      firstName: 'Dee',
+      lastName: 'Mod',
+      emailAddress: 'mod@example.com',
+      userLevel: 'moderator',
+      defaultLanguage: 'es',
+      groups: groupsOfKeyUser,
+    });
+  });
+
+  it('reads the profile, then the key user record by its id', async () => {
+    mockKeyUser(() => keyUserRecord);
+    await resource.me();
+    expect((http.request as RequestMock).mock.calls.map(([opts]) => `${opts.method} ${opts.path}`))
+      .toEqual(['GET /profile', `GET /user/${KEY_USER_ID}`]);
+  });
+
+  it('returns an empty groups list for a key user in no groups', async () => {
+    mockKeyUser(() => ({ ...keyUserRecord, groupUser: undefined }));
+    expect((await resource.me()).groups).toEqual([]);
+  });
+
+  it('returns groups as null when the key may not read its own user record', async () => {
+    mockKeyUser(() => { throw apiError(403, `/user/${KEY_USER_ID}`); });
+    const me = await resource.me();
+    expect(me.groups).toBeNull();
+    expect(me.userLevel).toBe('moderator');
+  });
+
+  it('throws other errors reading the key user record', async () => {
+    const serverError = apiError(500, `/user/${KEY_USER_ID}`);
+    mockKeyUser(() => { throw serverError; });
+    expect(await rejectionOf(resource.me())).toBe(serverError);
+  });
+
+  it('reads an unmapped user level as unknown', async () => {
+    mockKeyUser(() => keyUserRecord);
+    (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...profile, userLevel: UNMAPPED_LEVEL });
+    expect((await resource.me()).userLevel).toBe(`unknown (${UNMAPPED_LEVEL})`);
+  });
+
+  it('defaults the language to en when the profile has none', async () => {
+    mockKeyUser(() => keyUserRecord);
+    (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...profile, defaultLanguage: undefined });
+    expect((await resource.me()).defaultLanguage).toBe('en');
   });
 });

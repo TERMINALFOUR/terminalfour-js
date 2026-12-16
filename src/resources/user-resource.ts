@@ -1,4 +1,5 @@
 import { HttpClient } from '../http-client.js';
+import { T4ApiError } from '../errors.js';
 import { parseElementKey, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 
 /** Symbol used to restrict _initCustomFields() access to UserResource.get() in this module */
@@ -100,6 +101,36 @@ export interface UserGroup {
   id: number;
   name: string;
 }
+
+/** Raw response from GET /profile: the user the API key belongs to. */
+interface RawProfile {
+  userID: number;
+  username: string;
+  firstName: string;
+  lastName: string;
+  emailAddress: string;
+  userLevel: number;
+  defaultLanguage?: string;
+}
+
+/** The user the API key belongs to, as returned by `users.me()`. */
+export interface CurrentUser {
+  readonly id: number;
+  readonly username: string;
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly emailAddress: string;
+  readonly userLevel: string;
+  readonly defaultLanguage: string;
+  /**
+   * The groups the user belongs to. `null` when the key isn't allowed to read its own
+   * user record (a moderator key isn't; an administrator key is), so the groups can't
+   * be known. An empty array means the user is in no groups.
+   */
+  readonly groups: readonly UserGroup[] | null;
+}
+
+const FORBIDDEN_STATUS = 403;
 
 /** Auth method entry — true/false for simple enable/disable, or object with identifier */
 export type AuthMethodValue = boolean | { enabled: boolean; identifier: string };
@@ -401,6 +432,37 @@ export class UserResource {
     });
 
     return (raw.userList ?? []).map(mapUser);
+  }
+
+  /**
+   * Gets the user the API key belongs to, as a plain read-only object. The user's
+   * level and details are always available; `groups` is `null` when Terminalfour
+   * refuses the key access to its own user record. Any other failure throws.
+   * Use `users.get(me.id)` for a mutable `User`; it needs the same access.
+   */
+  async me(): Promise<CurrentUser> {
+    const profile = await this.httpClient.request<RawProfile>({ method: 'GET', path: '/profile' });
+    return {
+      id: profile.userID,
+      username: profile.username,
+      firstName: profile.firstName,
+      lastName: profile.lastName,
+      emailAddress: profile.emailAddress,
+      userLevel: AUTH_LEVEL_MAP[profile.userLevel] ?? `unknown (${profile.userLevel})`,
+      defaultLanguage: profile.defaultLanguage ?? 'en',
+      groups: await this.readGroupsOf(profile.userID),
+    };
+  }
+
+  /** Reads a user's groups, or `null` when the key is refused access to the user record. */
+  private async readGroupsOf(userId: number): Promise<UserGroup[] | null> {
+    try {
+      const raw = await this.httpClient.request<RawUserDetail>({ method: 'GET', path: `/user/${userId}` });
+      return (raw.groupUser ?? []).map((group) => ({ id: group.id, name: group.name }));
+    } catch (error) {
+      if (error instanceof T4ApiError && error.statusCode === FORBIDDEN_STATUS) return null;
+      throw error;
+    }
   }
 
   /** Gets a single user by ID. Returns a mutable User object. */

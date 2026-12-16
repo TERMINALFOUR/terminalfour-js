@@ -103,6 +103,20 @@ const user = await t4.users.get(30);
 | `groups` | `[{ id: 1, name: 'Editors' }]` |
 | `customFields` | `{ Department: 'Engineering' }` or `null` |
 
+### Get the user the API key belongs to
+
+```typescript
+const me = await t4.users.me();
+// { id: 61, username: 'jdoe', firstName: 'Jane', lastName: 'Doe', emailAddress: 'jdoe@example.com',
+//   userLevel: 'moderator', defaultLanguage: 'en', groups: null }
+```
+
+`me()` returns a plain, read-only object with `id`, `username`, `firstName`, `lastName`, `emailAddress`, `userLevel`, `defaultLanguage` and `groups`. It works with any API key. Use it to apply rules that depend on who is editing, such as conditional elements with `userAtLeast` or `userInGroup` (see [Content Types](./content-types.md)).
+
+`groups` lists the user's groups as `[{ id, name }]`. It is `null` when Terminalfour doesn't let the key read its own user record, as with a moderator key, so the groups can't be known. An administrator key can always read them. An empty array means the user is in no groups.
+
+Each call reads the user again, so the result reflects the current level and groups. For a mutable `User`, call `t4.users.get(me.id)`. It needs a key that can read user records, such as an administrator key.
+
 ### Authentication methods
 
 ```typescript

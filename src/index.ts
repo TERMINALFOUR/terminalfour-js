@@ -30,6 +30,7 @@ export type { GroupData, GroupMember } from './resources/group-resource.js';
 export { Group } from './resources/group-resource.js';
 export type { UserData } from './resources/user-resource.js';
 export type { AuthMethods, AuthMethodValue } from './resources/user-resource.js';
+export type { CurrentUser, UserGroup } from './resources/user-resource.js';
 export { User } from './resources/user-resource.js';
 export type { PageLayoutSummary, PageLayoutProcessor } from './resources/page-layout-resource.js';
 export { PageLayout } from './resources/page-layout-resource.js';
