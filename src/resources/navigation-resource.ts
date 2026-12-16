@@ -2009,7 +2009,7 @@ export class NavigationResource {
   async create(data: CreateNavigationData): Promise<NavigationObject> {
     if (!data.name?.trim()) throw new Error('Navigation object name is required');
     if (!data.type) throw new Error('Navigation object type is required');
-    if (!NAVIGATION_TYPE_NAMES[data.type]) throw new Error(`Unknown navigation type "${data.type}"`);
+    if (!Object.hasOwn(NAVIGATION_TYPE_NAMES, data.type)) throw new Error(`Unknown navigation type "${data.type}"`);
     assertGroupsValid(data.primaryGroup ?? 0, data.sharedGroups);
 
     const apiType = SDK_TO_API[data.type];
@@ -2142,8 +2142,6 @@ export class NavigationResource {
         return this.buildTopContentProperties(input as unknown as TopContentProperties);
       case 'keyword-search':
         return this.buildKeywordSearchProperties(input as unknown as KeywordSearchProperties);
-      default:
-        return this.buildGenericProperties(input);
     }
   }
 
@@ -3097,19 +3095,6 @@ export class NavigationResource {
     } catch {
       throw new Error(`Invalid rootSection: section ${id} not found`);
     }
-  }
-
-  /**
-   * Passes properties through without type-specific validation.
-   * camelCase keys are converted to snake_case as a best guess at the API key format.
-   */
-  private buildGenericProperties(input: Record<string, unknown>): Record<string, { value: string }> {
-    const result: Record<string, { value: string }> = {};
-    for (const [key, value] of Object.entries(input)) {
-      const apiKey = key.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
-      result[apiKey] = { value: String(value ?? '') };
-    }
-    return result;
   }
 
   /**

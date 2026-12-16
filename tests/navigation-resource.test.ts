@@ -433,6 +433,11 @@ describe('NavigationResource', () => {
       await expect(resource.create({ type: 'invalid' as never, name: 'Test' })).rejects.toThrow('Unknown navigation type');
     });
 
+    it.each(['constructor', 'toString', '__proto__'])('throws for the object prototype key "%s" as a type, before any request', async (type) => {
+      await expect(resource.create({ type: type as never, name: 'Test' })).rejects.toThrow(`Unknown navigation type "${type}"`);
+      expect(http.request).not.toHaveBeenCalled();
+    });
+
     it('throws if sectionMetaContentTypeElement set without useSectionMetaData', async () => {
       await expect(resource.create({
         type: 'a-to-z', name: 'Test',
