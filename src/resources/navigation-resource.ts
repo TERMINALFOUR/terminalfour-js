@@ -2009,7 +2009,7 @@ export class NavigationResource {
   async create(data: CreateNavigationData): Promise<NavigationObject> {
     if (!data.name?.trim()) throw new Error('Navigation object name is required');
     if (!data.type) throw new Error('Navigation object type is required');
-    if (!NAVIGATION_TYPE_NAMES[data.type]) throw new Error(`Unknown navigation type "${data.type}"`);
+    if (!Object.hasOwn(NAVIGATION_TYPE_NAMES, data.type)) throw new Error(`Unknown navigation type "${data.type}"`);
     assertGroupsValid(data.primaryGroup ?? 0, data.sharedGroups);
 
     const apiType = SDK_TO_API[data.type];
@@ -2096,8 +2096,8 @@ export class NavigationResource {
   }
 
   /**
-   * Builds and validates properties for the given navigation type.
-   * Types without a dedicated builder pass their properties through as-is.
+   * Builds and validates properties for the given navigation type. Every type has its own
+   * builder; `create()` rejects any other type before this is called.
    */
   private async buildProperties(
     type: NavigationType,
@@ -2142,8 +2142,6 @@ export class NavigationResource {
         return this.buildTopContentProperties(input as unknown as TopContentProperties);
       case 'keyword-search':
         return this.buildKeywordSearchProperties(input as unknown as KeywordSearchProperties);
-      default:
-        return this.buildGenericProperties(input);
     }
   }
 
@@ -2672,22 +2670,6 @@ export class NavigationResource {
   }
 
   /**
-   * Validates an element alias exists on a content type and returns the raw name.
-   * Developer passes alias → SDK sends raw name to API.
-   */
-  private async resolveElementAliasToName(contentTypeId: number, alias: string, fieldLabel: string): Promise<string> {
-    const elements = await this.getContentTypeElements(contentTypeId);
-    const match = elements.find(
-      (el) => (el.alias || el.name).toLowerCase() === alias.toLowerCase(),
-    );
-    if (!match) {
-      const validNames = elements.map((el) => `"${el.alias || el.name}"`).join(', ');
-      throw new Error(`Invalid ${fieldLabel} "${alias}". Valid elements on content type ${contentTypeId}: ${validNames}`);
-    }
-    return match.name;
-  }
-
-  /**
    * Resolves multiple element aliases to raw names.
    */
   private async resolveElementAliasesToNames(contentTypeId: number, aliases: string[], fieldLabel: string): Promise<string[]> {
@@ -2733,18 +2715,6 @@ export class NavigationResource {
       return match ? (match.alias || match.name) : name;
     } catch {
       return name;
-    }
-  }
-
-  /** Validates that an element name exists on a content type (legacy — used by searchSectionElement validation in builder). */
-  private async validateElementOnContentType(contentTypeId: number, elementName: string): Promise<void> {
-    const elements = await this.getContentTypeElements(contentTypeId);
-    const match = elements.find(
-      (el) => (el.alias || el.name).toLowerCase() === elementName.toLowerCase() || el.name.toLowerCase() === elementName.toLowerCase(),
-    );
-    if (!match) {
-      const validNames = elements.map((el) => `"${el.alias || el.name}"`).join(', ');
-      throw new Error(`Invalid searchSectionElement "${elementName}". Valid elements on content type ${contentTypeId}: ${validNames}`);
     }
   }
 
@@ -3125,19 +3095,6 @@ export class NavigationResource {
     } catch {
       throw new Error(`Invalid rootSection: section ${id} not found`);
     }
-  }
-
-  /**
-   * Passes properties through without type-specific validation.
-   * camelCase keys are converted to snake_case as a best guess at the API key format.
-   */
-  private buildGenericProperties(input: Record<string, unknown>): Record<string, { value: string }> {
-    const result: Record<string, { value: string }> = {};
-    for (const [key, value] of Object.entries(input)) {
-      const apiKey = key.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
-      result[apiKey] = { value: String(value ?? '') };
-    }
-    return result;
   }
 
   /**

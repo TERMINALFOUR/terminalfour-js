@@ -6,6 +6,7 @@ import { ContentTypeResource } from '../src/resources/content-type-resource.js';
 import { MediaResource } from '../src/resources/media-resource.js';
 import { ChannelResource } from '../src/resources/channel-resource.js';
 import { HttpClient } from '../src/http-client.js';
+import { ELEMENT_TYPES } from './helpers.js';
 
 describe('T4Client', () => {
   const validConfig = { baseUrl: 'https://api.example.com', apiToken: 'token-123' };
@@ -142,6 +143,107 @@ describe('T4Client', () => {
   it('clearCache() does not throw', () => {
     const client = new T4Client(validConfig);
     expect(() => client.clearCache()).not.toThrow();
+  });
+
+  describe('inline media upload from a content field', () => {
+    const SECTION_ID = 233;
+    const CONTENT_TYPE_ID = 44;
+    const CATEGORY_ID = 366;
+    const NEW_MEDIA_ID = 10928;
+    const PHOTO_KEY = 'Photo#5:11';
+
+    const contentTemplate = {
+      contentType: {
+        id: CONTENT_TYPE_ID,
+        contentTypeElements: [
+          { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0, maxSize: 80 },
+          { id: 5, name: 'Photo', alias: 'Photo', type: 11, sequence: 2, listId: 0 },
+        ],
+      },
+      channels: [1],
+      canPublishNow: true,
+      canSaveAndApprove: true,
+    };
+    const rawContentType = { id: CONTENT_TYPE_ID, contentTypeElements: contentTemplate.contentType.contentTypeElements };
+    const mediaTypes = [
+      { id: 1, name: 'Image', permittedExtensions: 'gif,jpg,jpeg', permittedExtensionsFormatted: ['gif', 'jpg', 'jpeg'], binary: true },
+    ];
+    const rawMedia = {
+      id: NEW_MEDIA_ID,
+      name: 'Cat',
+      description: 'A cat',
+      language: 'smxx',
+      status: 0,
+      version: '1.0',
+      fileName: 'cat.jpg',
+      mediaSize: 10,
+      typeName: 'Image',
+      categories: [CATEGORY_ID],
+      elements: { 'Name#1:1': 'Cat', 'Description#2:1': 'A cat', 'MediaType#3:13': 1, 'Media#4:4': { preferredFilename: 'cat.jpg' } },
+      contentType: { contentTypeElements: [] },
+    };
+    const createdContent = {
+      id: 999,
+      contentTypeID: CONTENT_TYPE_ID,
+      name: 'Gallery',
+      language: 'en',
+      status: 1,
+      elements: { 'Name#1:1': 'Gallery', [PHOTO_KEY]: String(NEW_MEDIA_ID) },
+      version: 1,
+      owner: { id: 0, type: 'USER' },
+      channels: [1],
+    };
+
+    interface RecordedRequest { method: string; path: string; body?: Record<string, unknown>; formData?: FormData }
+
+    function mockInstance(httpClient: HttpClient): RecordedRequest[] {
+      const requests: RecordedRequest[] = [];
+      vi.spyOn(httpClient, 'request').mockImplementation(async (options) => {
+        const request = options as RecordedRequest;
+        requests.push(request);
+        const { method, path } = request;
+        if (path === '/type/') return ELEMENT_TYPES;
+        if (method === 'GET' && path === `/hierarchy/${SECTION_ID}/en`) return { id: SECTION_ID, name: 'Section', parent: 1 };
+        if (path === `/content/type/${CONTENT_TYPE_ID}/${SECTION_ID}`) return contentTemplate;
+        if (path === `/contenttype/${CONTENT_TYPE_ID}`) return rawContentType;
+        if (path === '/mediaType') return mediaTypes;
+        if (method === 'POST' && path === '/media') return NEW_MEDIA_ID;
+        if (method === 'GET' && path === `/media/${NEW_MEDIA_ID}/smxx`) return rawMedia;
+        if (method === 'POST' && path === `/content/${SECTION_ID}/en`) return createdContent;
+        throw new Error(`Unexpected request: ${method} ${path}`);
+      });
+      return requests;
+    }
+
+    async function createWithInlinePhoto() {
+      const client = new T4Client(validConfig);
+      const requests = mockInstance((client as unknown as { httpClient: HttpClient }).httpClient);
+      await client.section(SECTION_ID).content.create({
+        type: CONTENT_TYPE_ID,
+        name: 'Gallery',
+        fields: {
+          Photo: { file: { file: new Blob(['jpeg-bytes']), filename: 'cat.jpg' }, name: 'Cat', category: CATEGORY_ID, description: 'A cat' },
+        },
+      });
+      return requests;
+    }
+
+    it('uploads the file to the media library with the given details', async () => {
+      const requests = await createWithInlinePhoto();
+      const upload = requests.find((r) => r.method === 'POST' && r.path === '/media');
+      const form = upload!.formData!;
+      expect(form.get('name')).toBe('Cat');
+      expect(form.get('description')).toBe('A cat');
+      expect(form.get('categories')).toBe(String(CATEGORY_ID));
+      expect(form.get('fileName')).toBe('cat.jpg');
+    });
+
+    it('stores the new media item ID in the content field', async () => {
+      const requests = await createWithInlinePhoto();
+      const contentPost = requests.find((r) => r.method === 'POST' && r.path === `/content/${SECTION_ID}/en`);
+      const elements = contentPost!.body!.elements as Record<string, unknown>;
+      expect(elements[PHOTO_KEY]).toBe(String(NEW_MEDIA_ID));
+    });
   });
 
   describe('about()', () => {

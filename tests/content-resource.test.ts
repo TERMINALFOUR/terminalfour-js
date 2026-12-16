@@ -1091,3 +1091,103 @@ describe('ContentResource', () => {
     });
   });
 });
+
+describe('ContentResource – additional write paths', () => {
+  const SECTION_ID = 233;
+  const REPEATER_TYPE_ID = 45;
+  const repeaterSubElements = [
+    { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
+    { id: 2, name: 'Heading', alias: 'Heading', type: 1, sequence: 2, listId: 0 },
+  ];
+  const repeaterTemplate = {
+    contentType: {
+      id: REPEATER_TYPE_ID,
+      contentTypeElements: [
+        { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
+        { id: 20, name: 'Slides', alias: 'Slides', type: 19, sequence: 2, listId: 0 },
+      ],
+    },
+    channels: [1],
+    canPublishNow: true,
+    canSaveAndApprove: true,
+  };
+  const repeaterDefinition = {
+    id: REPEATER_TYPE_ID,
+    contentTypeElements: [
+      { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
+      {
+        id: 20, name: 'Slides', alias: 'Slides', type: 19, sequence: 2, listId: 0,
+        contentTypeElementConfiguration: {
+          contentTypeId: 99,
+          contentTypeDTO: { id: 99, contentTypeElements: repeaterSubElements },
+          minRepeats: 0,
+          maxRepeats: 10,
+        },
+      },
+    ],
+  };
+  const createdDeck: ContentDTO = { ...createdDTO, contentTypeID: REPEATER_TYPE_ID, name: 'Deck', elements: { 'Name#1:1': 'Deck' } };
+  let http: HttpClient;
+  let resource: ContentResource;
+
+  const requests = () => (http.request as ReturnType<typeof vi.fn>).mock.calls
+    .map((c: unknown[]) => c[0] as { method: string; path: string; body?: Record<string, unknown> });
+  const createBody = () => requests().find((r) => r.method === 'POST' && r.path === `/content/${SECTION_ID}/en`)!.body!;
+
+  beforeEach(() => {
+    http = mockHttpClient();
+    setupMocks(http);
+    const baseMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation() as (opts: unknown) => unknown;
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(
+      async (opts: { method: string; path: string; body?: { contentTypeID?: number } }) => {
+        if (opts.path === `/content/type/${REPEATER_TYPE_ID}/${SECTION_ID}`) return repeaterTemplate;
+        if (opts.path === `/contenttype/${REPEATER_TYPE_ID}`) return repeaterDefinition;
+        if (opts.method === 'POST' && opts.path === '/content/purge') return undefined;
+        if (opts.method === 'POST' && opts.path === `/content/${SECTION_ID}/en`) {
+          return opts.body?.contentTypeID === REPEATER_TYPE_ID ? createdDeck : createdDTO;
+        }
+        return baseMock(opts);
+      },
+    );
+    cacheSectionMirrorStatus(http as unknown as object, SECTION_ID, {});
+    resource = new ContentResource(http, SECTION_ID, 'en');
+  });
+
+  describe('create()', () => {
+    it('builds repeater items from the repeater configuration of the content type definition', async () => {
+      await resource.create({
+        type: REPEATER_TYPE_ID,
+        name: 'Deck',
+        fields: { Slides: [{ name: 'Slide 1', fields: { Heading: 'H1' } }] },
+      });
+      const slides = (createBody().elements as Record<string, unknown>)['Slides#20:19'] as Array<{
+        repeaterId: number;
+        repeaterContent: { name: string; elements: Record<string, unknown> };
+      }>;
+      expect(slides).toHaveLength(1);
+      expect(slides[0].repeaterId).toBeLessThan(0);
+      expect(slides[0].repeaterContent).toEqual({ name: 'Slide 1', elements: { 'Name#1:1': 'Slide 1', 'Heading#2:1': 'H1' } });
+    });
+
+    it('falls back to pending (status 1) for an unrecognised status (known bug #163)', async () => {
+      const PENDING_STATUS_CODE = 1;
+      const unrecognisedStatus = 'bogus' as unknown as 'approved';
+      await resource.create({ type: 44, name: 'New Item', fields: {}, status: unrecognisedStatus });
+      expect(createBody().status).toBe(PENDING_STATUS_CODE);
+    });
+  });
+
+  describe('purge()', () => {
+    it('sends POST /content/purge with the language and the id as a string', async () => {
+      await resource.purge(999);
+      expect(requests().filter((r) => r.path === '/content/purge')).toEqual([
+        { method: 'POST', path: '/content/purge', body: { languageCode: 'en', contentIds: ['999'] } },
+      ]);
+    });
+
+    it('uses the language override', async () => {
+      await resource.purge(999, { language: 'fr' });
+      expect(requests().find((r) => r.path === '/content/purge')!.body).toEqual({ languageCode: 'fr', contentIds: ['999'] });
+    });
+  });
+});

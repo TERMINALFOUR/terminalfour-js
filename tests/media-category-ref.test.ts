@@ -441,6 +441,18 @@ describe('MediaCategoryRef', () => {
       expect(items[1].status).toBe('pending');
     });
 
+    it.each([
+      [2, 'inactive'],
+      [3, 'draft'],
+    ])('maps status code %i to %s', async (statusCode, expectedStatus) => {
+      const row = { ...listResponse.mediaRows[0], status: statusCode };
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...listResponse, mediaRows: [row] });
+
+      const [item] = await ref.list();
+
+      expect(item.status).toBe(expectedStatus);
+    });
+
     it('returns lastModified as null when 0', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(listResponse);
 

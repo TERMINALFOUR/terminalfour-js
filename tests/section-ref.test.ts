@@ -520,6 +520,19 @@ describe('SectionRef', () => {
       });
     });
 
+    it('reports a user without an authLevel as a contributor (known bug #146)', async () => {
+      const { authLevel: _omitted, ...userWithoutAuthLevel } = userDto;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/section/233/en/owner') return ownerDto;
+        if (opts.path === '/user/30') return userWithoutAuthLevel;
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+
+      const result = await ref.owner();
+
+      expect(result.type).toBe('contributor');
+    });
+
     it('uses language override for owner endpoint', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
         if (opts.path === '/section/233/de/owner') return ownerDto;
@@ -659,6 +672,39 @@ describe('SectionRef', () => {
         invalidateAllCaches();
         await inFlight;
         expect(await ref.metaDatas()).toHaveProperty('twitter:title');
+        expect(fetchesOf(calls, '/meta')).toHaveLength(2);
+      });
+
+      it('reuses the cached meta tags on a second call', async () => {
+        const calls = mockMeta([metaTags, metaTagsV2]);
+
+        await ref.metaDatas();
+        const second = await ref.metaDatas();
+
+        expect(second).toHaveProperty('og:title', 'My Title');
+        expect(fetchesOf(calls, '/meta')).toHaveLength(1);
+      });
+
+      it('keeps the newer meta tags when an older request resolves after them', async () => {
+        const SLOW_RESPONSE_MS = 40;
+        const calls: RecordedCall[] = [];
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method?: string; path: string }) => {
+          calls.push({ method: opts.method ?? 'GET', path: opts.path });
+          if (opts.path === '/hierarchy/233/en') return sectionWithMeta;
+          if (opts.path === '/meta') {
+            const isFirstFetch = fetchesOf(calls, '/meta').length === 1;
+            if (isFirstFetch) await delay(SLOW_RESPONSE_MS);
+            return isFirstFetch ? metaTags : metaTagsV2;
+          }
+          throw new Error(`Unexpected: ${opts.path}`);
+        });
+
+        const olderRequest = ref.metaDatas();
+        invalidateAllCaches();
+        await ref.metaDatas();
+        await olderRequest;
+
+        expect(await ref.metaDatas()).toHaveProperty('twitter:title', 'My Title');
         expect(fetchesOf(calls, '/meta')).toHaveLength(2);
       });
     });
@@ -1529,6 +1575,17 @@ describe('SectionRef', () => {
 
       await expect(ref.purge()).rejects.toThrow('currently "pending"');
     });
+
+    it('names an unmapped status code and sends no purge request', async () => {
+      const UNMAPPED_STATUS_CODE = 5;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return { id: 233, status: UNMAPPED_STATUS_CODE };
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+
+      await expect(ref.purge()).rejects.toThrow(`currently "unknown (${UNMAPPED_STATUS_CODE})"`);
+      expect(http.request).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('move()', () => {
@@ -2083,6 +2140,36 @@ describe('SectionRef', () => {
       expect(rights.users[0].id).toBe(99);
       expect(rights.users[0].username).toBe('User 99');
       expect(rights.users[0].inherited).toBe(false);
+    });
+
+    it('falls back to placeholder group names when the group lookup fails', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/hierarchy/233/en') return { ...parentSection, userIDs: [], inheritedUserIDs: [], groupIDs: [2], inheritedGroupIDs: [1] };
+        if (opts.path === '/group/topLevelGroups') throw new Error('500 Internal Server Error');
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+
+      const rights = await ref.editRights();
+
+      expect(rights.groups).toEqual([
+        { id: 2, name: 'Group 2', inherited: false },
+        { id: 1, name: 'Group 1', inherited: true },
+      ]);
+    });
+
+    it('uses a placeholder name for a group missing from the group tree', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/hierarchy/233/en') return { ...parentSection, userIDs: [], inheritedUserIDs: [], groupIDs: [2, 77], inheritedGroupIDs: [] };
+        if (opts.path === '/group/topLevelGroups') return [{ id: 2, name: 'Editors', groupChildren: [] }];
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+
+      const rights = await ref.editRights();
+
+      expect(rights.groups).toEqual([
+        { id: 2, name: 'Editors', inherited: false },
+        { id: 77, name: 'Group 77', inherited: false },
+      ]);
     });
   });
 
