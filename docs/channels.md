@@ -117,7 +117,7 @@ await existing.save();
 
 `update()` and `save()` apply the same checks as `create()`, but only to values you change. Settings you don't touch, including ones the SDK doesn't expose, are sent back as they were read. A channel's root section can only move to a section that is at or above the root section of each of its microsites. A microsite can't change the settings it inherits from its parent.
 
-The SDK doesn't expose language disclaimers, access control, personalisation, the pre-publish processor, media publish rules, the path case modifier, the convert-spaces options, channel cleanup or the pending version paths. `save()` and `update()` send them back unchanged, and `create()` gives a new channel default values for them. `fileExtensions` can be read but not changed. Change these settings in the Terminalfour UI.
+The SDK doesn't expose several channel settings, including language disclaimers, access control, personalisation, the pre-publish processor, media publish rules, the path case modifier, the convert-spaces options, channel cleanup, the pending version paths, publishing sections without content, the publish report level, the override extension, allowing scripts in direct edit and the file part separator. `save()` and `update()` send them back unchanged, and `create()` gives a new channel default values for them. `fileExtensions` can be read but not changed. Change these settings in the Terminalfour UI.
 
 ## Delete a channel
 

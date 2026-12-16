@@ -161,7 +161,7 @@ category.name = 'Renamed';
 await category.save();
 ```
 
-`parentId` is the parent category's ID (`null` when there is none). Only `name` can be changed.
+`parentId` is the parent category's ID (`null` when there is none). Only `name` can be changed through `save()`; use `t4.mediaCategory(id).move(newParentId)` to change the parent.
 
 ### List media and subcategories
 
@@ -173,7 +173,7 @@ const subcategories = await t4.mediaCategory(366).subcategories();
 // [{ id, name, lastModified }]
 ```
 
-`list()` fetches up to 10,000 items in one request. There is no paging.
+`list()` fetches up to 10,000 items in one request. There is no paging: in a category with more than 10,000 items, the rest are left out of the result without an error.
 
 ### Create, delete, purge, or move a category
 
@@ -191,7 +191,7 @@ await t4.mediaCategory(500).move(367); // move under category 367
 const tree = await t4.mediaLibrary.tree();
 ```
 
-The result is the full category hierarchy as `MediaCategoryNode` objects with `id`, `name`, and optional `children`. Names in the tree have HTML entities decoded, so a category stored as `Cats &amp; Dogs` reads as `Cats & Dogs`. `mediaCategory(id).get()` and `subcategories()` return names as stored.
+The result is the full category hierarchy as `MediaCategoryNode` objects with `id`, `name`, and optional `children`. Names in the tree have common HTML entities decoded, so a category stored as `Cats &amp; Dogs` reads as `Cats & Dogs`. `mediaCategory(id).get()` and `subcategories()` return names as stored.
 
 ---
 
