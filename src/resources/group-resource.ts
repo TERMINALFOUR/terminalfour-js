@@ -61,7 +61,7 @@ interface UserDTO {
   firstName: string;
   lastName: string;
   emailAddress: string;
-  authLevel?: number;
+  userLevel: number;
 }
 
 /** A mutable group object. Modify properties and call save() to persist. */
@@ -149,7 +149,7 @@ export class Group {
             username: user.username,
             firstName: user.firstName,
             lastName: user.lastName,
-            authLevel: user.authLevel ?? 2,
+            authLevel: user.userLevel,
             emailAddress: user.emailAddress,
             enabled: true,
             accountLocked: false,
@@ -314,10 +314,7 @@ export class GroupResource {
 
     const resolvedMembers = await Promise.all(
       data.members.map(async (userId) => {
-        const user = await this.httpClient.request<{
-          id: number; username: string; firstName: string; lastName: string;
-          authLevel?: number; emailAddress: string;
-        }>({
+        const user = await this.httpClient.request<UserDTO>({
           method: 'GET',
           path: `/user/${userId}`,
         });
@@ -326,7 +323,7 @@ export class GroupResource {
           username: user.username,
           firstName: user.firstName,
           lastName: user.lastName,
-          authLevel: user.authLevel ?? 2,
+          authLevel: user.userLevel,
           emailAddress: user.emailAddress,
           enabled: true,
           accountLocked: false,

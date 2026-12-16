@@ -306,11 +306,12 @@ const channels = await t4.section(233).channels();
 
 ```typescript
 const owner = await t4.section(233).owner();
-// { id: 30, type: 'contributor', username: 'j.smith',
+// { id: 30, type: 'admin', username: 'j.smith',
 //   firstName: 'Jane', lastName: 'Smith', emailAddress: 'jane@example.com' }
 ```
+`type` is the user's level: `'admin'`, `'power-user'`, `'moderator'`, `'contributor'`, or `'visitor'`.
 
-`type` is the user's role: `'admin'`, `'power-user'`, `'moderator'`, `'contributor'`, or `'visitor'`.
+`owner()` returns `null` when the section has no owner. Owners are set per language, so pass `{ language }` to read another language's owner. A section doesn't inherit its parent's owner.
 
 ### Metadata
 

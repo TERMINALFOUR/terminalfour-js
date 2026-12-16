@@ -1021,7 +1021,7 @@ describe('ContentItem – additional coverage', () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
         if (opts.path === '/user/38') return {
-          id: 38, username: 't4.admin', firstName: 'Admin', lastName: 'User', emailAddress: 'admin@example.com', authLevel: 0,
+          id: 38, username: 't4.admin', firstName: 'Admin', lastName: 'User', emailAddress: 'admin@example.com', userLevel: 0,
         };
         throw new Error(`Unexpected request: ${opts.path}`);
       });
@@ -2283,15 +2283,15 @@ describe('ContentItem – reading and saving edge cases', () => {
   });
 
   describe('content owner values', () => {
-    const UNMAPPED_AUTH_LEVEL = 7;
-
+    const MODERATOR_LEVEL = 1;
+    const UNMAPPED_USER_LEVEL = 7;
     it.each([
-      ['a missing auth level as a contributor (known bug #146)', undefined, 'contributor'],
-      ['an unmapped auth level as unknown', UNMAPPED_AUTH_LEVEL, `unknown (${UNMAPPED_AUTH_LEVEL})`],
-    ])('reads %s', async (_label, authLevel, expectedType) => {
+      ['the user level', MODERATOR_LEVEL, 'moderator'],
+      ['an unmapped user level as unknown', UNMAPPED_USER_LEVEL, `unknown (${UNMAPPED_USER_LEVEL})`],
+    ])('reads %s', async (_label, userLevel, expectedType) => {
       mockRoutes({
         'GET /user/38': () => ({
-          id: 38, username: 'editor', firstName: 'Ed', lastName: 'Itor', emailAddress: 'ed@example.com', authLevel,
+          id: 38, username: 'editor', firstName: 'Ed', lastName: 'Itor', emailAddress: 'ed@example.com', userLevel,
         }),
       });
       expect(await readField(owner, '38')).toMatchObject({ id: 38, type: expectedType, username: 'editor' });
