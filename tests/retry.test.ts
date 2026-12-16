@@ -64,6 +64,10 @@ describe('computeBackoff (full jitter)', () => {
   it('clamps the window to maxDelayMs', () => {
     expect(computeBackoff(5, 500, 10_000, () => 0.5)).toBe(5000);
   });
+  it('returns 0 with a zero base delay even once 2^attempt overflows to Infinity', () => {
+    const FIRST_OVERFLOWING_ATTEMPT = 1024;
+    expect(computeBackoff(FIRST_OVERFLOWING_ATTEMPT, 0, 10_000, () => 0.5)).toBe(0);
+  });
 });
 
 describe('parseRetryAfter', () => {

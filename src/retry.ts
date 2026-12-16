@@ -38,6 +38,9 @@ export function resolveRetryConfig(retry: RetryConfig | false | undefined): Reso
  * `[0, min(maxDelayMs, baseDelayMs × 2^attempt)]`. Full jitter spreads retries
  * out to avoid a thundering herd.
  *
+ * A zero `baseDelayMs` always gives `0`. It is returned early because from
+ * attempt 1024 `2 ** attempt` is `Infinity`, and `0 * Infinity` is `NaN`.
+ *
  * `random` is injectable for deterministic tests; it defaults to `Math.random`.
  */
 export function computeBackoff(
@@ -46,6 +49,7 @@ export function computeBackoff(
   maxDelayMs: number,
   random: () => number = Math.random,
 ): number {
+  if (baseDelayMs === 0) return 0;
   const exponential = baseDelayMs * 2 ** attempt;
   const capped = Math.min(maxDelayMs, exponential);
   return Math.floor(random() * capped);
