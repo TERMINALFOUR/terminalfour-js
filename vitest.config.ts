@@ -20,6 +20,7 @@ export default defineConfig({
       exclude: ['src/generated-version.ts'],
       reporter: ['text-summary', 'html', 'json-summary'],
       reportsDirectory: 'coverage',
+      reportOnFailure: true,
       thresholds: coverageThresholds,
     },
   },

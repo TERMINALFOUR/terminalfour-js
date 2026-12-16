@@ -13,7 +13,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -38,6 +38,7 @@ jobs:
           name: coverage-report
           path: coverage/
           if-no-files-found: ignore
+          retention-days: 14
       - name: Check test types
         run: npm run typecheck:tests
 
