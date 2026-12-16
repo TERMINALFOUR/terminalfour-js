@@ -7,3 +7,4 @@ src/generated-version.ts
 .npmrc
 *-review-*.md
 .agents
+coverage
