@@ -2649,7 +2649,7 @@ describe('SectionRef — read-only guard for a mirrored section', () => {
   });
 });
 
-describe('SectionRef — length validation (#49)', () => {
+describe('SectionRef — length validation', () => {
   let http: HttpClient;
   let ref: SectionRef;
 

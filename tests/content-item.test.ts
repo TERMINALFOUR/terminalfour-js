@@ -5,7 +5,7 @@ import { ElementResolver, TemplateElement } from '../src/element-resolver.js';
 import { TypeRegistry } from '../src/type-registry.js';
 import { ContentDTO } from '../src/types.js';
 import { ELEMENT_TYPES, RecordedCall, RequestMock, nth, fetchesOf, delay, rejectionOf } from './helpers.js';
-import { cacheSectionMirrorStatus, invalidateAllCaches } from '../src/utils.js';
+import { cacheSectionMirrorStatus, invalidateAllCaches, STATUS_CODES } from '../src/utils.js';
 
 /** Marks the section ids used in these tests as non-mirrors so the read-only
  * guard resolves from cache without issuing a GET /hierarchy request. */
@@ -377,7 +377,7 @@ describe('ContentItem', () => {
         },
       );
       const body = (saveCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(0);
+      expect(body.status).toBe(STATUS_CODES.approved);
     });
 
     it('defaults to pending (status 1) when status not explicitly changed', async () => {
@@ -396,7 +396,7 @@ describe('ContentItem', () => {
         },
       );
       const body = (saveCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(1);
+      expect(body.status).toBe(STATUS_CODES.pending);
     });
 
     it('updates local state from response', async () => {
@@ -639,7 +639,7 @@ describe('ContentItem', () => {
       );
       expect(saveCall).toBeDefined();
       const body = (saveCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(0);
+      expect(body.status).toBe(STATUS_CODES.approved);
     });
 
     it('updates local status to approved after save', async () => {
@@ -683,7 +683,7 @@ describe('ContentItem', () => {
         },
       );
       const body = (saveCall![0] as { body: { status: number; elements: Record<string, unknown> } }).body;
-      expect(body.status).toBe(0);
+      expect(body.status).toBe(STATUS_CODES.approved);
       expect(body.elements['Title#2:1']).toBe('Updated Title');
     });
   });

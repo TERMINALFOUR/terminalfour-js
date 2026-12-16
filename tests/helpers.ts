@@ -22,6 +22,15 @@ export const ELEMENT_TYPES = [
   { id: 19, name: 'Repeater', listType: false },
 ];
 
+/** The id of the element type with this name in {@link ELEMENT_TYPES}. Throws for a name that isn't there. */
+export function elementTypeId(name: string): number {
+  const elementType = ELEMENT_TYPES.find((type) => type.name === name);
+  if (!elementType) {
+    throw new Error(`ELEMENT_TYPES has no element type named "${name}"`);
+  }
+  return elementType.id;
+}
+
 /** Standard HTML editor definitions matching the T4 API GET /htmlEditor response */
 export const HTML_EDITORS = [
   { id: 2, name: 'Standard Textarea', minimumAccessLevel: 2 },
