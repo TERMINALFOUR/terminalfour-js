@@ -59,7 +59,8 @@
     "typecheck:tests": "tsc -p tsconfig.types.json",
     "prepare": "npm run generate:version",
     "prepublishOnly": "npm run test && npm run build",
-    "lint": "eslint src tests eslint-rules --max-warnings 0"
+    "lint": "eslint src tests eslint-rules --max-warnings 0",
+    "prelint": "npm run generate:version"
   },
   "devDependencies": {
     "@types/node": "^25.5.2",
