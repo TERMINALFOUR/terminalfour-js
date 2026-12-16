@@ -630,11 +630,9 @@ export class ContentItem {
   /**
    * Resolved fields with friendly names. Not present on summary items from `content.list()`.
    *
-   * Backed by a dirty-tracking Proxy (see `_wrapFields`). Both property-level
-   * mutation (`item.fields.Title = '...'`) and wholesale replacement
-   * (`item.fields = { ... }`) mark the touched fields dirty so `save()`
-   * validates and persists them. The accessor itself is installed per-instance
-   * in `_init()` (see `_defineFieldsAccessor`); summary items leave it undefined.
+   * Changes are tracked whether you set one field (`item.fields.Title = '...'`)
+   * or replace the whole object (`item.fields = { ... }`), and `save()`
+   * validates and sends only the fields you changed.
    */
   fields!: Record<string, unknown>;
 
@@ -677,10 +675,9 @@ export class ContentItem {
   }
 
   /**
-   * Sets metadata and makes the internal properties non-enumerable. `fields`
-   * starts as an empty placeholder and is populated asynchronously by `_init()`.
-   * The date backing fields are re-defined as non-enumerable after they are
-   * assigned, so that re-definition must stay after the assignments.
+   * Builds an item from a raw content response. Use `content.get()` or
+   * `content.list()` rather than calling this directly: `fields` is only
+   * populated by the asynchronous initialisation those methods run.
    */
   constructor(
     data: ContentDTO,
@@ -833,18 +830,13 @@ export class ContentItem {
    * without renaming must keep working.
    *
    * - Throws when the section is mirrored, because mirrored content is read-only.
-   * - Starts from the original raw elements, which are already in API format,
-   *   and re-resolves only the dirty fields through the `ElementResolver` so
-   *   friendly values (list names, `Date` objects, SS link objects and so on)
-   *   are converted back to the format the API expects.
-   * - Repeater fields are built with `buildRepeaterValue()`, the same
-   *   resolution `ContentResource` uses on create and update, because
-   *   `resolveValue()` passes repeater arrays through untouched.
-   * - `maxSize` is checked on the raw string and again on the resolved value.
-   *   Repeaters skip the resolved-value check because they are arrays.
-   * - After saving, the response is re-parsed and the backing `_fields` store
-   *   is re-wrapped for dirty tracking. The `fields` accessor installed by
-   *   `_init()` is reused.
+   * - Only fields changed since the item was read are converted and sent; the
+   *   others are sent back exactly as stored.
+   * - Friendly values (list names, `Date` objects, SS links, repeater items and
+   *   so on) are converted the same way as in `content.create()`.
+   * - A value longer than the field's `maxSize` throws before anything is sent.
+   * - After saving, `fields` reflects the stored values and change tracking
+   *   starts again.
    */
   async save(): Promise<void> {
     if (this.name !== this._rawDTO.name) assertRequired(this.name, 'Content name');

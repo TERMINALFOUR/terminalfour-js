@@ -15,7 +15,7 @@ All contributions require a signed [CLA](./CLA.md).
 npm ci          # install dependencies
 npm run build   # compile ESM + CJS to dist/
 npm test        # run the vitest suite
-npm run lint    # run ESLint on src/ and tests/
+npm run lint    # run ESLint on src/, tests/ and eslint-rules/
 ```
 
 `npm run build`, `npm test` and `npm run lint` must all pass before you open a merge request.

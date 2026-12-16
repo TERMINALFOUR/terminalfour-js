@@ -1758,7 +1758,12 @@ const KW_SORT_FROM_API: Record<string, KeywordSortType> = Object.fromEntries(
   Object.entries(KW_SORT_TO_API).map(([sdk, api]) => [api, sdk as KeywordSortType]),
 ) as Record<string, KeywordSortType>;
 
-/** Properties for Keyword Search Content create */
+/**
+ * Properties for Keyword Search Content create, in four groups: keyword retrieval
+ * (`keywordFetchMethod` to `keywordElements`), content retrieval (`contentFetchMethod` to
+ * `searchElements`), display (`numToDisplay` to `crossLanguageLanguages`) and output
+ * (`altLayoutName` to `afterPaginationHtml`).
+ */
 export interface KeywordSearchProperties {
   /** Keyword fetch method. Defaults to 'current'. */
   keywordFetchMethod?: KeywordFetchMethod;

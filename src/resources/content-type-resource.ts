@@ -1277,9 +1277,9 @@ export class ContentType implements ContentTypeData {
    * Pass `{ wait: false }` to resolve as soon as the PUT returns, or
    * `{ waitTimeout }` to adjust the ceiling (default 10s).
    *
-   * - The settle check is built before `_rawData` is overwritten, so it knows which changes to confirm.
-   * - Elements are synced on a copy of the raw elements, so a failed PUT leaves the stored state intact for a retry.
-   * - The system content type guard runs before any mutation, so nothing is persisted when it throws.
+   * - If the PUT fails, the stored state this object compares against is left as it was, so `save()`
+   *   can be retried with the same edits.
+   * - Removing or renaming an element of a system content type throws before anything is sent.
    * - A field `editor` of `null` removes the element's HTML editor configuration.
    * - When several fields are marked `useAsFilename`, the last one wins and the others are cleared.
    * - After the PUT, all caches are invalidated because cached definitions and type maps are now stale.
@@ -1794,9 +1794,9 @@ export class ContentTypeResource {
    * Updates a content type's properties (immutable pattern).
    * Fetches existing, merges changes, PUTs full body.
    *
-   * In `updateFields`, a rename is applied after the other changes. save() detects it through the
-   * element's `_elementId` link and applies the system content type rename guard. The fields record
-   * is re-keyed so the returned model is addressable by the new name.
+   * In `updateFields`, a rename (`newName`) is applied after the other changes, and the returned
+   * content type's `fields` are keyed by the new name. Renaming an element of a system content type
+   * throws, as it does with `save()`.
    */
   async update(id: number, data: UpdateContentTypeData, options?: WaitOption): Promise<ContentType> {
     assertUpdateOptionsKnown(data);

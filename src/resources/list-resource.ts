@@ -65,8 +65,8 @@ export class List {
   primaryGroup: number;
   sharedGroups: number[];
   /**
-   * List items keyed by friendly name. Each item carries its raw API id as a
-   * non-enumerable `_rawId`, which save() sends back to the server.
+   * List items keyed by friendly name. Changing an item's `name` or `value`
+   * updates that item on `save()` rather than adding a new one.
    */
   items: Record<string, ListItemData>;
 
@@ -101,7 +101,7 @@ export class List {
 
   /**
    * Adds a new item to this list. Takes effect on save().
-   * New items get a `_rawId` of 0, so save() sends `id: "0"`, which tells the API to create the item.
+   * `save()` creates it on the server.
    */
   addItem(data: { name: string; value: string; selected?: boolean; sublistId?: number }): void {
     if (!data.name?.trim()) throw new Error('List item name is required');

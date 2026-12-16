@@ -373,11 +373,6 @@ describe('PageLayoutResource', () => {
   });
 });
 
-/**
- * Instance-resolved processor, syntax and file extension (issues #56, #57).
- * IDs deliberately avoid the old hardcoded defaults (syntax 3, processor 15)
- * so a passing test proves the value came from the instance lookup.
- */
 describe('PageLayoutResource instance lookups (#56, #57)', () => {
   type Call = { method: string; path: string; body?: Record<string, unknown> };
 
@@ -389,7 +384,12 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
     syntaxDelayMs?: number;
   }
 
+  /**
+   * Syntax IDs that differ from any hardcoded default (the SDK once used syntax 3 and processor 15),
+   * so a passing test proves the value came from the instance lookup.
+   */
   const DEFAULT_SYNTAX = [{ id: 7, name: 'HTML/XML' }, { id: 8, name: 'Javascript' }];
+  /** Processor IDs that differ from any hardcoded default, for the same reason as `DEFAULT_SYNTAX`. */
   const DEFAULT_PROCESSORS = [
     { id: 21, name: 'T4 Tag Page' },
     { id: 42, name: 'Handlebars Page' },

@@ -4,14 +4,6 @@ import { HttpClient } from '../src/http-client.js';
 import { ELEMENT_TYPES, delay } from './helpers.js';
 import { invalidateAllCaches } from '../src/utils.js';
 
-/**
- * Regression tests for cache sharing across sections.
- *
- * Previously every `t4.section(id)` built a fresh ContentResource with its own
- * TypeRegistry and template cache, so traversing the hierarchy re-fetched
- * `GET /type/`, `GET /contenttype/{id}`, and `GET /content/type/{ct}/{section}`
- * on every hop. These tests assert those are fetched once and reused.
- */
 describe('content cache sharing across sections', () => {
   const config = { baseUrl: 'https://api.example.com', apiToken: 'token-123' };
 
