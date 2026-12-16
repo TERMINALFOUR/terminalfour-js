@@ -347,6 +347,32 @@ describe('page layout options()', () => {
     });
   });
 
+  it('keeps a newer lookup cached when an older one fails after invalidateAllCaches()', async () => {
+    let failFirstSyntaxLookup!: (error: Error) => void;
+    let syntaxLookups = 0;
+    const http = { request: vi.fn() } as unknown as HttpClient;
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedRequest) => {
+      if (opts.path === '/syntaxType') {
+        syntaxLookups++;
+        if (syntaxLookups === 1) return new Promise((_resolve, reject) => { failFirstSyntaxLookup = reject; });
+        return SYNTAX_TYPES;
+      }
+      if (opts.path === '/publishProcessor/10') return PAGE_PROCESSORS;
+      if (opts.path === '/fileExtension') return EXTENSIONS;
+      throw new Error(`Unexpected: ${opts.path}`);
+    });
+    const resource = new PageLayoutResource(http);
+
+    const firstOptions = resource.options();
+    invalidateAllCaches();
+    const secondOptions = await resource.options();
+    failFirstSyntaxLookup(new Error('lookup down'));
+    await expect(firstOptions).rejects.toThrow('lookup down');
+
+    await expect(resource.options()).resolves.toEqual(secondOptions);
+    expect(syntaxLookups).toBe(2);
+  });
+
   it('surfaces a failed lookup instead of returning partial options', async () => {
     const http = { request: vi.fn().mockRejectedValue(new Error('down')) } as unknown as HttpClient;
 

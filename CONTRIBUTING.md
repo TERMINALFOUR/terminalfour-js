@@ -15,9 +15,11 @@ All contributions require a signed [CLA](./CLA.md).
 npm ci          # install dependencies
 npm run build   # compile ESM + CJS to dist/
 npm test        # run the vitest suite
+npm run lint    # run ESLint on src/, tests/ and eslint-rules/
+npm run test:coverage   # run the suite and check the coverage thresholds
 ```
 
-Both `npm run build` and `npm test` must pass before you open a merge request.
+`npm run build`, `npm run test:coverage` and `npm run lint` must all pass before you open a merge request. CI runs the same commands. Coverage thresholds live in `vitest.config.ts`; a change that lowers coverage below them fails, so add tests rather than lowering the numbers. The HTML report is written to `coverage/index.html`.
 
 ## Reporting a Bug or Proposing a Change
 
@@ -37,6 +39,10 @@ be agreed first.
 1. Keep each merge request to a single logical change.
 2. Add or update tests. Update the relevant file in `docs/` if behaviour changes.
 3. Match the existing code style. No unrelated reformatting or refactoring.
+   Comments in `src/` and `tests/` must be JSDoc (`/** ... */`). Put anything a
+   caller or maintainer needs to know on the symbol it describes, and let names
+   carry the rest. The linter rejects other comments, and `eslint-disable`
+   comments have no effect, so any exception is made in `eslint.config.mjs`.
 4. Explain what changed and why in the description.
 5. Disclose any new dependency and any AI assistance (see below).
 

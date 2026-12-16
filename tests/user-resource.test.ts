@@ -469,3 +469,216 @@ describe('UserResource custom fields', () => {
     expect(body.userExtensibleObjectDto.elements['Department#2:1']).toBe('Sales');
   });
 });
+
+describe('UserResource field mapping and validation', () => {
+  const USER_ID = 30;
+  const UNKNOWN_AUTH_LEVEL = 7;
+  const VALID_LEVELS = 'admin, power-user, moderator, contributor, visitor';
+  const rawUser = {
+    id: USER_ID, username: 'j.smith', firstName: 'Jane', lastName: 'Smith',
+    emailAddress: 'jane@example.com', userLevel: 2, defaultLanguage: 'en', enabled: true, groupUser: [],
+  };
+  const validCreateData = {
+    username: 'new.user', firstName: 'New', lastName: 'User', emailAddress: 'new@b.com', password: 'pass123',
+  };
+  let request: ReturnType<typeof vi.fn>;
+  let resource: UserResource;
+
+  const writeBodies = () => request.mock.calls
+    .filter(([call]) => call.method === 'PUT')
+    .map(([call]) => call.body as Record<string, unknown>);
+
+  const mockUserForSave = (raw: Record<string, unknown>) => {
+    request.mockResolvedValueOnce(raw).mockResolvedValue(undefined);
+  };
+
+  beforeEach(() => {
+    const http = mockHttpClient();
+    request = http.request as ReturnType<typeof vi.fn>;
+    resource = new UserResource(http);
+  });
+
+  describe('delete()', () => {
+    it('sends DELETE /user/{id}', async () => {
+      request.mockResolvedValueOnce(undefined);
+      await resource.delete(USER_ID);
+      expect(request).toHaveBeenCalledWith({ method: 'DELETE', path: `/user/${USER_ID}` });
+    });
+
+    it('propagates an API failure', async () => {
+      request.mockRejectedValueOnce(new Error('User not found'));
+      await expect(resource.delete(USER_ID)).rejects.toThrow('User not found');
+    });
+  });
+
+  describe('update() optional fields', () => {
+    it.each([
+      ['username', 'jane.s', 'username', 'jane.s'],
+      ['firstName', 'Janet', 'firstName', 'Janet'],
+      ['lastName', 'Smyth', 'lastName', 'Smyth'],
+      ['emailAddress', 'janet@example.com', 'emailAddress', 'janet@example.com'],
+      ['userLevel', 'power-user', 'userLevel', '40'],
+      ['defaultLanguage', 'ga', 'defaultLanguage', 'ga'],
+      ['enabled', false, 'enabled', false],
+      ['password', 'n3w-secret', 'password', 'n3w-secret'],
+    ] as const)('sends %s in the PUT body', async (option, value, bodyKey, expected) => {
+      mockUserForSave(rawUser);
+      await resource.update(USER_ID, { [option]: value });
+      expect(writeBodies()[0][bodyKey]).toBe(expected);
+    });
+
+    it('keeps unchanged fields from the fetched user', async () => {
+      mockUserForSave(rawUser);
+      await resource.update(USER_ID, { firstName: 'Janet' });
+      expect(writeBodies()[0]).toMatchObject({
+        username: 'j.smith', lastName: 'Smith', emailAddress: 'jane@example.com',
+        userLevel: '2', defaultLanguage: 'en', enabled: true, password: '',
+      });
+    });
+
+    it('throws for an unknown userLevel and sends no write', async () => {
+      request.mockResolvedValueOnce(rawUser);
+      await expect(resource.update(USER_ID, { userLevel: 'superadmin' }))
+        .rejects.toThrow(`Unknown user level "superadmin". Valid options: ${VALID_LEVELS}`);
+      expect(writeBodies()).toHaveLength(0);
+    });
+  });
+
+  describe('save() required fields', () => {
+    it.each([
+      ['username', 'Username is required'],
+      ['firstName', 'First name is required'],
+      ['lastName', 'Last name is required'],
+      ['emailAddress', 'Email address is required'],
+    ] as const)('throws when %s is blank and sends no write', async (field, message) => {
+      request.mockResolvedValueOnce(rawUser);
+      const user = await resource.get(USER_ID);
+      user[field] = '   ';
+      await expect(user.save()).rejects.toThrow(message);
+      expect(writeBodies()).toHaveLength(0);
+    });
+  });
+
+  describe('unknown auth levels from the server', () => {
+    it('list() reports an unmapped authLevel as unknown', async () => {
+      request.mockResolvedValueOnce({
+        userList: [{ id: 5, username: 'odd', firstName: 'O', lastName: 'D', authLevel: UNKNOWN_AUTH_LEVEL, emailAddress: 'o@d.com', enabled: true, accountLocked: false }],
+      });
+      const [user] = await resource.list();
+      expect(user.userLevel).toBe(`unknown (${UNKNOWN_AUTH_LEVEL})`);
+    });
+
+    it('save() refuses to write a user whose level is unmapped', async () => {
+      request.mockResolvedValueOnce({ ...rawUser, userLevel: UNKNOWN_AUTH_LEVEL });
+      const user = await resource.get(USER_ID);
+      expect(user.userLevel).toBe(`unknown (${UNKNOWN_AUTH_LEVEL})`);
+      await expect(user.save()).rejects.toThrow(`Unknown user level "unknown (${UNKNOWN_AUTH_LEVEL})". Valid options: ${VALID_LEVELS}`);
+      expect(writeBodies()).toHaveLength(0);
+    });
+  });
+
+  describe('get() defaults', () => {
+    it('returns no groups and English when groupUser and defaultLanguage are absent', async () => {
+      const { groupUser: _groups, defaultLanguage: _language, ...withoutOptional } = rawUser;
+      request.mockResolvedValueOnce(withoutOptional);
+      const user = await resource.get(USER_ID);
+      expect(user.groups).toEqual([]);
+      expect(user.defaultLanguage).toBe('en');
+    });
+  });
+
+  describe('authMethods mapping', () => {
+    it('get() ignores auth mapping entries with an unknown method id', async () => {
+      request.mockResolvedValueOnce({ ...rawUser, authenticationMappingList: [{ id: 3, enabled: true }, { id: 1, enabled: true }] });
+      const user = await resource.get(USER_ID);
+      expect(user.authMethods).toEqual({ local: true });
+    });
+
+    it('get() treats missing enabled flags as false and missing identifiers as empty', async () => {
+      request.mockResolvedValueOnce({
+        ...rawUser,
+        authenticationMappingList: [{ id: 1 }, { id: 2, identifier: 'ldap-id' }, { id: 4, enabled: true }],
+      });
+      const user = await resource.get(USER_ID);
+      expect(user.authMethods).toEqual({
+        local: false,
+        ldap: { enabled: false, identifier: 'ldap-id' },
+        saml: { enabled: true, identifier: '' },
+      });
+    });
+
+    it('save() omits methods set to false or disabled, and sends no identifier when it is empty', async () => {
+      mockUserForSave({ ...rawUser, authenticationMappingList: [{ id: 1, enabled: true }, { id: 2, identifier: 'ldap-id', enabled: true }] });
+      const user = await resource.get(USER_ID);
+      user.authMethods.local = false;
+      user.authMethods.ldap = { enabled: false, identifier: 'ldap-id' };
+      user.authMethods.cas = { enabled: true, identifier: '' };
+      await user.save();
+      expect(writeBodies()[0].authenticationMappingList).toEqual([{ id: '5' }]);
+    });
+  });
+
+  describe('custom field template', () => {
+    const CONTENT_TYPE_ID = 5;
+    const userWithElements = (elements: Record<string, unknown>) => ({
+      ...rawUser,
+      userExtensibleObjectDto: { contentTypeID: CONTENT_TYPE_ID, elements },
+    });
+
+    it('falls back to raw element names when the template fetch fails', async () => {
+      request.mockResolvedValueOnce(userWithElements({ 'Location#3:1': 'Dublin' })).mockRejectedValueOnce(new Error('Forbidden'));
+      const user = await resource.get(USER_ID);
+      expect(user.customFields).toEqual({ Location: 'Dublin' });
+      expect(request).toHaveBeenCalledWith({ method: 'GET', path: `/contenttype/${CONTENT_TYPE_ID}` });
+    });
+
+    it('uses the raw element name when the template element has no alias', async () => {
+      request.mockResolvedValueOnce(userWithElements({ 'Location#3:1': 'Dublin' }))
+        .mockResolvedValueOnce({ contentTypeElements: [{ id: 3, name: 'Location', type: 1 }] });
+      const user = await resource.get(USER_ID);
+      expect(user.customFields).toEqual({ Location: 'Dublin' });
+    });
+
+    it('skips element keys that are not in name#id:type form', async () => {
+      request.mockResolvedValueOnce(userWithElements({ malformed: 'x', 'Location#3:1': 'Dublin' }))
+        .mockResolvedValueOnce({ contentTypeElements: [] });
+      const user = await resource.get(USER_ID);
+      expect(user.customFields).toEqual({ Location: 'Dublin' });
+    });
+  });
+
+  describe('create() validation', () => {
+    it.each([
+      ['firstName', 'First name is required'],
+      ['lastName', 'Last name is required'],
+      ['emailAddress', 'Email address is required'],
+    ] as const)('throws when %s is blank and sends no request', async (field, message) => {
+      await expect(resource.create({ ...validCreateData, [field]: ' ' })).rejects.toThrow(message);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('throws for an unknown userLevel and sends no request', async () => {
+      await expect(resource.create({ ...validCreateData, userLevel: 'superadmin' }))
+        .rejects.toThrow(`Unknown user level "superadmin". Valid options: ${VALID_LEVELS}`);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('throws when the created user is missing from the user search', async () => {
+      request.mockResolvedValueOnce({ id: 0 }).mockResolvedValueOnce({
+        userList: [{ id: 12, username: 'someone.else', firstName: 'S', lastName: 'E', authLevel: 2, emailAddress: 's@e.com', enabled: true, accountLocked: false }],
+      });
+      await expect(resource.create(validCreateData)).rejects.toThrow('User "new.user" was created but could not be found');
+    });
+
+    it('sends the given level, language and enabled flag in the POST body', async () => {
+      request.mockResolvedValueOnce({ id: 0 })
+        .mockResolvedValueOnce({ userList: [{ id: 68, username: 'new.user', firstName: 'New', lastName: 'User', authLevel: 1, emailAddress: 'new@b.com', enabled: false, accountLocked: false }] })
+        .mockResolvedValueOnce({ ...rawUser, id: 68, username: 'new.user' });
+      await resource.create({ ...validCreateData, userLevel: 'moderator', defaultLanguage: 'ga', enabled: false });
+      expect(request.mock.calls[0][0]).toMatchObject({
+        method: 'POST', path: '/user',
+        body: { userLevel: '1', defaultLanguage: 'ga', enabled: false, password: 'pass123' },
+      });
+    });
+  });
+});

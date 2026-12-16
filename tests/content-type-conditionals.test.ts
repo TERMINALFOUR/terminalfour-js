@@ -6,8 +6,12 @@ import {
   RawConditional,
   buildRawConditionals,
   conditionalsDiffer,
+  createConditionalLookups,
+  rawConditionalsMatch,
   readConditionals,
+  resolveTemporaryElementIds,
 } from '../src/content-type-conditionals.js';
+import { HttpClient } from '../src/http-client.js';
 
 const ELEMENTS: ConditionalElement[] = [
   { id: 1, name: 'Name', type: 'Plain Text', listId: 0 },
@@ -175,6 +179,76 @@ describe('readConditionals', () => {
     expect(conditionals).toEqual([]);
     expect(baseline).toHaveLength(1);
   });
+
+  it.each([
+    ['a user condition with an unrecognised rule', rawUserCondition('ROLE', 'editor')],
+    ['an unrecognised condition type', rawElementCondition({ conditionType: 'DATE' })],
+  ])('records %s as a condition it cannot represent', async (_label, raw) => {
+    const { conditionals, baseline } = await readConditionals([raw], ELEMENTS, fakeLookups());
+    expect(conditionals).toEqual([]);
+    expect(baseline).toEqual([{ key: null, raw, friendly: undefined }]);
+  });
+
+  it('reads a list once for several conditions on the same list element', async () => {
+    const lookups = fakeLookups();
+    const smallCondition = rawElementCondition({ id: 22, conditionElement: 4, conditionValue: '100' });
+    const largeCondition = rawElementCondition({ id: 23, conditionElement: 4, conditionValue: '101' });
+    const { conditionals } = await readConditionals([smallCondition, largeCondition], ELEMENTS, lookups);
+    expect(conditionals.map((condition) => condition.if)).toEqual([
+      { element: 'Size', contains: 'Small' },
+      { element: 'Size', contains: 'Large' },
+    ]);
+    expect(lookups.listItems).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createConditionalLookups', () => {
+  it('reads list items in the given language and returns none for a list without items', async () => {
+    const request = vi.fn(async () => ({ id: 10, name: 'Sizes' }));
+    const lookups = createConditionalLookups({ request } as unknown as HttpClient, 'fr');
+    await expect(lookups.listItems(10)).resolves.toEqual([]);
+    expect(request).toHaveBeenCalledWith({ method: 'GET', path: '/list/10/fr?override=false' });
+  });
+});
+
+describe('rawConditionalsMatch', () => {
+  const written = (value: string, elementId = 6): RawConditional => ({
+    conditionType: 'ELEMENT', conditionRule: 'CONTAINS', conditionElement: 2, conditionValue: value, elements: [{ elementId }],
+  });
+
+  it.each([
+    ['an instance that stores none matches an empty write', undefined, [], true],
+    ['an instance that stores none does not match a write', undefined, [written('Foo')], false],
+    ['a different number of conditions does not match', [written('Foo')], [written('Foo'), written('Bar')], false],
+    ['a different value does not match', [written('Foo')], [written('Bar')], false],
+    ['condition IDs and order are ignored', [{ ...written('Bar'), id: 41 }, { ...written('Foo'), id: 40 }], [written('Foo'), written('Bar')], true],
+  ])('%s', (_label, stored, toWrite, expected) => {
+    expect(rawConditionalsMatch(stored, toWrite)).toBe(expected);
+  });
+});
+
+describe('resolveTemporaryElementIds', () => {
+  const TEMPORARY_SOURCE_ID = -5;
+  const TEMPORARY_TARGET_ID = -6;
+  const storedIds = new Map([[TEMPORARY_SOURCE_ID, 12], [TEMPORARY_TARGET_ID, 13]]);
+
+  it('replaces the temporary IDs of the condition element and the targets', () => {
+    const elementCondition: RawConditional = {
+      conditionType: 'ELEMENT', conditionRule: 'EMPTY', conditionElement: TEMPORARY_SOURCE_ID, elements: [{ elementId: TEMPORARY_TARGET_ID }, { elementId: 6 }],
+    };
+    const [resolved] = resolveTemporaryElementIds([elementCondition], storedIds);
+    expect(resolved.conditionElement).toBe(12);
+    expect(resolved.elements).toEqual([{ elementId: 13 }, { elementId: 6 }]);
+  });
+
+  it('resolves only the targets of a user condition, which has no condition element', () => {
+    const userCondition: RawConditional = {
+      conditionType: 'USER', conditionRule: 'TYPE', conditionValue: '1', elements: [{ elementId: TEMPORARY_TARGET_ID }],
+    };
+    const [resolved] = resolveTemporaryElementIds([userCondition], storedIds);
+    expect(resolved.conditionElement).toBeUndefined();
+    expect(resolved.elements).toEqual([{ elementId: 13 }]);
+  });
 });
 
 describe('buildRawConditionals preserving what was read', () => {
@@ -213,6 +287,15 @@ describe('buildRawConditionals preserving what was read', () => {
     const copies = JSON.parse(JSON.stringify(conditionals));
     const result = await buildRawConditionals(copies, baseline, ELEMENTS, lookups);
     expect(result.raw).toEqual(existing);
+  });
+
+  it('keeps the unresolvable name of a target when an unchanged condition is written back', async () => {
+    const lookups = fakeLookups();
+    const stored = rawElementCondition({ elements: [{ id: 26, elementId: 99 }] });
+    const { baseline, conditionals } = await readConditionals([stored], ELEMENTS, lookups);
+    const result = await buildRawConditionals(conditionals, baseline, ELEMENTS, lookups);
+    expect(result.raw).toEqual([stored]);
+    expect(result.conditionals[0].show).toEqual(['unknown (99)']);
   });
 
   it('drops a condition that was removed from the list', async () => {

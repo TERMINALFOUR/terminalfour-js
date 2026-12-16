@@ -334,6 +334,49 @@ describe('parseInstanceConfig', () => {
       expect(result.other).toEqual({ 'previewPublish.instantPublish.enabledChannels': ['1', 'abc'] });
     });
   });
+  describe('values that cannot be converted', () => {
+    it('reads a list option sent without a valueList as an empty list', () => {
+      const result = parseInstanceConfig([{ name: 'previewPublish.preGenerateCacheForChannels', type: 'multiChannel' }], []);
+      expect(result.preGenerateCacheForChannels).toEqual([]);
+    });
+
+    it('keeps a numeric list with a blank member under other', () => {
+      const result = parseInstanceConfig([{ name: 'previewPublish.instantPublish.enabledChannels', type: 'multiChannel', valueList: ['1', ' '] }], []);
+      expect(result.instantPublish.enabledChannels).toBeUndefined();
+      expect(result.other).toEqual({ 'previewPublish.instantPublish.enabledChannels': ['1', ' '] });
+    });
+
+    it('keeps a non-numeric integer option under other', () => {
+      const result = parseInstanceConfig([{ name: 'previewPublish.filenameMaxNumberChars', type: 'integer', value: 'unlimited' }], []);
+      expect(result.filenameMaxNumberChars).toBeUndefined();
+      expect(result.other).toEqual({ 'previewPublish.filenameMaxNumberChars': 'unlimited' });
+    });
+
+    it('keeps an option from an unknown configuration page under other', () => {
+      const result = parseInstanceConfig([{ name: 'searchConfig.indexing.enable', type: 'boolean', value: 'true' }], []);
+      expect(result.other).toEqual({ 'searchConfig.indexing.enable': 'true' });
+      expect(JSON.stringify({ ...result, other: {} })).not.toContain('indexing');
+    });
+
+    it('drops an option that has no value at all', () => {
+      const result = parseInstanceConfig([{ name: 'previewPublish.publish.retainFullFilenames', type: 'boolean' }], []);
+      expect(result.retainFullFilenames).toBeUndefined();
+      expect(result.other).toEqual({});
+    });
+
+    it('uses the lowest channel value when per-channel ignoreNamesOnPublish options are not lists', () => {
+      const result = parseInstanceConfig(
+        [
+          { name: 'previewPublish.ignoreNamesOnPublish-5', type: 'string', value: 'Footer' },
+          { name: 'previewPublish.ignoreNamesOnPublish-1', type: 'string', value: 'Sidebar' },
+        ],
+        [],
+      );
+      expect(result.ignoreNamesOnPublish).toBe('Sidebar');
+      expect(result.ignoreNamesOnPublishByChannel).toBeUndefined();
+    });
+  });
+
   it('returns a frozen object', () => {
     expect(Object.isFrozen(config)).toBe(true);
     expect(Object.isFrozen(config.instantPublish)).toBe(true);
@@ -371,6 +414,22 @@ describe('InstanceConfigLoader', () => {
     invalidateAllCaches();
     await loader.load();
     expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps a newer load cached when an older load fails after invalidateAllCaches()', async () => {
+    let failFirstLoad!: (error: Error) => void;
+    request.mockImplementationOnce(() => new Promise((_resolve, reject) => { failFirstLoad = reject; }));
+    const firstLoad = loader.load();
+    invalidateAllCaches();
+    const secondLoad = loader.load();
+    failFirstLoad(new Error('timed out'));
+
+    await expect(firstLoad).rejects.toThrow('timed out');
+    const secondConfig = await secondLoad;
+    const callsAfterSecondLoad = request.mock.calls.length;
+
+    await expect(loader.load()).resolves.toBe(secondConfig);
+    expect(request).toHaveBeenCalledTimes(callsAfterSecondLoad);
   });
 
   it('does not cache a failed load', async () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput, getCacheEpoch, createTemporaryId } from '../src/utils.js';
+import { Readable } from 'node:stream';
+import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput, getCacheEpoch, createTemporaryId, parseElementKey, deriveFilename, resolveFileToBlob, cacheSectionMirrorStatus, assertSectionNotMirroredCached } from '../src/utils.js';
 describe('resolveLanguage', () => {
   it('returns override when provided', () => {
     expect(resolveLanguage('fr', 'de')).toBe('fr');
@@ -147,6 +148,70 @@ describe('decodeHtmlEntities', () => {
   it('handles strings with no entities', () => {
     expect(decodeHtmlEntities('plain text')).toBe('plain text');
   });
+
+  it.each([
+    ['a hex entity', 'caf&#xe9;', 'café'],
+    ['an upper-case hex entity', '&#x41;BC', 'ABC'],
+    ['a decimal entity', '&#169; 2026', '© 2026'],
+  ])('decodes %s missing from the named-entity table', (_label, input, expected) => {
+    expect(decodeHtmlEntities(input)).toBe(expected);
+  });
+});
+
+describe('parseElementKey', () => {
+  it('splits a key into name, element id and type', () => {
+    expect(parseElementKey('Title#2:1')).toEqual({ name: 'Title', elementId: 2, type: 1 });
+  });
+
+  it.each(['Title', 'Title#2', 'Title#a:1', '#2:1'])('returns null for the malformed key %s', (key) => {
+    expect(parseElementKey(key)).toBeNull();
+  });
+});
+
+describe('deriveFilename', () => {
+  it.each([
+    ['a URL', 'https://example.com/files/report.pdf', 'report.pdf'],
+    ['a URL without a file name', 'https://example.com/', 'file'],
+    ['a URL that cannot be parsed', 'https://', 'file'],
+    ['a POSIX path', '/tmp/uploads/photo.jpg', 'photo.jpg'],
+    ['a Windows path', 'C:\\uploads\\photo.jpg', 'photo.jpg'],
+    ['a path ending in a separator', '/tmp/uploads/', 'file'],
+  ])('derives the name from %s', (_label, input, expected) => {
+    expect(deriveFilename(input)).toBe(expected);
+  });
+
+  it('returns file for a Blob', () => {
+    expect(deriveFilename(new Blob(['x']))).toBe('file');
+  });
+
+  it('returns file for a readable stream', () => {
+    expect(deriveFilename(Readable.from(['x']))).toBe('file');
+  });
+
+  it('prefers the explicit filename of a wrapped input', () => {
+    expect(deriveFilename({ file: '/tmp/a.txt', filename: 'renamed.txt' })).toBe('renamed.txt');
+  });
+
+  it('derives the name from the path of a wrapped input without a filename', () => {
+    expect(deriveFilename({ file: '/tmp/a.txt' })).toBe('a.txt');
+  });
+
+  it('returns file for a wrapped Blob without a filename', () => {
+    expect(deriveFilename({ file: new Blob(['x']) })).toBe('file');
+  });
+});
+
+describe('resolveFileToBlob', () => {
+  it('returns a Blob unchanged', async () => {
+    const blob = new Blob(['x']);
+    expect(await resolveFileToBlob(blob)).toBe(blob);
+  });
+
+  it('collects every chunk of a readable stream into one Blob', async () => {
+    const stream = Readable.from([Buffer.from('first '), Buffer.from('second')]);
+    const blob = await resolveFileToBlob(stream);
+    expect(await blob.text()).toBe('first second');
+  });
 });
 
 
@@ -176,6 +241,13 @@ describe('debugWarn', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it('includes the detail of a non-Error value', () => {
+    process.env.T4_DEBUG = '1';
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    debugWarn('lookup failed', 'timeout');
+    expect(spy).toHaveBeenCalledWith('[T4 SDK] lookup failed: timeout');
+  });
+
   it('does not log when T4_DEBUG is "0"', () => {
     process.env.T4_DEBUG = '0';
     const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -186,7 +258,7 @@ describe('debugWarn', () => {
 
 
 describe('TtlMap', () => {
-  // Import dynamically to avoid hoisting issues
+  /** Imported dynamically to avoid hoisting issues. */
   let TtlMap: typeof import('../src/utils.js').TtlMap;
 
   beforeAll(async () => {
@@ -378,6 +450,10 @@ describe('parseFileSize', () => {
     expect(parseFileSize('2 kb')).toBe(2048);
     expect(parseFileSize('5 Mb')).toBe(5 * 1024 * 1024);
   });
+
+  it.each(['large', '5 TB', '-2 KB', '.', '. MB'])('returns 0 for the unparseable size %s', (input) => {
+    expect(parseFileSize(input)).toBe(0);
+  });
 });
 
 describe('group mapping helpers', () => {
@@ -541,9 +617,11 @@ describe('parseDuplicatedSectionId', () => {
     expect(() => parseDuplicatedSectionId(undefined)).toThrow(/did not report success/);
   });
 
+  it('includes a non-string body in the failure detail', () => {
+    expect(() => parseDuplicatedSectionId(8822)).toThrow(/Server detail: 8822$/);
+  });
+
   it('requires the marker on the LAST non-empty line, not just anywhere (issue 11)', () => {
-    // A content path/name containing the marker text must NOT be a false positive
-    // when the real terminal line is an error.
     const body = [
       'Home>>A section named DUPLICATE_BRANCH_SUCCESS',
       'ERROR: destination is invalid',
@@ -568,6 +646,22 @@ describe('parseDuplicatedSectionId', () => {
   });
 });
 
+describe('cacheSectionMirrorStatus', () => {
+  const SECTION_ID = 4521;
+  const SOURCE_SECTION_ID = 900;
+
+  it('does not let a status fetched before invalidateAllCaches() replace a newer one', async () => {
+    const client = { request: vi.fn() };
+    const epochBeforeClear = getCacheEpoch();
+    invalidateAllCaches();
+    cacheSectionMirrorStatus(client, SECTION_ID, { mirrorOf: 0 });
+    cacheSectionMirrorStatus(client, SECTION_ID, { mirrorOf: SOURCE_SECTION_ID }, epochBeforeClear);
+
+    await expect(assertSectionNotMirroredCached(client, SECTION_ID, 'en')).resolves.toBeUndefined();
+    expect(client.request).not.toHaveBeenCalled();
+  });
+});
+
 describe('defaultMaxSizeForType', () => {
   it('returns 240 for Plain Text (type 1)', () => {
     expect(defaultMaxSizeForType(1)).toBe(240);
@@ -586,10 +680,10 @@ describe('defaultMaxSizeForType', () => {
   });
 
   it('falls back to 80 for every other type', () => {
-    expect(defaultMaxSizeForType(5)).toBe(80);   // Date
-    expect(defaultMaxSizeForType(7)).toBe(80);   // Select Box
-    expect(defaultMaxSizeForType(13)).toBe(80);  // Whole Number
-    expect(defaultMaxSizeForType(19)).toBe(80);  // Repeater
+    expect(defaultMaxSizeForType(5)).toBe(80);
+    expect(defaultMaxSizeForType(7)).toBe(80);
+    expect(defaultMaxSizeForType(13)).toBe(80);
+    expect(defaultMaxSizeForType(19)).toBe(80);
   });
 
   it('falls back to 80 for an unknown type id', () => {

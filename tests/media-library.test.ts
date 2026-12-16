@@ -172,12 +172,36 @@ describe('MediaLibrary', () => {
       expect(tree).toEqual({ id: 2, name: 'Media Library' });
     });
 
+    it('returns the top category without children when the tree request returns no nodes', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.path === '/config/mediaLibrary.section') return { name: 'mediaLibrary.section', type: 'section', value: '2' };
+        if (opts.path.includes('/subsections')) return { children: [{ id: 3, name: 'Categorised' }] };
+        if (opts.method === 'POST' && opts.path === '/mediacategory') return [];
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+
+      const tree = await library.tree();
+
+      expect(tree).toEqual({ id: 3, name: 'Categorised' });
+    });
+
+    it('sends the requested depth as recursionDepth', async () => {
+      const REQUESTED_DEPTH = 2;
+      setupTreeMocks();
+
+      await library.tree({ depth: REQUESTED_DEPTH });
+
+      const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => (c[0] as { method: string; path: string }).method === 'POST' && (c[0] as { path: string }).path === '/mediacategory',
+      );
+      expect((postCall![0] as { body: Record<string, unknown> }).body.recursionDepth).toBe(REQUESTED_DEPTH);
+    });
+
     it('omits children key on leaf nodes', async () => {
       setupTreeMocks();
 
       const tree = await library.tree();
 
-      // Parallax Images has no children
       const parallax = tree.children![0].children![0].children![0];
       expect(parallax.name).toBe('Parallax Images');
       expect(parallax.children).toBeUndefined();
@@ -189,8 +213,7 @@ describe('MediaLibrary', () => {
       const tree = await library.tree();
 
       expect(Object.keys(tree)).toEqual(['id', 'name', 'children']);
-      // Leaf node should only have id and name
-      const leaf = tree.children![1]; // Test & Delete
+      const leaf = tree.children![1];
       expect(Object.keys(leaf)).toEqual(['id', 'name']);
     });
   });

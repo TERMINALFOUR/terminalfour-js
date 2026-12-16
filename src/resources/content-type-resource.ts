@@ -13,7 +13,6 @@ import {
   conditionalsDiffer,
   createConditionalLookups,
   dropRemovedElements,
-  hasTemporaryElementIds,
   rawConditionalsMatch,
   readConditionals,
   resolveTemporaryElementIds,
@@ -316,6 +315,7 @@ function mapContentTypeSummary(raw: ApiContentType): ContentTypeSummary {
 
 /**
  * Maps a raw API content type response to a ContentTypeData object.
+ * Each field carries its element id as a non-enumerable `_elementId`, which save() uses to match fields to raw elements.
  */
 function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, editorMap?: Map<number, string>): { data: ContentTypeData; rawData: ApiContentType } {
   const fieldsRecord: Record<string, ContentTypeFieldDef> = {};
@@ -351,7 +351,6 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
       }
     }
 
-    // Store element ID as non-enumerable for internal matching on save
     Object.defineProperty(field, '_elementId', { value: el.id, enumerable: false, writable: true, configurable: true });
 
     fieldsRecord[friendlyName] = field;
@@ -935,13 +934,11 @@ export class ContentType implements ContentTypeData {
       create: async (createData: CreateLayoutData) => {
         assertRequired(createData.name, 'Layout name');
 
-        // Check name uniqueness
         const existing = await fetchLayouts();
         if (existing.some((l) => l.name === createData.name)) {
           throw new Error(`Layout "${createData.name}" already exists on this content type`);
         }
 
-        // Fetch layout content type elements for dynamic key resolution
         const layoutElements = await getLayoutElements();
         const layoutCtId = await getLayoutContentTypeId();
         const nameEl = findLayoutElement(layoutElements, 'name');
@@ -1008,6 +1005,10 @@ export class ContentType implements ContentTypeData {
    *
    * The `type` must be a valid element type name (e.g. 'Plain Text', 'HTML', 'Select Box', 'Repeater').
    * Use `t4.contentTypes.get(id)` to see existing field types for reference.
+   *
+   * The new raw element matches what the T4 browser UI sends:
+   * - It gets a temporary negative id, which is the API convention for new items.
+   * - Its `type` is sent as a string id and it includes `contentTypeID`.
    */
   async addField(data: {
     name: string;
@@ -1029,7 +1030,6 @@ export class ContentType implements ContentTypeData {
 
     await this._validationRules.assertElement(data);
 
-    // Resolve type name to ID via GET /type/
     const types = await this._httpClient.request<Array<{ id: number; name: string; listType: boolean }>>({
       method: 'GET',
       path: '/type/',
@@ -1040,12 +1040,10 @@ export class ContentType implements ContentTypeData {
       throw new Error(`Unknown element type "${data.type}". Valid options: ${valid}`);
     }
 
-    // Validate listId for list-based types
     if (typeMatch.listType && !data.listId) {
       throw new Error(`Field "${data.name}" is type "${data.type}" which requires a listId`);
     }
 
-    // Validate repeater config
     const isRepeater = typeMatch.name.toLowerCase() === 'repeater';
     if (isRepeater && !data.repeater) {
       throw new Error(`Field "${data.name}" is type "Repeater" which requires a repeater configuration (contentTypeId)`);
@@ -1057,7 +1055,6 @@ export class ContentType implements ContentTypeData {
       assertRepeaterLayoutProvided('Field', data.name, data.repeater);
     }
 
-    // Validate editor option (only valid for HTML elements)
     const isHtml = typeMatch.name === 'HTML';
     let resolvedEditorId: number | undefined;
     if (data.editor !== undefined) {
@@ -1080,18 +1077,14 @@ export class ContentType implements ContentTypeData {
       await assertRepeaterLayoutsExist(this._httpClient, [{ fieldName: data.name, repeater: data.repeater }]);
     }
 
-    // Generate a negative random ID for the new element (API convention for new items)
     const newElementId = createTemporaryId(this._elementIdsInUse());
 
-    // Determine the next sequence number
     const existingElements = this._rawData.contentTypeElements ?? [];
     const maxSequence = existingElements.reduce((max, el) => {
       const seq = (el as unknown as Record<string, unknown>).sequence as number | undefined;
       return seq !== undefined && seq > max ? seq : max;
     }, 0);
 
-    // Add to the raw elements array so save() picks it up.
-    // New elements use string type IDs and include contentTypeID (matching browser behaviour).
     const newRawElement: Record<string, unknown> = {
       id: newElementId,
       name: data.name,
@@ -1104,7 +1097,6 @@ export class ContentType implements ContentTypeData {
       sequence: maxSequence + 1,
     };
 
-    // Add repeater configuration if applicable
     if (isRepeater && data.repeater) {
       const maxRepeats = data.repeater.maxRepeats ?? 100;
       newRawElement.contentTypeElementConfiguration = {
@@ -1118,14 +1110,12 @@ export class ContentType implements ContentTypeData {
       newRawElement.listId = data.listId ?? 0;
     }
 
-    // Add HTML editor configuration if applicable
     if (isHtml && resolvedEditorId !== undefined) {
       newRawElement.contentTypeElementConfiguration = { editorID: resolvedEditorId };
     }
 
     existingElements.push(newRawElement as unknown as ApiContentTypeElement);
 
-    // Add to the friendly fields record
     const field: ContentTypeFieldDef = {
       name: data.name,
       description: data.description ?? '',
@@ -1181,7 +1171,6 @@ export class ContentType implements ContentTypeData {
 
     const ids = new Set<number>();
 
-    // Section Meta Data content type
     try {
       const config = await this._httpClient.request<{ name: string; type: string; value: string }>({
         method: 'GET',
@@ -1193,7 +1182,6 @@ export class ContentType implements ContentTypeData {
       debugWarn('Failed to resolve Section Meta Data content type ID', error);
     }
 
-    // Extended User content type
     try {
       const credentials = await this._httpClient.request<{ userExtensibleObjectID?: number | null }>({
         method: 'GET',
@@ -1287,6 +1275,14 @@ export class ContentType implements ContentTypeData {
    * resolving (issue #37 — content type writes propagate with a short delay).
    * Pass `{ wait: false }` to resolve as soon as the PUT returns, or
    * `{ waitTimeout }` to adjust the ceiling (default 10s).
+   *
+   * - If the PUT fails, the stored state this object compares against is left as it was, so `save()`
+   *   can be retried with the same edits.
+   * - Removing or renaming an element of a system content type throws before anything is sent.
+   * - A field `editor` of `null` removes the element's HTML editor configuration.
+   * - When several fields are marked `useAsFilename`, the last one wins and the others are cleared.
+   * - After the PUT, all caches are invalidated because cached definitions and type maps are now stale.
+   *   The settle wait runs after that, so it reads fresh data.
    */
   async save(options?: WaitOption): Promise<void> {
     assertRequired(this.name, 'Content type name');
@@ -1294,19 +1290,12 @@ export class ContentType implements ContentTypeData {
     assertFieldOptionsMatchFieldTypes(this.fields);
     await this._validationRules.assertContentType(this, Object.values(this.fields));
 
-    // Capture what's changing BEFORE _rawData is overwritten, so the post-write
-    // settle poll knows what to confirm is readable.
     const settlePredicate = this._buildSettlePredicate();
 
     const authLevel = String(AUTH_LEVEL_REVERSE[this.minUserLevel] ?? this._rawData.minAuthLevel ?? 2);
 
-    // Sync field changes back to raw contentTypeElements
-    // Work on a copy: the aliases and other values synced below belong to this write only, so a
-    // failed PUT leaves the stored state intact for a retry.
     let rawElements = structuredClone((this._rawData.contentTypeElements ?? []) as Array<ApiContentTypeElement>);
 
-    // Block element removal/renaming on system content types (except the two
-    // exempt types). Runs before any mutation so nothing is persisted on failure.
     await this._guardSystemContentTypeElementChanges(rawElements);
 
     const renamedElements = this._renamedElements();
@@ -1315,7 +1304,6 @@ export class ContentType implements ContentTypeData {
     const storedElementIdsBeforeSave = this._storedElementIds();
     const retiredUnconfirmedNames = this._retiredUnconfirmedElementNames();
 
-    // Remove elements that were deleted via removeField()
     if (this._removedElementIds.size > 0) {
       rawElements = rawElements.filter((el) => !this._removedElementIds.has(el.id as number));
     }
@@ -1338,17 +1326,14 @@ export class ContentType implements ContentTypeData {
         rawEl.compulsory = field.required;
         rawEl.shown = field.shown;
 
-        // Sync repeater config min/max if present (only for Repeater elements)
         if (field.config && rawEl.contentTypeElementConfiguration && field.type === 'Repeater') {
           const cfg = rawEl.contentTypeElementConfiguration as Record<string, unknown>;
           cfg.minRepeats = field.config.minRepeats;
           cfg.maxRepeats = field.config.maxRepeats;
         }
 
-        // Sync HTML editor if changed
         if (field.type === 'HTML' && field.editor !== undefined) {
           if (field.editor === null) {
-            // Explicitly remove the editor configuration
             delete rawEl.contentTypeElementConfiguration;
           } else {
             editorFieldsToSync.push({ field, rawEl });
@@ -1357,7 +1342,6 @@ export class ContentType implements ContentTypeData {
       }
     }
 
-    // Resolve HTML editor names to IDs for any fields that need syncing
     if (editorFieldsToSync.length > 0) {
       const editors = await this._httpClient.request<Array<{ id: number; name: string }>>({
         method: 'GET',
@@ -1389,16 +1373,13 @@ export class ContentType implements ContentTypeData {
       updated.conditionals = conditionalsWrite.raw;
     }
 
-    // Resolve useAsFilename → elementIdforFilename
     const filenameFields = Object.values(this.fields).filter((f) => f.useAsFilename);
     if (filenameFields.length > 0) {
-      // Last one wins — use the last field marked as useAsFilename
       const chosen = filenameFields[filenameFields.length - 1];
       const elementId = (chosen as unknown as { _elementId?: number })._elementId;
       if (elementId !== undefined) {
         updated.elementIdforFilename = elementId;
       }
-      // Clear all others
       for (const f of Object.values(this.fields)) {
         f.useAsFilename = f === chosen;
       }
@@ -1410,12 +1391,8 @@ export class ContentType implements ContentTypeData {
       body: updated,
     });
 
-    // The content type definition changed, so any cached copy (content type
-    // templates/definitions, element type maps, etc.) is now stale. Invalidate
-    // all caches via the global epoch so subsequent reads re-fetch.
     invalidateAllCaches();
 
-    // Update raw data for next save
     this._rawData = updated as unknown as ApiContentType;
     this._conditionalsBaseline = conditionalsWrite.baseline;
     conditionalsWrite.links.commit();
@@ -1429,8 +1406,6 @@ export class ContentType implements ContentTypeData {
     });
     this._removedElementIds.clear();
     this._removedElementNames.clear();
-    // Wait until the write is readable from the server (issue #37). Runs after
-    // the cache invalidation so the poll reads fresh data.
     const settled = await waitForContentTypeReadable(
       this._httpClient,
       this.id,
@@ -1741,7 +1716,6 @@ export class ContentTypeResource {
 
   /** Resolves listName for all fields that have a non-zero listId. */
   private async resolveListNames(contentTypes: ContentTypeData[]): Promise<void> {
-    // Collect unique list IDs across all content types
     const listIds = new Set<number>();
     for (const ct of contentTypes) {
       for (const f of Object.values(ct.fields)) {
@@ -1750,7 +1724,6 @@ export class ContentTypeResource {
     }
     if (listIds.size === 0) return;
 
-    // Fetch each list and build a name map
     const listNameMap = new Map<number, string>();
     await Promise.all(
       Array.from(listIds).map(async (id) => {
@@ -1766,7 +1739,6 @@ export class ContentTypeResource {
       }),
     );
 
-    // Apply names to fields
     for (const ct of contentTypes) {
       for (const f of Object.values(ct.fields)) {
         if (f.listId) {
@@ -1820,6 +1792,10 @@ export class ContentTypeResource {
   /**
    * Updates a content type's properties (immutable pattern).
    * Fetches existing, merges changes, PUTs full body.
+   *
+   * In `updateFields`, a rename (`newName`) is applied after the other changes, and the returned
+   * content type's `fields` are keyed by the new name. Renaming an element of a system content type
+   * throws, as it does with `save()`.
    */
   async update(id: number, data: UpdateContentTypeData, options?: WaitOption): Promise<ContentType> {
     assertUpdateOptionsKnown(data);
@@ -1839,9 +1815,6 @@ export class ContentTypeResource {
           throw new Error(`Cannot update field "${change.name}" because it does not exist on content type "${ct.name}".`);
         }
         applyFieldChange(field, change);
-        // Rename last: save() detects the change against the element's _elementId
-        // link and applies the system content type rename guard. Re-key the
-        // fields record so the returned model is addressable by the new name.
         if (change.newName !== undefined && change.newName !== change.name) {
           field.name = change.newName;
           ct.fields[change.newName] = field;
@@ -1869,6 +1842,8 @@ export class ContentTypeResource {
    * System content types (`type === 30`) are managed by T4 and back core
    * features; deleting one can break the instance, so this is blocked with a
    * clear error. There is no override.
+   *
+   * After the delete, all caches are invalidated so stale definitions and templates aren't served.
    */
   async delete(id: number): Promise<void> {
     const raw = await this.httpClient.request<ApiContentType>({
@@ -1889,8 +1864,6 @@ export class ContentTypeResource {
       path: `/contenttype/${id}`,
     });
 
-    // A deleted content type may be cached; invalidate all caches so stale
-    // definitions/templates aren't served after the delete.
     invalidateAllCaches();
   }
 
@@ -1906,6 +1879,12 @@ export class ContentTypeResource {
    * suffixed name is validated again via
    * `ValidationRules.assertContentTypeName`. The existing-names fetch is not
    * error-swallowed: if names cannot be read, uniqueness cannot be guaranteed.
+   *
+   * - A `Name` element is always added as the first element. It is used as the
+   *   filename unless another element sets `useAsFilename`.
+   * - All caches are invalidated after the POST, because a new content type may affect cached lookups.
+   * - Without conditionals, it waits until the new content type and the given element names are
+   *   readable from the server before resolving.
    */
   async create(data: {
     name: string;
@@ -1941,7 +1920,6 @@ export class ContentTypeResource {
     }
     assertGroupsValid(data.primaryGroup ?? 0, data.sharedGroups);
 
-    // Validate useAsFilename constraints
     const filenameElements = data.elements.filter((el) => el.useAsFilename);
     if (filenameElements.length > 1) {
       throw new Error('Only one element can be used as filename');
@@ -1955,7 +1933,6 @@ export class ContentTypeResource {
     const typeMap = await this.getTypeMap();
     const reverseTypeMap = new Map(Array.from(typeMap.entries()).map(([id, name]) => [name.toLowerCase(), id]));
 
-    // Fetch raw types to get listType flag for validation
     const rawTypes = await this.httpClient.request<Array<{ id: number; name: string; listType: boolean }>>({
       method: 'GET',
       path: '/type/',
@@ -1964,7 +1941,6 @@ export class ContentTypeResource {
 
     const plainTextId = reverseTypeMap.get('plain text') ?? 1;
 
-    // Build elements array — Name element is always first
     const contentTypeElements: Array<Record<string, unknown>> = [
       {
         id: 1,
@@ -1982,7 +1958,6 @@ export class ContentTypeResource {
 
     const conditionalElements: ConditionalElement[] = [{ id: 1, name: 'Name', type: 'Plain Text', listId: 0 }];
 
-    // Default: Name element is used for filename
     let elementIdForFilename = 1;
     let editorMapForCreate: Map<string, { id: number; name: string }> | null = null;
     const repeaterLayoutChecks: RepeaterLayoutCheck[] = [];
@@ -1995,12 +1970,10 @@ export class ContentTypeResource {
         throw new Error(`Unknown element type "${el.type}". Valid options: ${valid}`);
       }
 
-      // Validate listId for list-based types
       if (listTypeNames.has(el.type.toLowerCase()) && !el.listId) {
         throw new Error(`Element "${el.name}" is type "${el.type}" which requires a listId`);
       }
 
-      // Validate repeater config
       const isRepeater = el.type.toLowerCase() === 'repeater';
       if (isRepeater && !el.repeater) {
         throw new Error(`Element "${el.name}" is type "Repeater" which requires a repeater configuration (contentTypeId)`);
@@ -2013,7 +1986,6 @@ export class ContentTypeResource {
         repeaterLayoutChecks.push({ fieldName: el.name, repeater: el.repeater });
       }
 
-      // Validate editor option (only valid for HTML elements)
       const isHtml = el.type.toLowerCase() === 'html';
       if (el.editor !== undefined && !isHtml) {
         throw new Error(`Element "${el.name}" is type "${el.type}" — editor is only valid for HTML elements`);
@@ -2033,7 +2005,6 @@ export class ContentTypeResource {
         sequence: i + 2,
       };
 
-      // Add repeater configuration if applicable
       if (isRepeater && el.repeater) {
         const maxRepeats = el.repeater.maxRepeats ?? 100;
         elDef.contentTypeElementConfiguration = {
@@ -2045,7 +2016,6 @@ export class ContentTypeResource {
         };
       }
 
-      // Add HTML editor configuration if applicable
       if (isHtml && el.editor) {
         if (!editorMapForCreate) {
           const editors = await this.httpClient.request<Array<{ id: number; name: string }>>({
@@ -2101,7 +2071,6 @@ export class ContentTypeResource {
       },
     });
 
-    // New content type may affect cached lookups; invalidate for consistency.
     invalidateAllCaches();
 
     const expectedNames = data.elements.map((el) => el.name);
@@ -2110,9 +2079,6 @@ export class ContentTypeResource {
       const createdRaw = await this.readCreatedWithConditionals(raw.id, uniqueName, expectedNames, conditionals, temporaryNames, options);
       return this.buildContentType(createdRaw, typeMap, editorMap);
     }
-    // Wait until the new content type (with its elements) is readable from the
-    // server before resolving (issue #37). Confirm the user-supplied element
-    // names are present in a fresh read.
     await waitForContentTypeReadable(
       this.httpClient,
       raw.id,

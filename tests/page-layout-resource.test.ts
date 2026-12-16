@@ -373,11 +373,6 @@ describe('PageLayoutResource', () => {
   });
 });
 
-/**
- * Instance-resolved processor, syntax and file extension (issues #56, #57).
- * IDs deliberately avoid the old hardcoded defaults (syntax 3, processor 15)
- * so a passing test proves the value came from the instance lookup.
- */
 describe('PageLayoutResource instance lookups (#56, #57)', () => {
   type Call = { method: string; path: string; body?: Record<string, unknown> };
 
@@ -389,7 +384,12 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
     syntaxDelayMs?: number;
   }
 
+  /**
+   * Syntax IDs that differ from any hardcoded default (the SDK once used syntax 3 and processor 15),
+   * so a passing test proves the value came from the instance lookup.
+   */
   const DEFAULT_SYNTAX = [{ id: 7, name: 'HTML/XML' }, { id: 8, name: 'Javascript' }];
+  /** Processor IDs that differ from any hardcoded default, for the same reason as `DEFAULT_SYNTAX`. */
   const DEFAULT_PROCESSORS = [
     { id: 21, name: 'T4 Tag Page' },
     { id: 42, name: 'Handlebars Page' },
@@ -634,6 +634,22 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
       expect(find('PUT')).toBeUndefined();
     });
 
+    it.each([
+      ['description', 'Landing pages'],
+      ['headerCode', '<html><body>'],
+      ['footerCode', '</body></html>'],
+    ] as const)('should send %s from update() in the PUT body', async (option, value) => {
+      route();
+      await resource.update(5, { [option]: value });
+      expect(find('PUT', '/pageLayout/5')!.body![option]).toBe(value);
+    });
+
+    it('should keep stored header and footer code when update() does not pass them', async () => {
+      route({ layout: { headerCode: '<header>', footerCode: '<footer>' } });
+      await resource.update(5, { name: 'Renamed' });
+      expect(find('PUT', '/pageLayout/5')!.body).toMatchObject({ name: 'Renamed', headerCode: '<header>', footerCode: '<footer>' });
+    });
+
     it('should treat saved values as the new baseline', async () => {
       route();
       const layout = await resource.get(5);
@@ -649,6 +665,20 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
       expect(body.layoutProcessor).toBe('42');
       expect(body.fileExtension).toBe('html');
       expect(countPath('/fileExtension')).toBe(0);
+    });
+  });
+
+  describe('delete()', () => {
+    it('should send DELETE /pageLayout/{id} and make no lookups', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+      await resource.delete(5);
+      expect(http.request).toHaveBeenCalledTimes(1);
+      expect(http.request).toHaveBeenCalledWith({ method: 'DELETE', path: '/pageLayout/5' });
+    });
+
+    it('should propagate an API failure', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Page layout is in use'));
+      await expect(resource.delete(5)).rejects.toThrow('Page layout is in use');
     });
   });
 

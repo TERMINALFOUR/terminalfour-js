@@ -84,6 +84,12 @@ export class ContentResource {
   private readonly cache: ContentCache;
   private readonly loadContentItem: ContentItemLoader;
 
+  /**
+   * `T4Client` passes in a shared `cache` so the element `TypeRegistry` and
+   * content type templates survive across sections during a traversal. When
+   * constructed standalone (for example in tests), the resource falls back to
+   * a private cache.
+   */
   constructor(
     httpClient: HttpClient,
     sectionId: number,
@@ -94,10 +100,6 @@ export class ContentResource {
     this.httpClient = httpClient;
     this.sectionId = sectionId;
     this.defaultLanguage = defaultLanguage;
-    // A shared cache is threaded in by T4Client so the element TypeRegistry and
-    // content type templates survive across sections during a traversal. When
-    // constructed standalone (e.g. in tests), fall back to a private cache so
-    // behaviour is unchanged.
     this.cache = cache ?? new ContentCache(httpClient, defaultLanguage, mediaCreateFn);
     this.loadContentItem = (loadSectionId, contentId, language) =>
       new ContentResource(httpClient, loadSectionId, defaultLanguage, mediaCreateFn, this.cache).get(contentId, { language });
@@ -111,16 +113,22 @@ export class ContentResource {
     return this.cache.typeRegistry;
   }
 
+  /**
+   * Returns the section template for a content type, with `alias`, `listId`
+   * and `contentTypeElementConfiguration` merged in from the full content type
+   * definition.
+   *
+   * The section template (channels and so on) is section-specific, while the
+   * content type definition (alias, listId, repeater config) is instance-wide.
+   * Each is fetched through its own shared cache, so revisiting a section or
+   * reusing a content type across sections avoids a re-fetch.
+   */
   private async getTemplate(contentTypeId: number): Promise<NewContentTemplate> {
     const sectionKey = `${contentTypeId}:${this.sectionId}`;
     const cached = this.cache.sectionTemplates.get(sectionKey) as NewContentTemplate | undefined;
     if (cached) return cached;
     const requestEpoch = getCacheEpoch();
 
-    // The section template (channels etc.) is section-specific; the content type
-    // definition (alias, listId, repeater config) is instance-wide. Fetch each
-    // through its own shared cache so revisiting a section, or reusing a content
-    // type across sections, avoids re-fetching.
     const [template, rawContentType] = await Promise.all([
       this.httpClient.request<NewContentTemplate>({
         method: 'GET',
@@ -129,7 +137,6 @@ export class ContentResource {
       this.getContentTypeDefinition(contentTypeId),
     ]);
 
-    // Merge alias and contentTypeElementConfiguration from the full content type
     for (const templateEl of template.contentType.contentTypeElements) {
       const rawEl = rawContentType.contentTypeElements.find(
         (e) => e.name === templateEl.name,
@@ -164,6 +171,9 @@ export class ContentResource {
   /**
    * Builds the T4 elements map from developer-friendly field names and values.
    * Resolves list values, dates, repeaters, etc. automatically.
+   *
+   * Delegates to the shared implementation on `ElementResolver` so this path
+   * and `ContentItem.save()` resolve fields (repeaters included) identically.
    */
   private async buildElements(
     fields: Record<string, unknown>,
@@ -172,8 +182,6 @@ export class ContentResource {
     language: string,
     context?: ResolveContext,
   ): Promise<Record<string, unknown>> {
-    // Delegates to the shared implementation on ElementResolver so this path
-    // and ContentItem.save() resolve fields (repeaters included) identically.
     return this.resolver.buildElements(fields, elements, name, language, this.sectionId, context);
   }
 

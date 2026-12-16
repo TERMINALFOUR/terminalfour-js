@@ -37,6 +37,17 @@ describe('resolveRetryConfig', () => {
     expect(resolved.respectRetryAfter).toBe(true);
   });
 
+  it('keeps the default maxRetries when a partial omits it', () => {
+    const resolved = resolveRetryConfig({ retryOn: [503], maxDelayMs: 2000, respectRetryAfter: false });
+    expect(resolved).toEqual({
+      maxRetries: DEFAULT_RETRY_CONFIG.maxRetries,
+      retryOn: [503],
+      baseDelayMs: DEFAULT_RETRY_CONFIG.baseDelayMs,
+      maxDelayMs: 2000,
+      respectRetryAfter: false,
+    });
+  });
+
   it('honours an explicit maxRetries: 0 as disabled', () => {
     expect(resolveRetryConfig({ maxRetries: 0 }).maxRetries).toBe(0);
   });
@@ -44,15 +55,13 @@ describe('resolveRetryConfig', () => {
 
 describe('computeBackoff (full jitter)', () => {
   it('returns a value in [0, base*2^attempt] below the cap', () => {
-    // random=1 would give the full window; floor keeps it < window.
     expect(computeBackoff(0, 500, 10_000, () => 0)).toBe(0);
-    expect(computeBackoff(0, 500, 10_000, () => 0.998)).toBe(499);  // window 500
-    expect(computeBackoff(1, 500, 10_000, () => 0.999)).toBe(999);  // window 1000
-    expect(computeBackoff(2, 500, 10_000, () => 0.999)).toBe(1998); // window 2000
+    expect(computeBackoff(0, 500, 10_000, () => 0.998)).toBe(499);
+    expect(computeBackoff(1, 500, 10_000, () => 0.999)).toBe(999);
+    expect(computeBackoff(2, 500, 10_000, () => 0.999)).toBe(1998);
   });
 
   it('clamps the window to maxDelayMs', () => {
-    // base*2^5 = 16000, capped to 10000; random=0.5 -> 5000
     expect(computeBackoff(5, 500, 10_000, () => 0.5)).toBe(5000);
   });
 });
@@ -65,7 +74,7 @@ describe('parseRetryAfter', () => {
 
   it('parses an HTTP-date relative to now', () => {
     const now = Date.parse('2026-10-22T07:28:00Z');
-    expect(parseRetryAfter('Wed, 21 Oct 2026 07:28:00 GMT', now)).toBe(0); // in the past -> 0
+    expect(parseRetryAfter('Wed, 21 Oct 2026 07:28:00 GMT', now)).toBe(0);
     expect(parseRetryAfter('Thu, 22 Oct 2026 07:28:30 GMT', now)).toBe(30_000);
   });
 

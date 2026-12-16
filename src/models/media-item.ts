@@ -183,6 +183,9 @@ export class MediaItem {
    *
    * Uses multipart POST to /media/category/{categoryId}/{language}/{mediaId}.
    * If `file` is set, the media file is replaced. `file` is cleared after saving.
+   * A replacement always sends `file`, `fileName` and a bumped version, for binary and
+   * non-binary media alike. The media type and syntax type are recalculated from the new
+   * file's extension; if the media type lookup fails, the current media type is kept.
    * The text of non-binary media is sent only when `content` was changed since it was
    * last read, because the server keeps the stored text when `text` is omitted.
    * The server assigns the new version itself on every save; the version sent is ignored.
@@ -203,7 +206,6 @@ export class MediaItem {
     }
     const sent = this.captureSentState();
 
-    // Build the elements JSON with only user-editable fields
     const elementsObj: Record<string, unknown> = {};
     for (const [friendlyName, value] of Object.entries(sent.fields)) {
       const rawKey = this._fieldKeyMap.get(friendlyName.toLowerCase());
@@ -216,12 +218,10 @@ export class MediaItem {
     let newMediaTypeId = sent.mediaTypeId;
     let newSyntaxType = sent.syntaxType ? (SYNTAX_TYPE_REVERSE[sent.syntaxType] ?? 0) : 0;
 
-    // If replacing the file, resolve it and recalculate media type + syntax
     if (hasFileReplacement) {
       resolvedBlob = await resolveFileToBlob(sent.file!.selection.source);
       resolvedFilename = sent.file!.selection.filename;
 
-      // Recalculate media type from the new file's extension
       const ext = resolvedFilename.lastIndexOf('.') >= 0
         ? resolvedFilename.slice(resolvedFilename.lastIndexOf('.') + 1).toLowerCase()
         : '';
@@ -238,7 +238,6 @@ export class MediaItem {
             newSyntaxType = matched.binary ? 0 : (EXTENSION_SYNTAX_MAP[ext] ?? 0);
           }
         } catch {
-          // Keep existing media type if lookup fails
         }
       }
     }
@@ -254,12 +253,10 @@ export class MediaItem {
     formData.append('binaryLanguage', this.language);
     formData.append('language', this.language);
 
-    // Categories
     for (const catId of this.categories) {
       formData.append('categories', String(catId));
     }
 
-    // File replacement: always send file + fileName + bumped version (binary or non-binary)
     if (hasFileReplacement && resolvedBlob) {
       formData.append('file', resolvedBlob, resolvedFilename);
       formData.append('fileName', resolvedFilename);
@@ -413,6 +410,10 @@ export class MediaItem {
     return 0;
   }
 
+  /**
+   * Fills `fields` from the raw elements, skipping internal elements. Each field is keyed by
+   * its template element's alias, or by the raw element name when there is no alias.
+   */
   private buildFields(raw: RawMediaDTO): void {
     const templateElements = raw.contentType?.contentTypeElements ?? [];
 
@@ -420,10 +421,8 @@ export class MediaItem {
       const parsed = parseElementKey(rawKey);
       if (!parsed) continue;
 
-      // Skip internal elements
       if (INTERNAL_ELEMENTS.has(parsed.name.toLowerCase())) continue;
 
-      // Find the template element to get the alias
       const templateEl = templateElements.find(
         (el) => el.name.toLowerCase() === parsed.name.toLowerCase(),
       );

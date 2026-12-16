@@ -219,7 +219,8 @@ function transformBreadcrumbsWrite(props: Record<string, unknown>): Record<strin
 
 /**
  * Transforms raw camelCased string properties into friendly typed properties for CSS Selector.
- * Reconstructs the branches array from numbered properties.
+ * Reconstructs the branches array from numbered properties
+ * (`branch-1-name`, `branch-1-root`, `style-sheet-1`, and so on).
  */
 function transformCssSelectorRead(raw: Record<string, string>): Record<string, unknown> {
   const result: Record<string, unknown> = {
@@ -227,7 +228,6 @@ function transformCssSelectorRead(raw: Record<string, string>): Record<string, u
     language: raw.language ?? '',
   };
 
-  // Reconstruct branches from numbered properties (branch-1-name, branch-1-root, style-sheet-1, etc.)
   const branches: Array<{ stylesheet: number; name?: string; rootSection?: number }> = [];
   let i = 1;
   while (true) {
@@ -289,6 +289,8 @@ function transformGenerateFileRead(raw: Record<string, string>): Record<string, 
 /**
  * Transforms friendly typed properties back to camelCased string properties for Generate File save.
  * Keys match what toCamelCase produces from the API's space-separated keys.
+ * `mediaFile` needs special handling: it is only written when set. An unset media
+ * file is an empty object in the API.
  */
 function transformGenerateFileWrite(props: Record<string, unknown>): Record<string, string> {
   const result: Record<string, string> = {
@@ -299,7 +301,6 @@ function transformGenerateFileWrite(props: Record<string, unknown>): Record<stri
     formatter: String(props.layout ?? ''),
     appendDirectory: props.appendDirectory ? 'yes' : 'no',
   };
-  // mediaFile needs special handling — empty object when not set
   if (props.mediaFile != null) {
     result.mediaFile = String(props.mediaFile);
   }
@@ -968,12 +969,10 @@ function transformKeywordSearchRead(raw: Record<string, string>): Record<string,
     pagination,
   };
 
-  // Keyword fetch method specific
   if (keywordFetchMethod === 'section') {
     result.keywordSection = parseInt(raw.section ?? '0', 10);
   }
 
-  // Content fetch method specific
   if (contentFetchMethod === 'section' || contentFetchMethod === 'branch') {
     const searchSection = parseInt(raw.searchSection ?? '0', 10);
     const searchSectionElement = raw.templateElementForSearchSection ?? '';
@@ -988,7 +987,6 @@ function transformKeywordSearchRead(raw: Record<string, string>): Record<string,
     result.endLevel = parseInt(raw.numToRecurse ?? '0', 10);
   }
 
-  // Conditional fields
   if (sortByDateElement) {
     result.dateElementName = raw.orderByDateElementName ?? '';
   }
@@ -1141,7 +1139,6 @@ export class NavigationObject {
     this.primaryGroup = readPrimaryGroup(raw.primaryGroup);
     this.sharedGroups = readSharedGroups(raw.sharedGroups);
 
-    // Convert properties to camelCase keys with string values
     const originalKeys: string[] = [];
     const rawCamelProps: Record<string, string> = {};
     for (const [key, prop] of Object.entries(raw.properties ?? {})) {
@@ -1149,7 +1146,6 @@ export class NavigationObject {
       rawCamelProps[toCamelCase(key)] = prop.value ?? '';
     }
 
-    // Apply type-aware read transformation
     this.properties = transformPropertiesRead(this.type, rawCamelProps);
 
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
@@ -1162,10 +1158,8 @@ export class NavigationObject {
     assertRequired(this.name, 'Navigation object name');
     assertGroupsValid(this.primaryGroup, this.sharedGroups);
 
-    // Apply type-aware write transformation (coerce back to strings, derive hidden fields)
     const camelStringProps = transformPropertiesWrite(this.type, this.properties);
 
-    // Rebuild properties in API format
     const apiProperties: Record<string, { value: string; attribute: string; navigationPropertyID: number }> = {};
     for (const [camelKey, value] of Object.entries(camelStringProps)) {
       const originalKey = fromCamelCase(camelKey, this._originalPropertyKeys);
@@ -1764,9 +1758,13 @@ const KW_SORT_FROM_API: Record<string, KeywordSortType> = Object.fromEntries(
   Object.entries(KW_SORT_TO_API).map(([sdk, api]) => [api, sdk as KeywordSortType]),
 ) as Record<string, KeywordSortType>;
 
-/** Properties for Keyword Search Content create */
+/**
+ * Properties for Keyword Search Content create, in four groups: keyword retrieval
+ * (`keywordFetchMethod` to `keywordElements`), content retrieval (`contentFetchMethod` to
+ * `searchElements`), display (`numToDisplay` to `crossLanguageLanguages`) and output
+ * (`altLayoutName` to `afterPaginationHtml`).
+ */
 export interface KeywordSearchProperties {
-  // ── Keyword Retrieval ──
   /** Keyword fetch method. Defaults to 'current'. */
   keywordFetchMethod?: KeywordFetchMethod;
   /** Section ID for keyword retrieval (required when keywordFetchMethod is 'section'). Validated. */
@@ -1778,7 +1776,6 @@ export interface KeywordSearchProperties {
   /** Element names to get keywords from. Array. */
   keywordElements?: string[];
 
-  // ── Content Retrieval ──
   /** Content fetch method. Defaults to 'section'. */
   contentFetchMethod?: KeywordContentFetchMethod;
   /** Section ID to search in (for section/branch, when not using searchSectionElement). Validated. */
@@ -1794,7 +1791,6 @@ export interface KeywordSearchProperties {
   /** Element names to search keywords in. Array. */
   searchElements?: string[];
 
-  // ── Display ──
   /** Number of content items to display. Defaults to 0 (all). */
   numToDisplay?: number;
   /** Sort type. Defaults to 'name'. */
@@ -1816,7 +1812,6 @@ export interface KeywordSearchProperties {
   /** Language codes for cross-language searching. Array. */
   crossLanguageLanguages?: string[];
 
-  // ── Output ──
   /** Alternative content layout name. Defaults to ''. */
   altLayoutName?: string;
   /** HTML before content. Defaults to ''. */
@@ -1948,9 +1943,16 @@ export class NavigationResource {
     return await this.resolveNavigationProperties(nav);
   }
 
-  /** Post-construction async resolution — resolves IDs to names and raw element names to aliases. */
+  /**
+   * Post-construction async resolution — resolves IDs to names and raw element names to aliases.
+   *
+   * - Section Meta Info: `metaType` ID becomes the meta level name. If the lookup fails, the ID is left as is.
+   * - A to Z: `sectionMetaContentTypeElement` raw name becomes its alias.
+   * - Publish to One File: `startSectionElement` raw name becomes its alias, resolved against `contentTypeId`.
+   * - Keyword Search: `keywordElements` and `searchSectionElement` resolve against `keywordContentTypeId`;
+   *   `searchElements` resolves against `searchContentTypeId`.
+   */
   private async resolveNavigationProperties(nav: NavigationObject): Promise<NavigationObject> {
-    // Section Meta Info: resolve metaType ID to name
     if (nav.type === 'section-meta-info' && nav.properties.metaType) {
       const metaId = parseInt(String(nav.properties.metaType), 10);
       if (metaId) {
@@ -1958,11 +1960,10 @@ export class NavigationResource {
           const metaLevels = await this.getMetaLevels();
           const match = metaLevels.find((m) => m.id === metaId);
           if (match) nav.properties.metaType = match.name;
-        } catch { /* leave as ID */ }
+        } catch {}
       }
     }
 
-    // A to Z: resolve raw element name back to alias for sectionMetaContentTypeElement
     if (nav.type === 'a-to-z' && nav.properties.sectionMetaContentTypeElement) {
       const rawName = String(nav.properties.sectionMetaContentTypeElement);
       if (rawName) {
@@ -1970,7 +1971,6 @@ export class NavigationResource {
       }
     }
 
-    // Publish to One File: resolve raw element name back to alias for startSectionElement
     if (nav.type === 'publish-to-one-file' && nav.properties.startSectionElement) {
       const contentTypeId = nav.properties.contentTypeId as number | undefined;
       if (contentTypeId && contentTypeId > 0) {
@@ -1979,22 +1979,18 @@ export class NavigationResource {
       }
     }
 
-    // Keyword Search: resolve raw element names back to aliases
     if (nav.type === 'keyword-search') {
       const kwCtId = nav.properties.keywordContentTypeId as number | undefined;
       const searchCtId = nav.properties.searchContentTypeId as number | undefined;
 
-      // Resolve keywordElements (names → aliases)
       if (kwCtId && kwCtId > 0 && Array.isArray(nav.properties.keywordElements) && (nav.properties.keywordElements as string[]).length > 0) {
         nav.properties.keywordElements = await this.resolveElementNamesToAliases(kwCtId, nav.properties.keywordElements as string[]);
       }
 
-      // Resolve searchElements (names → aliases)
       if (searchCtId && searchCtId > 0 && Array.isArray(nav.properties.searchElements) && (nav.properties.searchElements as string[]).length > 0) {
         nav.properties.searchElements = await this.resolveElementNamesToAliases(searchCtId, nav.properties.searchElements as string[]);
       }
 
-      // Resolve searchSectionElement (name → alias)
       if (kwCtId && kwCtId > 0 && nav.properties.searchSectionElement) {
         nav.properties.searchSectionElement = await this.resolveElementNameToAlias(kwCtId, nav.properties.searchSectionElement as string);
       }
@@ -2003,11 +1999,17 @@ export class NavigationResource {
     return nav;
   }
 
-  /** Creates a new navigation object. */
+  /**
+   * Creates a new navigation object.
+   *
+   * API quirks handled here:
+   * - CSS Selector requires `"section-name": "on"` at the top level of the body.
+   * - Keyword Search mirrors `searchSectionElement` as `search-content-element-name` at the top level.
+   */
   async create(data: CreateNavigationData): Promise<NavigationObject> {
     if (!data.name?.trim()) throw new Error('Navigation object name is required');
     if (!data.type) throw new Error('Navigation object type is required');
-    if (!NAVIGATION_TYPE_NAMES[data.type]) throw new Error(`Unknown navigation type "${data.type}"`);
+    if (!Object.hasOwn(NAVIGATION_TYPE_NAMES, data.type)) throw new Error(`Unknown navigation type "${data.type}"`);
     assertGroupsValid(data.primaryGroup ?? 0, data.sharedGroups);
 
     const apiType = SDK_TO_API[data.type];
@@ -2025,12 +2027,10 @@ export class NavigationResource {
       properties,
     };
 
-    // CSS Selector quirk: requires "section-name": "on" at the top level
     if (data.type === 'css-selector') {
       body['section-name'] = 'on';
     }
 
-    // Keyword Search quirk: "search-content-element-name" mirrors searchSectionElement at top level
     if (data.type === 'keyword-search') {
       const kwProps = data.properties as KeywordSearchProperties | undefined;
       if (kwProps?.searchSectionElement) {
@@ -2070,7 +2070,6 @@ export class NavigationResource {
     if (data.primaryGroup !== undefined) nav.primaryGroup = data.primaryGroup;
     if (data.sharedGroups !== undefined) nav.sharedGroups = data.sharedGroups;
 
-    // Merge properties rather than replace — callers pass only what changes
     if (data.properties !== undefined) {
       nav.properties = {
         ...nav.properties,
@@ -2096,7 +2095,10 @@ export class NavigationResource {
     return false;
   }
 
-  /** Builds and validates properties for the given navigation type. */
+  /**
+   * Builds and validates properties for the given navigation type. Every type has its own
+   * builder; `create()` rejects any other type before this is called.
+   */
   private async buildProperties(
     type: NavigationType,
     input: Record<string, unknown>,
@@ -2140,13 +2142,14 @@ export class NavigationResource {
         return this.buildTopContentProperties(input as unknown as TopContentProperties);
       case 'keyword-search':
         return this.buildKeywordSearchProperties(input as unknown as KeywordSearchProperties);
-      default:
-        // For types not yet implemented, pass properties through as-is
-        return this.buildGenericProperties(input);
     }
   }
 
-  /** Builds properties for A to Z Navigation with validation. */
+  /**
+   * Builds properties for A to Z Navigation with validation.
+   * `sectionMetaContentTypeElement` is validated against the Section Meta Data content type,
+   * and its alias is resolved to the raw element name the API expects.
+   */
   private async buildA2ZProperties(input: A2ZProperties): Promise<Record<string, { value: string }>> {
     const startLevel = input.startLevel ?? 0;
     const endLevel = input.endLevel ?? 0;
@@ -2158,19 +2161,15 @@ export class NavigationResource {
     const beforeItem = input.beforeItem ?? '';
     const afterItem = input.afterItem ?? '';
 
-    // Validate: sectionMetaContentTypeElement only valid when useSectionMetaData is true
     if (sectionMetaContentTypeElement && !useSectionMetaData) {
       throw new Error('sectionMetaContentTypeElement can only be set when useSectionMetaData is true');
     }
 
-    // Validate sectionMetaContentTypeElement against the Section Meta Data content type
-    // Resolve alias → raw name for the API
     let resolvedMetaElement = sectionMetaContentTypeElement;
     if (useSectionMetaData && sectionMetaContentTypeElement) {
       resolvedMetaElement = await this.resolveMetaDataElementAlias(sectionMetaContentTypeElement);
     }
 
-    // Validate microsite ID
     if (microSite !== null) {
       await this.validateMicrositeId(microSite);
     }
@@ -2188,7 +2187,11 @@ export class NavigationResource {
     };
   }
 
-  /** Builds properties for Breadcrumbs with validation. */
+  /**
+   * Builds properties for Breadcrumbs with validation.
+   * `over_spill_flag` and `breadcrumb-type` are derived from `maxLength`, and `append-content-element`
+   * from `elementToAppend`. These derived values are hidden from the developer.
+   */
   private buildBreadcrumbsProperties(input: BreadcrumbsProperties): Record<string, { value: string }> {
     const startLevel = input.startLevel ?? 0;
     const endLevel = input.endLevel ?? 0;
@@ -2202,7 +2205,6 @@ export class NavigationResource {
     const beforeHtml = input.beforeHtml ?? '';
     const afterHtml = input.afterHtml ?? '';
 
-    // Validation
     if (startLevel < 0) throw new Error('startLevel must be 0 or greater');
     if (endLevel < 0) throw new Error('endLevel must be 0 or greater');
     if (maxLength < 0) throw new Error('maxLength must be 0 or greater');
@@ -2211,7 +2213,6 @@ export class NavigationResource {
       throw new Error('maxLength cannot be set when startLevel or endLevel are above 0. Use either startLevel/endLevel or maxLength, not both.');
     }
 
-    // Derived values (hidden from developer)
     const overspillFlag = maxLength > 0 ? 'yes' : 'no';
     const breadcrumbType = maxLength > 0 ? '20' : '10';
     const appendContentElement = elementToAppend ? 'yes' : 'no';
@@ -2261,11 +2262,10 @@ export class NavigationResource {
     };
   }
 
-  /** Builds properties for Section Meta Info with meta type validation. */
+  /** Builds properties for Section Meta Info with meta type validation. Resolves the `metaType` name to its ID. */
   private async buildSectionMetaInfoProperties(input: SectionMetaInfoProperties): Promise<Record<string, { value: string }>> {
     if (!input.metaType?.trim()) throw new Error('metaType is required for Section Meta Info navigation');
 
-    // Resolve meta type name to ID
     const metaLevels = await this.getMetaLevels();
     const match = metaLevels.find((m) => m.name.toLowerCase() === input.metaType.toLowerCase());
     if (!match) {
@@ -2340,7 +2340,6 @@ export class NavigationResource {
     const numToRecurse = menuType === 'branch-at-level' ? (input.numToRecurse ?? 1) : 1;
     const showLinkDisplay = (menuType === 'branch-at-level' && numToRecurse > 1) || menuType === 'siblings-and-children';
 
-    // Validate conditional fields
     if (menuType !== 'branch-at-level' && input.level && input.level > 0) {
       throw new Error('level can only be set when menuType is "branch-at-level"');
     }
@@ -2360,7 +2359,6 @@ export class NavigationResource {
       throw new Error('showAncestorsIfNoChildren can only be set when menuType is "children"');
     }
 
-    // Validate specificBranchId
     if (input.displaySpecificBranch && input.specificBranchId) {
       await this.validateSectionExists(input.specificBranchId);
     }
@@ -2391,7 +2389,11 @@ export class NavigationResource {
     };
   }
 
-  /** Builds properties for Publish to One File with validation. */
+  /**
+   * Builds properties for Publish to One File with validation.
+   * When `contentTypeId` is set, `startSectionElement` must match a Section/Content Link element
+   * on that content type, and its alias is resolved to the raw element name the API expects.
+   */
   private async buildPublishToOneFileProperties(input: PublishToOneFileProperties): Promise<Record<string, { value: string }>> {
     const startSection = input.startSection ?? 'current';
     const validModes: PublishOneFileStartSection[] = ['current', 'specific', 'element'];
@@ -2399,12 +2401,10 @@ export class NavigationResource {
       throw new Error(`Invalid startSection "${startSection}". Valid options: ${validModes.join(', ')}`);
     }
 
-    // Validate contentTypeId if non-zero
     if (input.contentTypeId && input.contentTypeId > 0) {
       await this.validateContentTypeExists(input.contentTypeId);
     }
 
-    // Validate section for 'specific' mode
     if (startSection === 'specific') {
       if (!input.section) throw new Error('section is required when startSection is "specific"');
       await this.validateSectionExists(input.section);
@@ -2412,12 +2412,10 @@ export class NavigationResource {
       throw new Error('section can only be set when startSection is "specific"');
     }
 
-    // Validate startSectionElement for 'element' mode
     if (startSection !== 'element' && input.startSectionElement) {
       throw new Error('startSectionElement can only be set when startSection is "element"');
     }
 
-    // Validate and resolve startSectionElement against content type if contentTypeId > 0
     let resolvedStartSectionElement = input.startSectionElement ?? '';
     if (startSection === 'element' && resolvedStartSectionElement && input.contentTypeId && input.contentTypeId > 0) {
       const elements = await this.getContentTypeElements(input.contentTypeId);
@@ -2430,10 +2428,9 @@ export class NavigationResource {
         const validNames = sectionLinkElements.map((el) => `"${el.alias || el.name}"`).join(', ');
         throw new Error(`Invalid startSectionElement "${resolvedStartSectionElement}". Valid Section/Content Link elements on content type ${input.contentTypeId}: ${validNames || 'none'}`);
       }
-      resolvedStartSectionElement = match.name; // alias → raw name for API
+      resolvedStartSectionElement = match.name;
     }
 
-    // Validate showSectionName-gated fields
     const showSectionName = input.showSectionName ?? false;
     if (!showSectionName) {
       if (input.showNameForHidden) throw new Error('showNameForHidden can only be set when showSectionName is true');
@@ -2441,12 +2438,10 @@ export class NavigationResource {
       if (input.afterSectionName) throw new Error('afterSectionName can only be set when showSectionName is true');
     }
 
-    // Validate surroundingPageLayout
     if (input.surroundingPageLayout) {
       await this.validatePageLayoutExists(input.surroundingPageLayout);
     }
 
-    // Validate pagination-gated fields
     const pagination = input.pagination ?? false;
     if (!pagination) {
       if (input.contentPerPage && input.contentPerPage > 0) throw new Error('contentPerPage can only be set when pagination is true');
@@ -2490,7 +2485,6 @@ export class NavigationResource {
       throw new Error(`Invalid fetchMethod "${fetchMethod}". Valid options: ${validMethods.join(', ')}`);
     }
 
-    // Validate section for branch/section methods
     if (fetchMethod === 'branch' || fetchMethod === 'section') {
       if (!input.section) throw new Error(`section is required when fetchMethod is "${fetchMethod}"`);
       await this.validateSectionExists(input.section);
@@ -2498,14 +2492,12 @@ export class NavigationResource {
       throw new Error('section can only be set when fetchMethod is "branch" or "section"');
     }
 
-    // Validate contentTypeIds
     if (input.contentTypeIds && input.contentTypeIds.length > 0) {
       for (const ctId of input.contentTypeIds) {
         await this.validateContentTypeExists(ctId);
       }
     }
 
-    // Validate channelId
     if (input.channelId && input.channelId > 0) {
       await this.validateChannelExists(input.channelId);
     }
@@ -2530,13 +2522,17 @@ export class NavigationResource {
     };
   }
 
-  /** Builds properties for Keyword Search Content with validation. */
+  /**
+   * Builds properties for Keyword Search Content with validation.
+   * When `keywordContentTypeId` is set, `searchSectionElement` must be a Section/Content Link element
+   * on that content type. Element aliases in `keywordElements`, `searchElements` and
+   * `searchSectionElement` are resolved to the raw element names the API expects.
+   */
   private async buildKeywordSearchProperties(input: KeywordSearchProperties): Promise<Record<string, { value: string }>> {
     const keywordFetchMethod = input.keywordFetchMethod ?? 'current';
     const contentFetchMethod = input.contentFetchMethod ?? 'section';
     const pagination = input.pagination ?? false;
 
-    // Validate keyword fetch method
     if (keywordFetchMethod === 'section') {
       if (!input.keywordSection) throw new Error('keywordSection is required when keywordFetchMethod is "section"');
       await this.validateSectionExists(input.keywordSection);
@@ -2544,12 +2540,10 @@ export class NavigationResource {
       throw new Error('keywordSection can only be set when keywordFetchMethod is "section"');
     }
 
-    // Validate keywordContentTypeId
     if (input.keywordContentTypeId && input.keywordContentTypeId > 0) {
       await this.validateContentTypeExists(input.keywordContentTypeId);
     }
 
-    // Validate content fetch method
     if (contentFetchMethod === 'section' || contentFetchMethod === 'branch') {
       if (!input.searchSection && !input.searchSectionElement) {
         throw new Error(`searchSection or searchSectionElement is required when contentFetchMethod is "${contentFetchMethod}"`);
@@ -2560,7 +2554,6 @@ export class NavigationResource {
       if (input.searchSection) {
         await this.validateSectionExists(input.searchSection);
       }
-      // Validate searchSectionElement against content type if keywordContentTypeId > 0 — must be Section/Content Link (type 14)
       if (input.searchSectionElement && input.keywordContentTypeId && input.keywordContentTypeId > 0) {
         const elements = await this.getContentTypeElements(input.keywordContentTypeId);
         const sectionLinkTypeId = await this.getElementTypeId('Section/Content Link');
@@ -2575,23 +2568,19 @@ export class NavigationResource {
       }
     }
 
-    // Validate branch-at-level fields
     if (contentFetchMethod !== 'branch-at-level') {
       if (input.startLevel && input.startLevel > 0) throw new Error('startLevel can only be set when contentFetchMethod is "branch-at-level"');
       if (input.endLevel && input.endLevel > 0) throw new Error('endLevel can only be set when contentFetchMethod is "branch-at-level"');
     }
 
-    // Validate searchContentTypeId
     if (input.searchContentTypeId && input.searchContentTypeId > 0) {
       await this.validateContentTypeExists(input.searchContentTypeId);
     }
 
-    // Validate date element fields
     if (!input.sortByDateElement && input.dateElementName) {
       throw new Error('dateElementName can only be set when sortByDateElement is true');
     }
 
-    // Validate pagination fields
     if (!pagination) {
       if (input.contentPerPage && input.contentPerPage > 0) throw new Error('contentPerPage can only be set when pagination is true');
       if (input.beforePaginationHtml) throw new Error('beforePaginationHtml can only be set when pagination is true');
@@ -2599,7 +2588,6 @@ export class NavigationResource {
       if (input.afterPaginationHtml) throw new Error('afterPaginationHtml can only be set when pagination is true');
     }
 
-    // Resolve element aliases to raw names for the API
     let resolvedKeywordElements = input.keywordElements ?? [];
     if (resolvedKeywordElements.length > 0 && input.keywordContentTypeId && input.keywordContentTypeId > 0) {
       resolvedKeywordElements = await this.resolveElementAliasesToNames(input.keywordContentTypeId, resolvedKeywordElements, 'keywordElements');
@@ -2619,7 +2607,7 @@ export class NavigationResource {
         (el) => (el.alias || el.name).toLowerCase() === resolvedSearchSectionElement.toLowerCase(),
       );
       if (match) {
-        resolvedSearchSectionElement = match.name; // alias → raw name
+        resolvedSearchSectionElement = match.name;
       }
     }
 
@@ -2682,22 +2670,6 @@ export class NavigationResource {
   }
 
   /**
-   * Validates an element alias exists on a content type and returns the raw name.
-   * Developer passes alias → SDK sends raw name to API.
-   */
-  private async resolveElementAliasToName(contentTypeId: number, alias: string, fieldLabel: string): Promise<string> {
-    const elements = await this.getContentTypeElements(contentTypeId);
-    const match = elements.find(
-      (el) => (el.alias || el.name).toLowerCase() === alias.toLowerCase(),
-    );
-    if (!match) {
-      const validNames = elements.map((el) => `"${el.alias || el.name}"`).join(', ');
-      throw new Error(`Invalid ${fieldLabel} "${alias}". Valid elements on content type ${contentTypeId}: ${validNames}`);
-    }
-    return match.name;
-  }
-
-  /**
    * Resolves multiple element aliases to raw names.
    */
   private async resolveElementAliasesToNames(contentTypeId: number, aliases: string[], fieldLabel: string): Promise<string[]> {
@@ -2719,6 +2691,7 @@ export class NavigationResource {
   /**
    * Resolves raw element names back to aliases for display.
    * API stores raw name → SDK returns alias to developer.
+   * If the content type fetch fails, the raw names are returned unchanged.
    */
   private async resolveElementNamesToAliases(contentTypeId: number, names: string[]): Promise<string[]> {
     try {
@@ -2728,7 +2701,7 @@ export class NavigationResource {
         return match ? (match.alias || match.name) : name;
       });
     } catch {
-      return names; // If fetch fails, return raw names
+      return names;
     }
   }
 
@@ -2742,18 +2715,6 @@ export class NavigationResource {
       return match ? (match.alias || match.name) : name;
     } catch {
       return name;
-    }
-  }
-
-  /** Validates that an element name exists on a content type (legacy — used by searchSectionElement validation in builder). */
-  private async validateElementOnContentType(contentTypeId: number, elementName: string): Promise<void> {
-    const elements = await this.getContentTypeElements(contentTypeId);
-    const match = elements.find(
-      (el) => (el.alias || el.name).toLowerCase() === elementName.toLowerCase() || el.name.toLowerCase() === elementName.toLowerCase(),
-    );
-    if (!match) {
-      const validNames = elements.map((el) => `"${el.alias || el.name}"`).join(', ');
-      throw new Error(`Invalid searchSectionElement "${elementName}". Valid elements on content type ${contentTypeId}: ${validNames}`);
     }
   }
 
@@ -2791,13 +2752,11 @@ export class NavigationResource {
 
     const altLayoutName = input.altLayoutName ?? '';
 
-    // Validate section for 'section' method
     if (fetchMethod === 'section') {
       if (!input.section) throw new Error('section is required when fetchMethod is "section"');
       await this.validateSectionExists(input.section);
     }
 
-    // Validate contentTypeIds for 'child' method
     if (fetchMethod === 'child') {
       if (!input.contentTypeIds || input.contentTypeIds.length === 0) {
         throw new Error('contentTypeIds is required when fetchMethod is "child"');
@@ -2872,7 +2831,11 @@ export class NavigationResource {
     };
   }
 
-  /** Builds properties for Pagination with validation. */
+  /**
+   * Builds properties for Pagination with validation.
+   * `section`, `level` and `numToRecurse` are only taken from the input when `fetchMethod` uses them.
+   * Otherwise they are sent as 0, and `'current'` forces all three to 0.
+   */
   private async buildPaginationProperties(input: PaginationProperties): Promise<Record<string, { value: string }>> {
     if (!input.contentTypeId) throw new Error('contentTypeId is required for Pagination navigation');
 
@@ -2882,23 +2845,19 @@ export class NavigationResource {
       throw new Error(`Invalid fetchMethod "${fetchMethod}". Valid options: ${validMethods.join(', ')}`);
     }
 
-    // Validate content type exists
     await this.validateContentTypeExists(input.contentTypeId);
 
-    // Validate altLayoutName against content type layouts if provided
     const altLayoutName = input.altLayoutName ?? '';
     if (altLayoutName) {
       await this.validateLayoutOnContentType(input.contentTypeId, altLayoutName);
     }
 
-    // Determine section/level/numToRecurse based on fetchMethod
     let section = 0;
     let level = 0;
     let numToRecurse = 0;
 
     switch (fetchMethod) {
       case 'current':
-        // All forced to 0
         break;
       case 'current-branch':
         numToRecurse = input.numToRecurse ?? 0;
@@ -2948,12 +2907,10 @@ export class NavigationResource {
     const startSection = input.startSection ?? 0;
     const enableContentCount = input.enableContentCount ?? false;
 
-    // Validate section if non-zero
     if (startSection > 0) {
       await this.validateSectionExists(startSection);
     }
 
-    // Validate content-count-only fields
     if (!enableContentCount) {
       if (input.contentTypeIds && input.contentTypeIds.length > 0) {
         throw new Error('contentTypeIds can only be set when enableContentCount is true');
@@ -2972,7 +2929,6 @@ export class NavigationResource {
       }
     }
 
-    // Validate contentTypeIds
     if (enableContentCount && input.contentTypeIds && input.contentTypeIds.length > 0) {
       for (const ctId of input.contentTypeIds) {
         await this.validateContentTypeExists(ctId);
@@ -3026,7 +2982,10 @@ export class NavigationResource {
     }
   }
 
-  /** Builds properties for Language Switcher. */
+  /**
+   * Builds properties for Language Switcher.
+   * `image-link` is derived: it is `'yes'` when any of `imageUrl`, `imageExtension` or `imageProperties` is set.
+   */
   private buildLanguageSwitcherProperties(input: LanguageSwitcherProperties): Record<string, { value: string }> {
     const langCode = input.langCode ?? '';
     const alwaysOutput = input.alwaysOutput ?? false;
@@ -3036,7 +2995,6 @@ export class NavigationResource {
     const beforeHtml = input.beforeHtml ?? '';
     const afterHtml = input.afterHtml ?? '';
 
-    // Derive imageLink from whether any image fields are set
     const imageLink = imageUrl || imageExtension || imageProperties ? 'yes' : 'no';
 
     return {
@@ -3061,7 +3019,6 @@ export class NavigationResource {
     const appendDirectory = input.appendDirectory ?? false;
     const mediaFile = input.mediaFile ?? null;
 
-    // Validate media file if provided
     if (mediaFile !== null) {
       await this.validateMediaExists(mediaFile, 'mediaFile');
     }
@@ -3083,7 +3040,6 @@ export class NavigationResource {
   private async buildCssSelectorProperties(input: CssSelectorProperties): Promise<Record<string, { value: string }>> {
     if (!input.defaultStylesheet) throw new Error('defaultStylesheet is required for CSS Selector navigation');
 
-    // Validate default stylesheet exists as a media item
     await this.validateMediaExists(input.defaultStylesheet, 'defaultStylesheet');
 
     const result: Record<string, { value: string }> = {
@@ -3098,15 +3054,12 @@ export class NavigationResource {
 
         if (!branch.stylesheet) throw new Error(`branches[${i}].stylesheet is required`);
 
-        // Validate: name OR rootSection, not both
         if (branch.name && branch.rootSection != null) {
           throw new Error(`branches[${i}] cannot have both name and rootSection. Use one or the other.`);
         }
 
-        // Validate stylesheet media exists
         await this.validateMediaExists(branch.stylesheet, `branches[${i}].stylesheet`);
 
-        // Validate section exists if rootSection provided
         if (branch.rootSection != null) {
           await this.validateSectionExists(branch.rootSection);
         }
@@ -3144,25 +3097,17 @@ export class NavigationResource {
     }
   }
 
-  /** Passes properties through without type-specific validation. */
-  private buildGenericProperties(input: Record<string, unknown>): Record<string, { value: string }> {
-    const result: Record<string, { value: string }> = {};
-    for (const [key, value] of Object.entries(input)) {
-      // Convert camelCase to the likely API key format (snake_case or kebab-case)
-      const apiKey = key.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
-      result[apiKey] = { value: String(value ?? '') };
-    }
-    return result;
-  }
-
-  /** Resolves a meta data element alias to its raw name. Returns the raw name for the API. Only Plain Text elements are valid. */
+  /**
+   * Resolves a meta data element alias to its raw name. Returns the raw name for the API. Only Plain Text elements are valid.
+   * If no metadata content type is configured, the alias is passed through unchanged.
+   */
   private async resolveMetaDataElementAlias(elementAlias: string): Promise<string> {
     const config = await this.httpClient.request<{ name: string; type: string; value: string }>({
       method: 'GET',
       path: '/config/hierarchy.metaDataContentType',
     });
     const contentTypeId = parseInt(config.value, 10);
-    if (!contentTypeId) return elementAlias; // No metadata content type configured — pass through
+    if (!contentTypeId) return elementAlias;
 
     const elements = await this.getContentTypeElements(contentTypeId);
     const plainTextTypeId = await this.getElementTypeId('Plain Text');

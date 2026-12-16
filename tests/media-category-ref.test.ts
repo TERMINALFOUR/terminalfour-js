@@ -209,8 +209,8 @@ describe('MediaCategoryRef', () => {
 
       const body = putBody as Record<string, unknown>;
       expect(body.name).toBe('Updated Name');
-      expect(body.id).toBe(367); // preserved
-      expect(body.channels).toEqual([]); // preserved
+      expect(body.id).toBe(367);
+      expect(body.channels).toEqual([]);
       expect(result.id).toBe(367);
       expect(result.name).toBe('Updated Name');
     });
@@ -325,8 +325,8 @@ describe('MediaCategoryRef', () => {
 
     it('calls POST /mediacategory/{language} with correct body', async () => {
       (http.request as ReturnType<typeof vi.fn>)
-        .mockResolvedValueOnce(createdCategory)  // POST create
-        .mockResolvedValueOnce(createdCategory);  // GET for returned item
+        .mockResolvedValueOnce(createdCategory)
+        .mockResolvedValueOnce(createdCategory);
 
       await ref.addCategory({ name: 'Example Category' });
 
@@ -439,6 +439,18 @@ describe('MediaCategoryRef', () => {
 
       expect(items[0].status).toBe('approved');
       expect(items[1].status).toBe('pending');
+    });
+
+    it.each([
+      [2, 'inactive'],
+      [3, 'draft'],
+    ])('maps status code %i to %s', async (statusCode, expectedStatus) => {
+      const row = { ...listResponse.mediaRows[0], status: statusCode };
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...listResponse, mediaRows: [row] });
+
+      const [item] = await ref.list();
+
+      expect(item.status).toBe(expectedStatus);
     });
 
     it('returns lastModified as null when 0', async () => {

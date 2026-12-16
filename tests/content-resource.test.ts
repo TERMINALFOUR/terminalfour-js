@@ -69,8 +69,6 @@ describe('ContentResource', () => {
   beforeEach(() => {
     http = mockHttpClient();
     setupMocks(http);
-    // Mark section 233 as a non-mirror so the read-only guard resolves from
-    // cache without issuing a GET /hierarchy (tests that set their own mocks).
     cacheSectionMirrorStatus(http as unknown as object, 233, {});
     resource = new ContentResource(http, 233, 'en');
   });
@@ -87,7 +85,6 @@ describe('ContentResource', () => {
       );
       expect(createCall).toBeDefined();
       const body = (createCall![0] as { body: { elements: Record<string, unknown> } }).body;
-      // Key should use element id=10, not sequence=3
       expect(body.elements).toHaveProperty('Select Box#10:7');
       expect(body.elements).not.toHaveProperty('Select Box#3:7');
     });
@@ -115,7 +112,6 @@ describe('ContentResource', () => {
         },
       );
       const body = (createCall![0] as { body: { elements: Record<string, unknown> } }).body;
-      // Should map to Title#2:1 because alias 'My Title' matches element 'Title'
       expect(body.elements).toHaveProperty('Title#2:1', 'Hello');
     });
 
@@ -306,8 +302,6 @@ describe('ContentResource', () => {
     });
 
     it('passes ResolveContext to resolver (fromSectionId set)', async () => {
-      // The context is used internally for SS links. We verify the contentId is negative
-      // and sectionId matches by checking the create call's body.id and the section in the path.
       await resource.create({ type: 44, name: 'X', fields: {} });
 
       const createCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
@@ -317,9 +311,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (createCall![0] as { body: { id: number } }).body;
-      // The context.fromContentId should equal the body.id (negative)
       expect(body.id).toBeLessThan(0);
-      // The path includes sectionId 233 which is context.fromSectionId
       const opts = createCall![0] as { path: string };
       expect(opts.path).toContain('233');
     });
@@ -346,21 +338,16 @@ describe('ContentResource', () => {
     it('allows field value within maxSize', async () => {
       const okTitle = 'x'.repeat(200);
       await resource.create({ type: 44, name: 'Test', fields: { 'Title': okTitle } });
-      // Should not throw
     });
   });
 
   describe('getTemplate()', () => {
     it('merges alias from raw content type', async () => {
-      // After create, the returned ContentItem should use the merged alias 'My Title'
       const item = await resource.create({ type: 44, name: 'New Item', fields: { 'My Title': 'Hello' } });
-      // The field should be keyed by alias 'My Title' (merged from raw content type)
       expect(item.fields).toHaveProperty('My Title');
     });
 
     it('merges listId from raw content type', async () => {
-      // The Select Box element should have listId=1 merged from raw content type
-      // We verify by passing a friendly name that requires list resolution
       await resource.create({ type: 44, name: 'X', fields: { 'Select Box': 'Large' } });
 
       const createCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
@@ -370,7 +357,6 @@ describe('ContentResource', () => {
         },
       );
       const body = (createCall![0] as { body: { elements: Record<string, unknown> } }).body;
-      // 'Large' should have been resolved to '1:1' using listId=1
       expect(body.elements['Select Box#10:7']).toBe('1:1');
     });
 
@@ -378,14 +364,12 @@ describe('ContentResource', () => {
       await resource.create({ type: 44, name: 'First', fields: {} });
       await resource.create({ type: 44, name: 'Second', fields: {} });
 
-      // Count calls to the template and contenttype endpoints
       const templateCalls = (http.request as ReturnType<typeof vi.fn>).mock.calls.filter(
         (c: unknown[]) => {
           const o = c[0] as { path: string };
           return o.path === '/content/type/44/233' || o.path === '/contenttype/44';
         },
       );
-      // Should be exactly 2 (one template + one contenttype), not 4
       expect(templateCalls.length).toBe(2);
     });
   });
@@ -552,7 +536,6 @@ describe('ContentResource', () => {
         },
       );
       const body = (postCall![0] as { body: { elements: Record<string, unknown> } }).body;
-      // Select Box was in the original DTO and should still be there
       expect(body.elements['Select Box#10:7']).toBe('1:1');
     });
 
@@ -610,7 +593,6 @@ describe('ContentResource', () => {
     });
 
     it('defaults to pending even when existing content is approved', async () => {
-      // Override the GET to return approved content (status 0)
       const approvedDTO = { ...createdDTO, status: 0 };
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
@@ -631,7 +613,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (postCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(1); // pending, not 0 (approved)
+      expect(body.status).toBe(1);
     });
 
     it('resolves list values in updated fields', async () => {
@@ -688,7 +670,6 @@ describe('ContentResource', () => {
         },
       );
       const body = (postCall![0] as { body: Record<string, unknown> }).body;
-      // createdDTO has no publishDate, so it should be null
       expect(body.publishDate).toBeNull();
     });
 
@@ -741,7 +722,6 @@ describe('ContentResource', () => {
         },
       );
       const body = (postCall![0] as { body: { owner: { id: number; type: string } } }).body;
-      // createdDTO has owner { id: 0, type: 'USER' }
       expect(body.owner).toEqual({ id: 0, type: 'USER' });
     });
   });
@@ -983,7 +963,7 @@ describe('ContentResource', () => {
       const count = await resource.approveAll();
 
       expect(count).toBe(0);
-      expect((http.request as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1); // only the GET
+      expect((http.request as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
     });
 
     it('uses language override', async () => {
@@ -1053,7 +1033,6 @@ describe('ContentResource', () => {
 
     beforeEach(() => {
       mirroredHttp = mockHttpClient();
-      // Section 233 is a mirror of 8817. No cache seed — the guard fetches it.
       (mirroredHttp.request as ReturnType<typeof vi.fn>).mockImplementation(
         async (opts: { method: string; path: string }) => {
           if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') {
@@ -1109,6 +1088,106 @@ describe('ContentResource', () => {
         .map((c: unknown[]) => c[0] as { method: string; path: string })
         .filter((o) => o.method === 'GET' && o.path === '/hierarchy/233/en');
       expect(hierarchyGets).toHaveLength(1);
+    });
+  });
+});
+
+describe('ContentResource – additional write paths', () => {
+  const SECTION_ID = 233;
+  const REPEATER_TYPE_ID = 45;
+  const repeaterSubElements = [
+    { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
+    { id: 2, name: 'Heading', alias: 'Heading', type: 1, sequence: 2, listId: 0 },
+  ];
+  const repeaterTemplate = {
+    contentType: {
+      id: REPEATER_TYPE_ID,
+      contentTypeElements: [
+        { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
+        { id: 20, name: 'Slides', alias: 'Slides', type: 19, sequence: 2, listId: 0 },
+      ],
+    },
+    channels: [1],
+    canPublishNow: true,
+    canSaveAndApprove: true,
+  };
+  const repeaterDefinition = {
+    id: REPEATER_TYPE_ID,
+    contentTypeElements: [
+      { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
+      {
+        id: 20, name: 'Slides', alias: 'Slides', type: 19, sequence: 2, listId: 0,
+        contentTypeElementConfiguration: {
+          contentTypeId: 99,
+          contentTypeDTO: { id: 99, contentTypeElements: repeaterSubElements },
+          minRepeats: 0,
+          maxRepeats: 10,
+        },
+      },
+    ],
+  };
+  const createdDeck: ContentDTO = { ...createdDTO, contentTypeID: REPEATER_TYPE_ID, name: 'Deck', elements: { 'Name#1:1': 'Deck' } };
+  let http: HttpClient;
+  let resource: ContentResource;
+
+  const requests = () => (http.request as ReturnType<typeof vi.fn>).mock.calls
+    .map((c: unknown[]) => c[0] as { method: string; path: string; body?: Record<string, unknown> });
+  const createBody = () => requests().find((r) => r.method === 'POST' && r.path === `/content/${SECTION_ID}/en`)!.body!;
+
+  beforeEach(() => {
+    http = mockHttpClient();
+    setupMocks(http);
+    const baseMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation() as (opts: unknown) => unknown;
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(
+      async (opts: { method: string; path: string; body?: { contentTypeID?: number } }) => {
+        if (opts.path === `/content/type/${REPEATER_TYPE_ID}/${SECTION_ID}`) return repeaterTemplate;
+        if (opts.path === `/contenttype/${REPEATER_TYPE_ID}`) return repeaterDefinition;
+        if (opts.method === 'POST' && opts.path === '/content/purge') return undefined;
+        if (opts.method === 'POST' && opts.path === `/content/${SECTION_ID}/en`) {
+          return opts.body?.contentTypeID === REPEATER_TYPE_ID ? createdDeck : createdDTO;
+        }
+        return baseMock(opts);
+      },
+    );
+    cacheSectionMirrorStatus(http as unknown as object, SECTION_ID, {});
+    resource = new ContentResource(http, SECTION_ID, 'en');
+  });
+
+  describe('create()', () => {
+    it('builds repeater items from the repeater configuration of the content type definition', async () => {
+      await resource.create({
+        type: REPEATER_TYPE_ID,
+        name: 'Deck',
+        fields: { Slides: [{ name: 'Slide 1', fields: { Heading: 'H1' } }] },
+      });
+      const slides = (createBody().elements as Record<string, unknown>)['Slides#20:19'] as Array<{
+        repeaterId: number;
+        repeaterContent: { name: string; elements: Record<string, unknown> };
+      }>;
+      expect(slides).toHaveLength(1);
+      expect(slides[0].repeaterId).toBeLessThan(0);
+      expect(slides[0].repeaterContent).toEqual({ name: 'Slide 1', elements: { 'Name#1:1': 'Slide 1', 'Heading#2:1': 'H1' } });
+    });
+
+    it('falls back to pending (status 1) for an unrecognised status (known bug #163)', async () => {
+      const PENDING_STATUS_CODE = 1;
+      const unrecognisedStatus = 'bogus' as unknown as 'approved';
+      await resource.create({ type: 44, name: 'New Item', fields: {}, status: unrecognisedStatus });
+      expect(createBody().status).toBe(PENDING_STATUS_CODE);
+    });
+  });
+
+  describe('purge()', () => {
+    it('sends POST /content/purge with the language and the id as a string', async () => {
+      await resource.purge(999);
+      expect(requests().filter((r) => r.path === '/content/purge')).toEqual([
+        { method: 'POST', path: '/content/purge', body: { languageCode: 'en', contentIds: ['999'] } },
+      ]);
+    });
+
+    it('uses the language override', async () => {
+      await resource.purge(999, { language: 'fr' });
+      expect(requests().find((r) => r.path === '/content/purge')!.body).toEqual({ languageCode: 'fr', contentIds: ['999'] });
     });
   });
 });

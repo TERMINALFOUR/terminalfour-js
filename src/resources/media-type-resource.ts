@@ -124,11 +124,13 @@ export class MediaType implements MediaTypeData {
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
   }
 
-  /** Persists current property values to the server via PUT. */
+  /**
+   * Persists current property values to the server via PUT.
+   * When `defaultLayout` is set, the matching entry in `layouts` is marked as the default and all others are cleared.
+   */
   async save(): Promise<void> {
     assertRequired(this.name, 'Media type name');
 
-    // Sync defaultLayout into the layouts array
     if (this.defaultLayout) {
       for (const layout of this.layouts) {
         layout.default = layout.name === this.defaultLayout;
@@ -220,7 +222,11 @@ export class MediaTypeResource {
     return mt;
   }
 
-  /** Creates a new media type. */
+  /**
+   * Creates a new media type.
+   * - When `defaultLayout` is given, the matching entry in `data.layouts` is marked as the default and all others are cleared.
+   * - The create response returns `id: 0`, so the new type is found by name in the listing and then fetched by its real id.
+   */
   async create(data: {
     name: string;
     extensions: string[];
@@ -234,7 +240,6 @@ export class MediaTypeResource {
     if (!data.extensions?.length) throw new Error('At least one file extension is required');
     if (!data.layouts?.length) throw new Error('At least one layout is required');
 
-    // If defaultLayout is provided, sync it into the layouts array
     if (data.defaultLayout) {
       for (const layout of data.layouts) {
         layout.default = layout.name === data.defaultLayout;
@@ -243,7 +248,6 @@ export class MediaTypeResource {
 
     const parseForTags = data.parseForTags ?? false;
 
-    // Validate the explicit combination — throw if user passes conflicting values
     if (data.binary && data.parseForTags) {
       throw new Error('parseForTags cannot be true when binary is true. Tag parsing is only applicable to non-binary (text) media types.');
     }
@@ -268,7 +272,6 @@ export class MediaTypeResource {
       body,
     });
 
-    // Re-fetch by name to get real ID (create returns id: 0)
     const all = await this.httpClient.request<RawMediaTypeListItem[]>({
       method: 'GET',
       path: '/mediaType/',
@@ -276,7 +279,6 @@ export class MediaTypeResource {
     const created = all.find((t) => t.name === data.name);
     if (!created) throw new Error(`Created media type "${data.name}" but could not find it in the listing`);
 
-    // Fetch full detail by ID
     const detail = await this.httpClient.request<RawMediaType>({
       method: 'GET',
       path: `/mediaType/${created.id}`,

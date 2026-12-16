@@ -360,6 +360,27 @@ describe('ListResource', () => {
       return body;
     }
 
+    it.each([
+      ['description', 'Garment sizes', 'Garment sizes'],
+      ['isDefaultLanguage', true, true],
+      ['primaryGroup', 35, { id: 35 }],
+      ['sharedGroups', [34, 40], [{ id: 34 }, { id: 40 }]],
+    ] as const)('sends %s in the PUT body', async (option, value, expected) => {
+      await resource.update(LIST_ID, { [option]: value });
+      expect(putBody()[option]).toEqual(expected);
+    });
+
+    it('throws without writing when update() makes the list both default and forced language', async () => {
+      await expect(resource.update(LIST_ID, { isForcedLanguage: true, isDefaultLanguage: true })).rejects.toThrow('cannot both be true');
+      expect(putCalls()).toHaveLength(0);
+    });
+
+    it('throws without writing when update() shares the list with its primary group', async () => {
+      await expect(resource.update(LIST_ID, { primaryGroup: 35, sharedGroups: [35] }))
+        .rejects.toThrow('sharedGroups cannot contain the primaryGroup id (35)');
+      expect(putCalls()).toHaveLength(0);
+    });
+
     it('addItems sends the same body as addItem followed by save()', async () => {
       const item = { name: 'Large', value: 'l', selected: true, sublistId: 72 };
       const expected = await mutableBody((list) => list.addItem(item));
@@ -466,6 +487,27 @@ describe('ListResource', () => {
     expect(list.name).toBe('New List');
     expect(Object.keys(list.items)).toHaveLength(1);
     expect(list.items['Item A'].value).toBe('a');
+  });
+
+  it('create() sends item sublists as strings and defaults selected to false', async () => {
+    let postBody: Record<string, unknown> = {};
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; body?: unknown }) => {
+      if (opts.method === 'POST') {
+        postBody = opts.body as Record<string, unknown>;
+        return { id: 78, name: 'Regions', language: 'en', items: [] };
+      }
+      throw new Error('Unexpected');
+    });
+
+    await resource.create({
+      name: 'Regions',
+      items: [{ name: 'Europe', value: 'eu', sublistId: 72 }, { name: 'Asia', value: 'as', selected: true }],
+    });
+
+    expect(postBody.items).toEqual([
+      { id: '0', name: 'Europe', value: 'eu', isSelected: false, sublist: '72', sequence: 1 },
+      { id: '0', name: 'Asia', value: 'as', isSelected: true, sublist: '', sequence: 2 },
+    ]);
   });
 
   it('create() throws if name is empty', async () => {

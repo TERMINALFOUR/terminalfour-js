@@ -103,7 +103,6 @@ describe('ElementResolver', () => {
       const result = await resolver.resolveValue(html, el, 'en', undefined, context);
       expect(result).toBe('<p><t4 type="sslink" sslink_id="42"/></p>');
 
-      // Verify the PUT /ssl call was made correctly
       const sslCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
         (c: unknown[]) => (c[0] as { method: string; path: string }).method === 'PUT' && (c[0] as { path: string }).path === '/ssl',
       );
@@ -805,7 +804,6 @@ describe('ElementResolver', () => {
 
       expect(result['Name#1:1']).toBe('My Item');
       expect(result['Title#2:1']).toBe('Hello');
-      // Radio/list value resolved to listId:itemId
       expect(result['Size#12:9']).toBe('1:1');
     });
 
@@ -1046,7 +1044,6 @@ describe('ElementResolver', () => {
       expect(result).toHaveLength(2);
       expect(result[0].repeaterContent.elements['Heading#2:1']).toBe('HA');
       expect(result[1].repeaterContent.elements['Heading#2:1']).toBe('HB');
-      // Distinct negative repeater IDs
       expect(result[0].repeaterId).toBeLessThan(0);
       expect(result[1].repeaterId).toBeLessThan(0);
     });
@@ -1056,6 +1053,142 @@ describe('ElementResolver', () => {
       const items = [{ name: 'X', fields: { Foo: 'bar' } }];
       const result = await resolver.buildRepeaterValue(items, bareEl, 'en', 10);
       expect(result).toBe(items);
+    });
+  });
+});
+
+describe('ElementResolver – edge cases', () => {
+  const UNKNOWN_TYPE_ID = 99;
+  const context: ResolveContext = { fromSectionId: 10, fromContentId: 100 };
+  let http: HttpClient;
+  let resolver: ElementResolver;
+
+  const requests = () => (http.request as ReturnType<typeof vi.fn>).mock.calls
+    .map((c: unknown[]) => c[0] as { method: string; path: string; body?: Record<string, unknown> });
+  const sslBody = () => requests().find((r) => r.method === 'PUT' && r.path === '/ssl')!.body!;
+
+  /** Answers the type and list lookups, plus a target section lookup and SS link creation. */
+  function mockSectionTarget(sectionId: number, target: { path: string; name: string }, contentName?: string) {
+    (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+      if (opts.path === '/type/') return ELEMENT_TYPES;
+      if (opts.path === `/hierarchy/${sectionId}/en`) return target;
+      if (contentName && opts.path.startsWith(`/content/${sectionId}/`)) return { name: contentName };
+      if (opts.method === 'PUT' && opts.path === '/ssl') return { id: 42 };
+      throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+    });
+  }
+
+  beforeEach(() => {
+    http = mockHttpClient();
+    setupListMock(http);
+    resolver = new ElementResolver(http, 'en', new TypeRegistry(http));
+  });
+
+  describe('pass-through types', () => {
+    it('returns a repeater array unchanged from resolveValue', async () => {
+      const items = [{ name: 'Slide', fields: { Heading: 'H' } }];
+      expect(await resolver.resolveValue(items, makeElement({ type: 19 }), 'en')).toBe(items);
+    });
+
+    it('returns the value unchanged for an element type the instance does not define', async () => {
+      const value = { custom: true };
+      expect(await resolver.resolveValue(value, makeElement({ type: UNKNOWN_TYPE_ID }), 'en')).toBe(value);
+    });
+  });
+
+  describe('elements without an alias', () => {
+    const unaliased = (type: number, listId: number) => makeElement({ type, listId, name: 'Size', alias: '' });
+
+    it.each([
+      ['Select Box', 7, 1],
+      ['Radio Button', 9, 1],
+      ['Check Box', 6, 1],
+      ['Multi-select List', 15, 1],
+      ['Cascading List', 10, 75],
+    ])('%s names the field by its element name in an invalid value error', async (_label, type, listId) => {
+      await expect(resolver.resolveValue('Medium', unaliased(type, listId), 'en'))
+        .rejects.toThrow('"Medium" for field "Size"');
+    });
+
+    it('names the repeater by its element name when it has too few items', async () => {
+      const repeater = makeElement({
+        type: 19, name: 'Slides', alias: '',
+        contentTypeElementConfiguration: { contentTypeId: 99, minRepeats: 1, maxRepeats: 0 },
+      });
+      await expect(resolver.buildRepeaterValue([], repeater, 'en', 10))
+        .rejects.toThrow('Field "Slides" needs at least 1 item');
+    });
+
+    it('lists fields by their element names in an unknown field error', async () => {
+      const elements = [makeElement({ id: 1, name: 'Name', alias: 'Name', type: 1 }), makeElement({ id: 2, name: 'Summary', alias: '', type: 1 })];
+      await expect(resolver.buildElements({ Nope: 'x' }, elements, 'Item', 'en', 10))
+        .rejects.toThrow('Valid fields are: "Summary"');
+    });
+
+    it('names the field by its element name when it exceeds maxSize', async () => {
+      const SHORT_MAX_SIZE = 3;
+      const elements = [makeElement({ id: 2, name: 'Summary', alias: '', type: 1, maxSize: SHORT_MAX_SIZE })];
+      await expect(resolver.buildElements({ Summary: 'Hello' }, elements, 'Item', 'en', 10))
+        .rejects.toThrow(`Field "Summary" exceeds max size: 5 characters (max ${SHORT_MAX_SIZE})`);
+    });
+  });
+
+  describe('buildElements', () => {
+    it('writes only the given fields when the content type has no Name element', async () => {
+      const elements = [makeElement({ id: 2, name: 'Title', alias: 'Title', type: 1 })];
+      expect(await resolver.buildElements({ Title: 'Hello' }, elements, 'Item', 'en', 10)).toEqual({ 'Title#2:1': 'Hello' });
+    });
+  });
+
+  describe('single values for multi-value lists', () => {
+    it('resolves a single Multi-select List name', async () => {
+      expect(await resolver.resolveValue('Large', makeElement({ type: 15, listId: 1 }), 'en')).toBe('1:1');
+    });
+
+    it('resolves a single Cascading List name', async () => {
+      expect(await resolver.resolveValue('Soccer', makeElement({ type: 10, listId: 75 }), 'en')).toBe('75:311');
+    });
+  });
+
+  describe('Section/Content Link path', () => {
+    it('uses the section name as the path when the target section has no path', async () => {
+      mockSectionTarget(237, { path: '', name: 'Research' });
+      await resolver.resolveValue({ sectionId: 237, linkText: 'Go' }, makeElement({ type: 14 }), 'en', undefined, context);
+      expect(sslBody().path).toBe('Research');
+    });
+
+    it('appends the content name to the section path for a content link', async () => {
+      mockSectionTarget(233, { path: 'Home &raquo; Blog', name: 'Blog' }, 'My Article');
+      await resolver.resolveValue({ sectionId: 233, contentId: 171 }, makeElement({ type: 14 }), 'en', undefined, context);
+      expect(sslBody().path).toBe('Home &raquo; Blog &raquo; My Article');
+    });
+  });
+
+  describe('HTML SS link anchors', () => {
+    const htmlElement = makeElement({ type: 3 });
+
+    it.each([
+      ['the section path for a section link', { path: 'Home &raquo; Courses', name: 'Courses' }, '', 'Home &raquo; Courses'],
+      ['the section name when the section has no path', { path: '', name: 'Courses' }, '', 'Courses'],
+      ['the section name and link text for a content link without a section path', { path: '', name: 'Courses' }, ' data-content-id="456"', 'Courses &raquo; Intro'],
+    ])('sends %s as the new link path', async (_label, target, contentAttribute, expectedPath) => {
+      mockSectionTarget(233, target);
+      const html = `<a href="#" data-t4-sslink="new" data-section-id="233"${contentAttribute}>Intro</a>`;
+      await resolver.resolveValue(html, htmlElement, 'en', undefined, context);
+      expect(sslBody().path).toBe(expectedPath);
+    });
+
+    it('leaves a new link anchor unchanged and creates no link when there is no context', async () => {
+      const html = '<p><a href="#" data-t4-sslink="new" data-section-id="233">courses</a></p>';
+      (http.request as ReturnType<typeof vi.fn>).mockClear();
+      expect(await resolver.resolveValue(html, htmlElement, 'en')).toBe(html);
+      expect(requests().filter((r) => r.path !== '/type/')).toEqual([]);
+    });
+
+    it('leaves HTML unchanged when data-section-id is on an element that is not an anchor', async () => {
+      const html = '<div data-section-id="233">Not a link</div>';
+      expect(await resolver.resolveValue(html, htmlElement, 'en', undefined, context)).toBe(html);
+      expect(requests().some((r) => r.path === '/ssl')).toBe(false);
     });
   });
 });

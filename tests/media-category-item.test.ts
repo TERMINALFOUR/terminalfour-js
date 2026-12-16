@@ -76,8 +76,8 @@ describe('MediaCategoryItem', () => {
       expect(callArgs.method).toBe('PUT');
       expect(callArgs.path).toBe('/mediacategory/367/en');
       expect(callArgs.body.name).toBe('New Name');
-      expect(callArgs.body.id).toBe(367); // preserved
-      expect(callArgs.body.channels).toEqual([]); // preserved
+      expect(callArgs.body.id).toBe(367);
+      expect(callArgs.body.channels).toEqual([]);
     });
 
     it('updates internal raw data for subsequent saves', async () => {

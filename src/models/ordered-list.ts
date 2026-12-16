@@ -50,8 +50,11 @@ export interface ReorderOptions {
  * fully-manual sections, go through unchanged.
  */
 export abstract class OrderedList<T extends { id: number }> extends Array<T> {
-  // Derived arrays (map/filter/slice/etc.) are plain Arrays — the subclass
-  // constructors aren't drop-in replacements for Array(length).
+  /**
+   * Makes derived arrays (`map`, `filter`, `slice` and so on) plain `Array`s,
+   * because the subclass constructors are not drop-in replacements for
+   * `Array(length)`.
+   */
   static get [Symbol.species](): ArrayConstructor {
     return Array;
   }
@@ -97,7 +100,6 @@ export abstract class OrderedList<T extends { id: number }> extends Array<T> {
    * that live in a section override this; the default is a no-op.
    */
   protected async assertWritable(): Promise<void> {
-    // Default: writable. Overridden by section-backed lists.
   }
 
   private get ids(): number[] {
@@ -168,8 +170,6 @@ export abstract class OrderedList<T extends { id: number }> extends Array<T> {
       );
     }
 
-    // Blocked if the section is a mirror (read-only). After validation so bad
-    // input still fails fast without a network call.
     await this.assertWritable();
 
     const byId = new Map(this.map((item) => [item.id, item]));
@@ -188,6 +188,10 @@ export abstract class OrderedList<T extends { id: number }> extends Array<T> {
    * Provide exactly one of `position` (1-based), `before`, `after`, or `to`.
    * Persists the move and updates this array's in-memory order. Throws (with no
    * API call) on an unknown target ID, an unknown sibling, or invalid options.
+   *
+   * The target index is computed against the list without the moved item. This
+   * keeps `before`/`after` positions stable and lets the same index serve both
+   * the API request and the in-memory splice.
    */
   async reorder(id: number, options: ReorderOptions): Promise<void> {
     this.assertInitialized();
@@ -211,9 +215,6 @@ export abstract class OrderedList<T extends { id: number }> extends Array<T> {
       );
     }
 
-    // Compute the target index against the list WITHOUT the moved item, so
-    // before/after reference positions are stable and the same index is valid
-    // for both the wire PUT and the in-memory splice.
     const withoutMoved = this.filter((item) => item.id !== id);
     let targetIndex: number;
 
@@ -245,8 +246,6 @@ export abstract class OrderedList<T extends { id: number }> extends Array<T> {
       targetIndex = options.before !== undefined ? siblingIndex : siblingIndex + 1;
     }
 
-    // Blocked if the section is a mirror (read-only). After validation so bad
-    // input still fails fast without a network call.
     await this.assertWritable();
 
     await this.move(id, targetIndex);

@@ -58,12 +58,19 @@
     "test": "vitest --run",
     "typecheck:tests": "tsc -p tsconfig.types.json",
     "prepare": "npm run generate:version",
-    "prepublishOnly": "npm run test && npm run build"
+    "prepublishOnly": "npm run test && npm run build",
+    "lint": "eslint src tests eslint-rules --max-warnings 0",
+    "prelint": "npm run generate:version",
+    "test:coverage": "vitest --run --coverage",
+    "pretest:coverage": "npm run generate:version"
   },
   "devDependencies": {
     "@types/node": "^25.5.2",
+    "@vitest/coverage-v8": "^5.0.3",
+    "eslint": "^10.17.0",
     "fast-check": "^4.1.1",
     "typescript": "^5.7.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^5.0.0"
   },
   "license": "Elastic-2.0"
