@@ -2096,8 +2096,8 @@ export class NavigationResource {
   }
 
   /**
-   * Builds and validates properties for the given navigation type.
-   * Types without a dedicated builder pass their properties through as-is.
+   * Builds and validates properties for the given navigation type. Every type has its own
+   * builder; `create()` rejects any other type before this is called.
    */
   private async buildProperties(
     type: NavigationType,

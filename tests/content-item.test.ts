@@ -2286,7 +2286,7 @@ describe('ContentItem – reading and saving edge cases', () => {
     const UNMAPPED_AUTH_LEVEL = 7;
 
     it.each([
-      ['a missing auth level as a contributor', undefined, 'contributor'],
+      ['a missing auth level as a contributor (known bug #146)', undefined, 'contributor'],
       ['an unmapped auth level as unknown', UNMAPPED_AUTH_LEVEL, `unknown (${UNMAPPED_AUTH_LEVEL})`],
     ])('reads %s', async (_label, authLevel, expectedType) => {
       mockRoutes({

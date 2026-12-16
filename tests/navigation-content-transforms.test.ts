@@ -311,7 +311,7 @@ describe('navigation content transforms', () => {
       expect(sent).toEqual(valuesAsSaved(values));
     });
 
-    it('link-menu sends back the values it was read with', async () => {
+    it('link-menu sends back the values it was read with, except link-display-type (known bug #136)', async () => {
       const sent = await saveWithChanges(linkMenu(), {});
       const { 'link-display-type': _linkDisplayType, ...comparableValues } = valuesAsSaved(LINK_MENU_VALUES);
       expect(sent).toMatchObject(comparableValues);
@@ -366,7 +366,7 @@ describe('navigation content transforms', () => {
       expect(sent).toEqual(expected);
     });
 
-    it('keyword-search', async () => {
+    it("keyword-search, with number-of-pieces sent as '' (known bug #126)", async () => {
       const sent = await saveWithPropertiesRemoved(keywordSearch(), KEYWORD_CONTENT_TYPES);
       expect(sent).toEqual({
         'fetch-method': 'fetch-method-current', 'narrow-on-fulltext': 'no', 'template-list-get': '-1',
@@ -566,7 +566,7 @@ describe('navigation content transforms', () => {
   });
 
   describe('publish-to-one-file save', () => {
-    it('writes the element mode fields and drops the specific section', async () => {
+    it('writes the element mode fields, sending the element as given, and drops the specific section (known bug #142)', async () => {
       const sent = await saveWithChanges(publishOneFile(), { startSection: 'element', startSectionElement: 'Find Section' });
 
       expect(sent).toMatchObject({
@@ -664,7 +664,7 @@ describe('navigation content transforms', () => {
       expect(sent).toMatchObject({ 'fetch-method': apiFetchMethod, 'section': '0' });
     });
 
-    it('sends the search section element instead of the search section when set', async () => {
+    it('sends the search section element, as its alias, instead of the search section when set (known bug #142)', async () => {
       const sent = await saveKeywordSearch({ searchSectionElement: 'FindItems' });
 
       expect(sent).toMatchObject({ 'search-section': '0', 'template-element-for-search-section': 'FindItems' });

@@ -1169,7 +1169,7 @@ describe('ContentResource – additional write paths', () => {
       expect(slides[0].repeaterContent).toEqual({ name: 'Slide 1', elements: { 'Name#1:1': 'Slide 1', 'Heading#2:1': 'H1' } });
     });
 
-    it('falls back to pending (status 1) for an unrecognised status', async () => {
+    it('falls back to pending (status 1) for an unrecognised status (known bug #163)', async () => {
       const PENDING_STATUS_CODE = 1;
       const unrecognisedStatus = 'bogus' as unknown as 'approved';
       await resource.create({ type: 44, name: 'New Item', fields: {}, status: unrecognisedStatus });

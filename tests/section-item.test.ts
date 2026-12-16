@@ -593,7 +593,7 @@ describe('SectionItem', () => {
       await expect(item.save()).rejects.toThrow('Cannot save customFields');
     });
 
-    it('should throw when the instance metadata config cannot be read and create no content', async () => {
+    it('reports a failed metadata config read as not configured, after the section PUT (known bug #141)', async () => {
       const http = mockHttpClient();
       const calls: Array<{ method: string; path: string }> = [];
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
@@ -608,6 +608,7 @@ describe('SectionItem', () => {
       await expect(item.save()).rejects.toThrow(
         'Cannot save customFields: no Section Meta Data content type is configured on this T4 instance',
       );
+      expect(calls.filter((c) => c.method === 'PUT' && c.path === '/hierarchy/233/en')).toHaveLength(1);
       expect(calls.filter((c) => c.path.startsWith('/content'))).toHaveLength(0);
     });
 

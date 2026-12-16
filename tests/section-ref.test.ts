@@ -520,7 +520,7 @@ describe('SectionRef', () => {
       });
     });
 
-    it('reports a user without an authLevel as a contributor', async () => {
+    it('reports a user without an authLevel as a contributor (known bug #146)', async () => {
       const { authLevel: _omitted, ...userWithoutAuthLevel } = userDto;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
         if (opts.path === '/section/233/en/owner') return ownerDto;
