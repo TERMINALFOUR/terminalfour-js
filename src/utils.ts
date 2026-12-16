@@ -181,6 +181,21 @@ export const STATUS_MAP: Record<number, string> = {
   3: 'draft',
 };
 
+/** Whether `value` is one of `options`' own keys. Inherited keys such as `constructor` don't count. */
+export function isKnownOption<K extends string>(options: Readonly<Record<K, unknown>>, value: unknown): value is K {
+  return typeof value === 'string' && Object.hasOwn(options, value);
+}
+
+/**
+ * Returns what `options` maps `value` to. Anything that isn't one of its own keys throws
+ * `Unknown <label> "<value>". Valid options: ...`, so a misspelt or unsupported option is
+ * never replaced by a default.
+ */
+export function resolveKnownOption<K extends string, V>(options: Readonly<Record<K, V>>, value: unknown, label: string): V {
+  if (isKnownOption(options, value)) return options[value];
+  throw new Error(`Unknown ${label} "${String(value)}". Valid options: ${Object.keys(options).join(', ')}`);
+}
+
 /**
  * Converts a numeric T4 status code to a friendly string.
  */

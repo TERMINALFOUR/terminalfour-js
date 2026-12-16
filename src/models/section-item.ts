@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { mapStatus, STATUS_CODES, assertRequired, assertSectionNotMirrored, isDeepEqual } from '../utils.js';
+import { mapStatus, STATUS_CODES, assertRequired, assertSectionNotMirrored, isDeepEqual, resolveKnownOption } from '../utils.js';
 import { ApiSectionDTO } from '../types.js';
 import { ContentResource } from '../resources/content-resource.js';
 import { MediaCreateFn } from '../element-resolver.js';
@@ -78,6 +78,17 @@ export class SectionItem {
   }
 
   /**
+   * The status code `save()` sends. An unchanged status sends the stored code back, even
+   * one the SDK doesn't map (read as `'unknown (n)'`). A changed status must be one of
+   * the known statuses, or this throws before anything is sent.
+   */
+  private _statusCodeToSave(): number {
+    const storedCode = Number(this._rawData.status) || 0;
+    if (this.status === mapStatus(storedCode)) return storedCode;
+    return resolveKnownOption(STATUS_CODES, this.status, 'status');
+  }
+
+  /**
    * Persists current property values to the server via PUT.
    * Rejects mirrored sections and over-length name, filename, or outputUri
    * values (issue #49) before any write. The mirror guard runs first and uses
@@ -88,13 +99,12 @@ export class SectionItem {
    */
   async save(): Promise<void> {
     assertRequired(this.name, 'Section name');
+    const statusCode = this._statusCodeToSave();
     assertSectionNotMirrored(this._httpClient, this.id, this._rawData);
     const changedLengthFields = this._changedLengthValidatedFields();
     if (Object.keys(changedLengthFields).length > 0) {
       await validateSectionFieldLengths(this._httpClient, changedLengthFields);
     }
-
-    const statusCode = STATUS_CODES[this.status] ?? (Number(this._rawData.status) || 0);
 
     const updated = {
       ...this._rawData,

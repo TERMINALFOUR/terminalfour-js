@@ -764,6 +764,20 @@ describe('MediaResource', () => {
       expect(fd.get('syntaxType')).toBe('2');
     });
 
+    it.each(['cobol', 'constructor'])('save() rejects the unknown syntax type "%s" and sends nothing', async (syntaxType) => {
+      setupCssMocks();
+      const item = await resource.get(4635);
+      item.syntaxType = syntaxType;
+      await expect(item.save()).rejects.toThrow(`Unknown syntax type "${syntaxType}". Valid options: none, javascript, css, html, php, java`);
+      const writes = (http.request as ReturnType<typeof vi.fn>).mock.calls.filter((c: unknown[]) => (c[0] as { method: string }).method === 'POST');
+      expect(writes).toHaveLength(0);
+    });
+
+    it('update() rejects an unknown syntax type', async () => {
+      setupCssMocks();
+      await expect(resource.update(4635, { syntaxType: 'cobol' })).rejects.toThrow('Unknown syntax type "cobol"');
+    });
+
     it('save() does not send file/fileName for non-binary media', async () => {
       setupCssMocks();
       const item = await resource.get(4635);

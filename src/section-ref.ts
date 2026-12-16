@@ -1,4 +1,5 @@
 import { HttpClient } from './http-client.js';
+import { resolveKnownOption } from './utils.js';
 import {
   LanguageOption,
   SectionChannel,
@@ -965,6 +966,7 @@ export class SectionRef {
    */
   async addSection(data: Omit<AddSectionData, 'parentId'>, options?: LanguageOption): Promise<SectionItem> {
     assertRequired(data.name, 'Section name');
+    const statusCode = resolveKnownOption(STATUS_CODES, data.status ?? 'approved', 'status');
     await validateSectionFieldLengths(this.httpClient, { name: data.name });
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
@@ -990,7 +992,7 @@ export class SectionRef {
       body: {
         parent: String(this.sectionId),
         name: data.name,
-        status: String(STATUS_CODES[data.status ?? 'approved'] ?? 0),
+        status: String(statusCode),
         workflow: '0',
         path: '',
         'output-uri': '',

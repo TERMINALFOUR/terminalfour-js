@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config';
  */
 const coverageThresholds = {
   statements: 99,
-  branches: 94,
+  branches: 94.5,
   functions: 100,
   lines: 99,
 };

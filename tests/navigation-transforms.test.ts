@@ -378,6 +378,13 @@ describe('navigation property transformers', () => {
       expect(sentPropertyValues(calls)['fetch-method']).toBe(apiValue);
     });
 
+    it('rejects an unknown fetchMethod and sends nothing', async () => {
+      const calls = serve(http, rawNavigation(PAGINATION));
+      await expect(resource.update(PAGINATION.id, { properties: { fetchMethod: 'everywhere' } }))
+        .rejects.toThrow('Invalid fetchMethod "everywhere". Valid options: current, current-branch, branch, branch-at-level, section');
+      expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    });
+
     it('turns the alternative layout flag off when altLayoutName is cleared', async () => {
       const calls = serve(http, rawNavigation(PAGINATION));
 

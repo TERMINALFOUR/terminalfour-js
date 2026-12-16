@@ -1,4 +1,5 @@
 import { HttpClient } from '../http-client.js';
+import { resolveKnownOption } from '../utils.js';
 import { ContentTypeData, ContentTypeFieldDef, ContentTypeSummary, WaitOption } from '../types.js';
 import { createTemporaryId, decodeHtmlEntities, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, DEFAULT_CACHE_TTL, DEFAULT_WRITE_WAIT_TIMEOUT, WRITE_WAIT_POLL_INTERVAL, sleep, getCacheEpoch, invalidateAllCaches, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, defaultMaxSizeForType, extractMaxLength, assertMaxLength, TtlValue, ValidationRuleSet, RawPrimaryGroup } from '../utils.js';
 import {
@@ -62,6 +63,9 @@ interface ApiContentType {
   /** Absent on instances that predate conditional elements. */
   conditionals?: RawConditional[];
 }
+
+/** The auth level of contributors, the level a content type gets when none is given or stored. */
+const CONTRIBUTOR_AUTH_LEVEL = 2;
 
 /** The content type category ID that marks a system content type. */
 const SYSTEM_CONTENT_TYPE = 30;
@@ -313,6 +317,12 @@ function mapContentTypeSummary(raw: ApiContentType): ContentTypeSummary {
   };
 }
 
+/** The minimum user level the SDK reads for a stored content type; contributor when none is stored. */
+function readMinUserLevel(raw: ApiContentType): string {
+  const level = raw.minAuthLevel ?? CONTRIBUTOR_AUTH_LEVEL;
+  return AUTH_LEVEL_MAP[level] ?? `unknown (${raw.minAuthLevel})`;
+}
+
 /**
  * Maps a raw API content type response to a ContentTypeData object.
  * Each field carries its element id as a non-enumerable `_elementId`, which save() uses to match fields to raw elements.
@@ -359,7 +369,7 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
   return {
     data: {
       ...mapContentTypeSummary(raw),
-      minUserLevel: AUTH_LEVEL_MAP[raw.minAuthLevel ?? 2] ?? `unknown (${raw.minAuthLevel})`,
+      minUserLevel: readMinUserLevel(raw),
       workflow: raw.workflow ?? 0,
       sharedGroups: readSharedGroups(raw.sharedGroups),
       primaryGroup: readPrimaryGroup(raw.primaryGroup),
@@ -1269,6 +1279,16 @@ export class ContentType implements ContentTypeData {
   }
 
   /**
+   * The auth level `save()` sends. An unchanged `minUserLevel` sends the stored level back,
+   * even one the SDK doesn't map (read as `'unknown (n)'`). A changed one must be a known
+   * user level, or this throws before anything is sent.
+   */
+  private _minAuthLevelToSave(): number {
+    if (this.minUserLevel === readMinUserLevel(this._rawData)) return this._rawData.minAuthLevel ?? CONTRIBUTOR_AUTH_LEVEL;
+    return resolveKnownOption(AUTH_LEVEL_REVERSE, this.minUserLevel, 'user level');
+  }
+
+  /**
    * Persists current property values to the server via PUT.
    *
    * By default waits until the change is readable from the server before
@@ -1286,13 +1306,12 @@ export class ContentType implements ContentTypeData {
    */
   async save(options?: WaitOption): Promise<void> {
     assertRequired(this.name, 'Content type name');
+    const authLevel = String(this._minAuthLevelToSave());
     assertGroupsValid(this.primaryGroup, this.sharedGroups);
     assertFieldOptionsMatchFieldTypes(this.fields);
     await this._validationRules.assertContentType(this, Object.values(this.fields));
 
     const settlePredicate = this._buildSettlePredicate();
-
-    const authLevel = String(AUTH_LEVEL_REVERSE[this.minUserLevel] ?? this._rawData.minAuthLevel ?? 2);
 
     let rawElements = structuredClone((this._rawData.contentTypeElements ?? []) as Array<ApiContentTypeElement>);
 
@@ -1915,6 +1934,7 @@ export class ContentTypeResource {
     if (!data.name?.trim()) {
       throw new Error('Content type name is required');
     }
+    const minAuthLevel = resolveKnownOption(AUTH_LEVEL_REVERSE, data.minUserLevel ?? 'contributor', 'user level');
     if (!data.elements?.length) {
       throw new Error('Content type must have at least one element');
     }
@@ -2060,7 +2080,7 @@ export class ContentTypeResource {
         editable: true,
         fullAccess: true,
         enableDirectEdit: data.directEdit ?? true,
-        minAuthLevel: String(AUTH_LEVEL_REVERSE[data.minUserLevel ?? 'contributor'] ?? 2),
+        minAuthLevel: String(minAuthLevel),
         workflow: data.workflow !== undefined ? String(data.workflow) : '',
         warningMessage: '',
         elementIdforFilename: elementIdForFilename,

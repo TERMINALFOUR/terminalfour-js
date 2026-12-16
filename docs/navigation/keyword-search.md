@@ -118,6 +118,7 @@ await t4.navigation.create({
 | `afterPaginationHtml` | `string` | `''` | HTML after pagination. |
 
 ## Validation
+- Every property that takes a fixed set of values throws `Invalid <property> "<value>". Valid options: ...` for any other value, on `create()`, `update()` and `save()`.
 
 - When `keywordFetchMethod` is `'section'`, `keywordSection` is required and validated.
 - For a `'section'` or `'branch'` content search, set exactly one of `searchSection` and `searchSectionElement`.

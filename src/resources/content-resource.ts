@@ -7,6 +7,7 @@ import {
 } from '../types.js';
 import { getCacheEpoch, resolveLanguage, toTimestamp, STATUS_CODES, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirroredCached, assertKnownKeys, declareUpdateOptions } from '../utils.js';
 import { ContentItem, ContentItemLoader, createContentItem } from '../models/content-item.js';
+import { resolveKnownOption } from '../utils.js';
 import { ContentList } from '../models/content-list.js';
 import { ElementResolver, TemplateElement, ResolveContext, MediaCreateFn } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
@@ -228,6 +229,7 @@ export class ContentResource {
   /** Creates a new content item in this section. */
   async create(data: CreateContentData, options?: LanguageOption): Promise<ContentItem> {
     assertRequired(data.name, 'Content name');
+    const statusCode = resolveKnownOption(STATUS_CODES, data.status ?? 'pending', 'status');
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     await assertSectionNotMirroredCached(this.httpClient, this.sectionId, language);
 
@@ -246,9 +248,6 @@ export class ContentResource {
       language,
       context,
     );
-
-    const statusName = data.status ?? 'pending';
-    const statusCode = STATUS_CODES[statusName] ?? 1;
 
     const dto = await this.httpClient.request<ContentDTO>({
       method: 'POST',

@@ -1,4 +1,5 @@
 import { HttpClient } from '../http-client.js';
+import { resolveKnownOption } from '../utils.js';
 import { formatFileSize, parseElementKey, STATUS_MAP, resolveFileToBlob, deriveFilename, FileInput, assertRequired, isDeepEqual } from '../utils.js';
 
 /** Extension → syntax type mapping for non-binary media */
@@ -205,6 +206,7 @@ export class MediaItem {
       throw new Error('Cannot save media item — no category assigned.');
     }
     const sent = this.captureSentState();
+    const sentSyntaxType = sent.syntaxType ? resolveKnownOption(SYNTAX_TYPE_REVERSE, sent.syntaxType, 'syntax type') : SYNTAX_TYPE_REVERSE.none;
 
     const elementsObj: Record<string, unknown> = {};
     for (const [friendlyName, value] of Object.entries(sent.fields)) {
@@ -216,7 +218,7 @@ export class MediaItem {
     let resolvedBlob: Blob | null = null;
     let resolvedFilename = '';
     let newMediaTypeId = sent.mediaTypeId;
-    let newSyntaxType = sent.syntaxType ? (SYNTAX_TYPE_REVERSE[sent.syntaxType] ?? 0) : 0;
+    let newSyntaxType = sentSyntaxType;
 
     if (hasFileReplacement) {
       resolvedBlob = await resolveFileToBlob(sent.file!.selection.source);

@@ -829,13 +829,13 @@ describe('ContentResource', () => {
       expect(mutableBody.status).toBe(PENDING_STATUS_CODE);
     });
 
-    it('falls back to pending for an unrecognised status on both paths', async () => {
-      const PENDING_STATUS_CODE = 1;
+    it('rejects an unrecognised status on both paths without writing', async () => {
       const unrecognisedStatus = 'bogus' as unknown as 'approved';
-      const updateBody = await bodyWrittenByUpdate({ status: unrecognisedStatus });
-      const mutableBody = await bodyWrittenByMutableSave((item) => { item.status = unrecognisedStatus; });
-      expect(updateBody.status).toBe(PENDING_STATUS_CODE);
-      expect(mutableBody.status).toBe(PENDING_STATUS_CODE);
+      await expect(resource.update(999, { status: unrecognisedStatus })).rejects.toThrow('Unknown status "bogus". Valid options: approved, pending, inactive, draft');
+      const item = await resource.get(999);
+      item.status = unrecognisedStatus;
+      await expect(item.save()).rejects.toThrow('Unknown status "bogus"');
+      expect(recordedCalls().filter((call) => call.method === 'POST')).toHaveLength(0);
     });
 
     it('clears a field assigned null through update() the same way as through save()', async () => {
@@ -1169,11 +1169,11 @@ describe('ContentResource – additional write paths', () => {
       expect(slides[0].repeaterContent).toEqual({ name: 'Slide 1', elements: { 'Name#1:1': 'Slide 1', 'Heading#2:1': 'H1' } });
     });
 
-    it('falls back to pending (status 1) for an unrecognised status (known bug #163)', async () => {
-      const PENDING_STATUS_CODE = 1;
+    it('rejects an unrecognised status before sending any request', async () => {
       const unrecognisedStatus = 'bogus' as unknown as 'approved';
-      await resource.create({ type: 44, name: 'New Item', fields: {}, status: unrecognisedStatus });
-      expect(createBody().status).toBe(PENDING_STATUS_CODE);
+      await expect(resource.create({ type: 44, name: 'New Item', fields: {}, status: unrecognisedStatus }))
+        .rejects.toThrow('Unknown status "bogus". Valid options: approved, pending, inactive, draft');
+      expect(requests()).toHaveLength(0);
     });
   });
 

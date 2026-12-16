@@ -131,6 +131,17 @@ await t4.section(233).update({ title: 'News' });
 
 `contentTypes.update()` also checks the keys of each `addFields` and `updateFields` entry.
 
+## Unknown option values
+
+An option that takes one of a fixed set of values throws when it's given anything else, before any request is sent. The value is never replaced by a default:
+
+```typescript
+await t4.section(233).content.create({ type: 44, name: 'News', fields: {}, status: 'aproved' });
+// Error: Unknown status "aproved". Valid options: approved, pending, inactive, draft
+```
+
+This applies to content and section `status`, content type `minUserLevel`, user `userLevel`, media `syntaxType`, and navigation properties such as `menuDisplayType`, `subNavigationType`, `sortType` and `fetchMethod` (`Invalid menuDisplayType "sideways". Valid options: normal, dropdown`), on create and on save. When saving, an unchanged value read from Terminalfour is sent back as it is, even one the SDK doesn't recognise, such as a status read as `'unknown (5)'`. User `save()` is the exception: it always checks `userLevel`.
+
 ## Enable debug logging
 
 Set `T4_DEBUG=1` to print HTTP requests and internal warnings:

@@ -72,6 +72,7 @@ await t4.navigation.create({
 | `betweenPaginationHtml` | `string` | `''` | HTML between pagination links. |
 
 ## Validation
+- Every property that takes a fixed set of values throws `Invalid <property> "<value>". Valid options: ...` for any other value, on `create()`, `update()` and `save()`.
 
 - `contentTypeId` is required and validated.
 - When provided, `altLayoutName` is validated against the content type's layouts.
