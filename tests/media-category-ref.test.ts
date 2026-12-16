@@ -64,7 +64,7 @@ describe('MediaCategoryRef', () => {
 
   beforeEach(() => {
     http = mockHttpClient();
-    ref = new MediaCategoryRef(http, 367, 'en');
+    ref = new MediaCategoryRef(http, 367);
   });
 
   describe('get()', () => {

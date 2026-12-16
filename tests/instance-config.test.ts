@@ -102,13 +102,13 @@ describe('parseInstanceConfig', () => {
   });
 
   it('nests advanced options under advanced by group', () => {
-    expect(config.advanced.fileManagement.maximumUploadSize).toBe(50000);
-    expect(config.advanced.fileManagement.storageLocation).toBe('/web/filestore/');
-    expect(config.advanced.caching.enable).toBe(true);
+    expect(config.advanced.fileManagement?.maximumUploadSize).toBe(50000);
+    expect(config.advanced.fileManagement?.storageLocation).toBe('/web/filestore/');
+    expect(config.advanced.caching?.enable).toBe(true);
   });
 
   it('converts multiInteger advanced options to number arrays', () => {
-    expect(config.advanced.environment.xformsSections).toEqual([3, 4]);
+    expect(config.advanced.environment?.xformsSections).toEqual([3, 4]);
   });
 
   it('exposes options the SDK cannot map under other with their raw names', () => {

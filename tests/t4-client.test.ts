@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { T4Client } from '../src/t4-client.js';
 import { SectionRef } from '../src/section-ref.js';
 import { MediaCategoryRef } from '../src/media-category-ref.js';
@@ -349,7 +349,7 @@ describe('T4Client', () => {
       const config = await client.config();
 
       expect(config.retainFullFilenames).toBe(true);
-      expect(config.advanced.fileManagement.maximumUploadSize).toBe(50000);
+      expect(config.advanced.fileManagement?.maximumUploadSize).toBe(50000);
     });
   });
 

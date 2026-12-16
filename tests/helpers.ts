@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest';
 /** Standard element type definitions matching the T4 API GET /type/ response */
 export const ELEMENT_TYPES = [
   { id: 1, name: 'Plain Text', listType: false },
@@ -29,6 +30,8 @@ export const HTML_EDITORS = [
 
 /** A request captured from a mocked `HttpClient.request`. */
 export type RecordedCall = { method: string; path: string; body?: Record<string, unknown> };
+/** A mocked `HttpClient.request` with a call signature, so its current implementation can be read back and called. */
+export type RequestMock = Mock<(options: RecordedCall) => Promise<unknown>>;
 
 /** Returns responses[n], repeating the last entry once the list is exhausted. */
 export const nth = <T>(responses: T[], n: number): T => responses[Math.min(n, responses.length - 1)];
@@ -38,3 +41,11 @@ export const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((
 
 /** Resolves after `ms` milliseconds; used to keep a mocked request in flight. */
 export const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Resolves with the error `promise` rejects with, and fails the test if it resolves instead. */
+export const rejectionOf = (promise: Promise<unknown>): Promise<Error> =>
+  promise.then(
+    () => {
+      throw new Error('Expected the promise to reject, but it resolved');
+    },
+    (error: Error) => error,
+  );

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PageLayoutResource } from '../src/resources/page-layout-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { invalidateAllCaches } from '../src/utils.js';
-import { delay } from './helpers.js';
+import { delay, rejectionOf } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -532,7 +532,7 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
     it('should surface a lookup failure with cause and not create the layout', async () => {
       const failure = new Error('Service Unavailable');
       route({ extensions: failure });
-      const err = await resource.create({ name: 'L', fileExtension: 'html' }).catch((e: Error) => e);
+      const err = await rejectionOf(resource.create({ name: 'L', fileExtension: 'html' }));
       expect(err).toBeInstanceOf(Error);
       expect((err as Error).message).toBe('Could not validate file extension "html": Service Unavailable');
       expect((err as Error).cause).toBe(failure);
@@ -628,7 +628,7 @@ describe('PageLayoutResource instance lookups (#56, #57)', () => {
       route({ extensions: failure });
       const layout = await resource.get(5);
       layout.fileExtension = 'html';
-      const err = await layout.save().catch((e: Error) => e);
+      const err = await rejectionOf(layout.save());
       expect((err as Error).message).toBe('Could not validate file extension "html": boom');
       expect((err as Error).cause).toBe(failure);
       expect(find('PUT')).toBeUndefined();
