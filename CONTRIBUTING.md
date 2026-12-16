@@ -18,9 +18,10 @@ npm run check:package   # check the packed package (run after build)
 npm test        # run the vitest suite
 npm run lint    # run ESLint on src/, tests/ and eslint-rules/
 npm run test:coverage   # run the suite and check the coverage thresholds
+npm run typecheck:tests # type-check everything under tests/
 ```
 
-`npm run build`, `npm run check:package`, `npm run test:coverage` and `npm run lint` must all pass before you open a merge request. CI runs the same commands. Coverage thresholds live in `vitest.config.ts`; a change that lowers coverage below them fails, so add tests rather than lowering the numbers. The HTML report is written to `coverage/index.html`.
+`npm run build`, `npm run check:package`, `npm run test:coverage`, `npm run lint` and `npm run typecheck:tests` must all pass before you open a merge request. CI runs the same commands. Coverage thresholds live in `vitest.config.ts`; a change that lowers coverage below them fails, so add tests rather than lowering the numbers. The HTML report is written to `coverage/index.html`.
 
 `npm run check:package` checks what would be published rather than `src/`: `publint` checks `package.json` and the `exports` map, `attw` checks type resolution for each TypeScript module mode, and `scripts/smoke-test-package.mjs` installs the packed tarball in a temporary directory, loads it with `import` and `require()`, and type-checks a small consumer. It makes no network calls.
 

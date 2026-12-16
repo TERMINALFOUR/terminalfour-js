@@ -3,6 +3,7 @@ import { SectionItem } from '../src/models/section-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { invalidateAllCaches } from '../src/utils.js';
 import { ELEMENT_TYPES } from './helpers.js';
+import type { ApiSectionDTO } from '../src/types.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -24,13 +25,13 @@ beforeEach(() => {
   invalidateAllCaches();
 });
 
-const rawSection = {
+const rawSection: ApiSectionDTO = {
   id: 233,
   name: 'Home',
   parent: 100,
   show: true,
   status: 0,
-  channels: [{ id: 1, pageLayout: 5 }],
+  channels: [{ id: 1, pageLayout: 5, inheritedPageLayout: 0 }],
 };
 
 describe('SectionItem', () => {
@@ -307,7 +308,7 @@ describe('SectionItem', () => {
 
     it('never writes NaN when the stored status is not a number', async () => {
       const http = mockHttpClient();
-      const item = new SectionItem({ ...rawSection, status: 'not-a-number' }, http, 'en');
+      const item = new SectionItem({ ...rawSection, status: 'not-a-number' } as unknown as ApiSectionDTO, http, 'en');
       item.show = false;
       await item.save();
       expect(findPut(http).body.status).toBe('0');
@@ -367,8 +368,9 @@ describe('SectionItem', () => {
         { id: 3, name: 'Media Test', type: 11, sequence: 2 },
       ];
       const storedElements = { 'Title#2:1': 'Old', 'Media Test#3:11': '' };
-      const calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }> = [];
-      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
+      type RecordedRequest = { method: string; path: string; body?: { elements: Record<string, unknown> } };
+      const calls: RecordedRequest[] = [];
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedRequest) => {
         calls.push(opts);
         if (opts.method === 'GET' && opts.path === '/content/233/42/en') {
           return { id: 42, contentTypeID: 75, name: '', elements: storedElements, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
@@ -387,8 +389,8 @@ describe('SectionItem', () => {
       item.customFields!['Title'] = 'Changed';
       await item.save();
       const contentUpdate = calls.find((c) => c.method === 'POST' && c.path === '/content/233/42/en');
-      expect(contentUpdate?.body.elements['Media Test#3:11']).toBe('');
-      expect(contentUpdate?.body.elements['Title#2:1']).toBe('Changed');
+      expect(contentUpdate?.body?.elements['Media Test#3:11']).toBe('');
+      expect(contentUpdate?.body?.elements['Title#2:1']).toBe('Changed');
     });
     describe('in-place edits to list and date customFields', () => {
       const listElements = [

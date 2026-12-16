@@ -3,7 +3,7 @@ import { SectionRef, SectionValidationRules } from '../src/section-ref.js';
 import { SectionItem } from '../src/models/section-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { assertSectionNotMirroredCached, invalidateAllCaches } from '../src/utils.js';
-import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf, delay } from './helpers.js';
+import { ELEMENT_TYPES, RecordedCall, RequestMock, nth, fetchesOf, delay } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -2839,7 +2839,7 @@ describe('SectionRef — length validation (#49)', () => {
       };
 
       beforeEach(() => {
-        const sectionHandler = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+        const sectionHandler = (http.request as RequestMock).getMockImplementation()!;
         (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
           if (opts.path === '/type/') return ELEMENT_TYPES;
           if (opts.path === '/content/type/75/233') return metaTemplate;
@@ -2863,7 +2863,7 @@ describe('SectionRef — length validation (#49)', () => {
 
       it('throws when no metadata content type is configured', async () => {
         currentSection = { ...storedSection, metaData: { id: 0, type: 0, enabled: false, active: false } };
-        const sectionHandler = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+        const sectionHandler = (http.request as RequestMock).getMockImplementation()!;
         (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
           if (opts.path === '/config/hierarchy.metaDataContentType') return { name: 'x', type: 'contentType', value: '0' };
           return sectionHandler(opts);

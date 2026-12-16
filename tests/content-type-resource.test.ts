@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ContentTypeResource, ValidationRules } from '../src/resources/content-type-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { getCacheEpoch, invalidateAllCaches } from '../src/utils.js';
-import { ELEMENT_TYPES, HTML_EDITORS, RecordedCall, nth, fetchesOf, delay } from './helpers.js';
+import { ELEMENT_TYPES, HTML_EDITORS, RecordedCall, nth, fetchesOf, delay, rejectionOf } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -1962,7 +1962,7 @@ describe('ContentTypeResource', () => {
 
     await expect(resource.create({
       name: 'Test',
-      elements: [{ name: 'Title', type: 'Plain Text', repeater: { contentTypeId: 99 } }],
+      elements: [{ name: 'Title', type: 'Plain Text', repeater: { contentTypeId: 99, layout: 'text/item' } }],
     })).rejects.toThrow('only valid for Repeater elements');
   });
 
@@ -3353,7 +3353,7 @@ describe('Repeater layout validation', () => {
     it('surfaces a failed layout lookup with the original error as the cause and writes nothing', async () => {
       mockEndpoints({ [ITEM_TYPE_ID]: LAYOUT_LIST_FAILURE });
 
-      const error = await attempt(repeaterWithLayout(ITEM_LAYOUT)).catch((caught: Error) => caught);
+      const error = await rejectionOf(attempt(repeaterWithLayout(ITEM_LAYOUT)));
 
       expect((error as Error).message).toBe(
         `Could not read the layouts of content type ${ITEM_TYPE_ID} to validate the Repeater layout for field "Slides"`,

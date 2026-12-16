@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ContentTypeResource } from '../src/resources/content-type-resource.js';
 import { ContentTypeConditional, RawConditional } from '../src/content-type-conditionals.js';
 import { HttpClient } from '../src/http-client.js';
-import { ELEMENT_TYPES, HTML_EDITORS } from './helpers.js';
+import { ELEMENT_TYPES, HTML_EDITORS, RequestMock, rejectionOf } from './helpers.js';
 
 const CONTENT_TYPE_ID = 7;
 const CONTENT_TYPE_PATH = `/contenttype/${CONTENT_TYPE_ID}`;
@@ -640,7 +640,7 @@ describe('ContentType conditionals', () => {
         });
         it('keeps the new field as the trigger when an explicit rule is retried after a failed write', async () => {
           const contentType = await renameTitleAndAddNewTitle();
-          const readOrWrite = request.getMockImplementation()!;
+          const readOrWrite = (request as RequestMock).getMockImplementation()!;
           let failNextWrite = true;
           request.mockImplementation(async (options: { method: string; path: string }) => {
             if (options.method === 'PUT' && failNextWrite) {
@@ -657,7 +657,7 @@ describe('ContentType conditionals', () => {
         });
         it('keeps the original trigger when a retry follows a failed write', async () => {
           const contentType = await renameTitleAndAddNewTitle();
-          const readOrWrite = request.getMockImplementation()!;
+          const readOrWrite = (request as RequestMock).getMockImplementation()!;
           let failNextWrite = true;
           request.mockImplementation(async (options: { method: string; path: string }) => {
             if (options.method === 'PUT' && failNextWrite) {
@@ -1084,7 +1084,7 @@ describe('ContentType conditionals', () => {
       });
       it('accepts an instance that returns no conditionals property', async () => {
         mockCreate((stored) => {
-          const { conditionals: _ignored, ...withoutConditionals } = stored;
+          const { conditionals: _ignored, ...withoutConditionals }: typeof stored & { conditionals?: unknown } = stored;
           return withoutConditionals;
         });
         const created = await resource.create(createData, SHORT_WAIT);
@@ -1117,7 +1117,7 @@ describe('ContentType conditionals', () => {
         mockCreate(() => {
           throw notFound;
         });
-        const failure = await resource.create(createData, { wait: false, waitTimeout: 120 }).catch((error: Error) => error);
+        const failure = await rejectionOf(resource.create(createData, { wait: false, waitTimeout: 120 }));
         expect(failure.message).toContain(`Created content type "Created" (id ${CREATED_ID})`);
         expect(failure.message).toContain('do not create it again');
         expect(requestsTo('POST', '/contenttype')).toHaveLength(1);
