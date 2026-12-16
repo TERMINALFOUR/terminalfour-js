@@ -143,7 +143,6 @@ describe('Handlebars', () => {
     expect((contentCall![0] as { path: string }).path).toContain('/en/');
   });
 
-
   describe('helpers', () => {
     describe('list()', () => {
       it('returns helper summaries', async () => {
@@ -319,7 +318,6 @@ describe('Handlebars', () => {
     });
   });
 
-
   describe('partials', () => {
     describe('list()', () => {
       it('returns partial summaries', async () => {
@@ -492,7 +490,6 @@ describe('Handlebars', () => {
       });
     });
   });
-
 
   describe('HandlebarsItem', () => {
     let http: HttpClient;

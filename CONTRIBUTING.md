@@ -15,7 +15,7 @@ All contributions require a signed [CLA](./CLA.md).
 npm ci          # install dependencies
 npm run build   # compile ESM + CJS to dist/
 npm test        # run the vitest suite
-npm run lint    # run ESLint on src/ and tests/
+npm run lint    # run ESLint on src/, tests/ and eslint-rules/
 npm run test:coverage   # run the suite and check the coverage thresholds
 ```
 
