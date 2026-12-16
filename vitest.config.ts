@@ -5,10 +5,10 @@ import { defineConfig } from 'vitest/config';
  * threshold. Raise these by hand when coverage goes up, so they only ever move upward.
  */
 const coverageThresholds = {
-  statements: 92,
-  branches: 74,
-  functions: 94,
-  lines: 94,
+  statements: 99,
+  branches: 94,
+  functions: 100,
+  lines: 99,
 };
 
 export default defineConfig({
