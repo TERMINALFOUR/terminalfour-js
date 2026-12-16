@@ -103,7 +103,6 @@ describe('ElementResolver', () => {
       const result = await resolver.resolveValue(html, el, 'en', undefined, context);
       expect(result).toBe('<p><t4 type="sslink" sslink_id="42"/></p>');
 
-      // Verify the PUT /ssl call was made correctly
       const sslCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
         (c: unknown[]) => (c[0] as { method: string; path: string }).method === 'PUT' && (c[0] as { path: string }).path === '/ssl',
       );
@@ -805,7 +804,6 @@ describe('ElementResolver', () => {
 
       expect(result['Name#1:1']).toBe('My Item');
       expect(result['Title#2:1']).toBe('Hello');
-      // Radio/list value resolved to listId:itemId
       expect(result['Size#12:9']).toBe('1:1');
     });
 
@@ -1046,7 +1044,6 @@ describe('ElementResolver', () => {
       expect(result).toHaveLength(2);
       expect(result[0].repeaterContent.elements['Heading#2:1']).toBe('HA');
       expect(result[1].repeaterContent.elements['Heading#2:1']).toBe('HB');
-      // Distinct negative repeater IDs
       expect(result[0].repeaterId).toBeLessThan(0);
       expect(result[1].repeaterId).toBeLessThan(0);
     });

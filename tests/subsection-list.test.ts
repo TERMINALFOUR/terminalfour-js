@@ -46,8 +46,6 @@ describe('SubsectionList', () => {
         throw new Error(`Unexpected request: ${opts.method} ${opts.path}`);
       },
     );
-    // Mark the parent section as a non-mirror so the reorder read-only guard
-    // resolves from cache (dedicated mirror tests use a fresh client).
     cacheSectionMirrorStatus(http as unknown as object, PARENT_ID, {});
     ref = new SectionRef(http, PARENT_ID, 'en');
   });

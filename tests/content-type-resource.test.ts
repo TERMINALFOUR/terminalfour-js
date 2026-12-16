@@ -118,11 +118,9 @@ describe('ContentTypeResource', () => {
 
     const result = await resource.get(6);
 
-    // HTML element with config should NOT have field.config (it's not a Repeater)
     expect(result.fields['Body'].type).toBe('HTML');
     expect(result.fields['Body'].config).toBeUndefined();
 
-    // Repeater element with config SHOULD have field.config
     expect(result.fields['Items'].type).toBe('Repeater');
     expect(result.fields['Items'].config).toBeDefined();
     expect(result.fields['Items'].config!.contentTypeId).toBe(55);
@@ -147,9 +145,7 @@ describe('ContentTypeResource', () => {
 
     const result = await resource.get(7);
 
-    // HTML element with editorID should have field.editor resolved to name
     expect(result.fields['Body'].editor).toBe('TinyMCE');
-    // HTML element without editorID should not have field.editor
     expect(result.fields['Plain HTML'].editor).toBeUndefined();
   });
 
@@ -241,7 +237,6 @@ describe('ContentTypeResource', () => {
     const ct = await resource.get(343);
     expect(ct.fields['Body'].editor).toBe('Standard Textarea');
 
-    // Change editor
     ct.fields['Body'].editor = 'TinyMCE';
     await ct.save({ wait: false });
 
@@ -273,7 +268,6 @@ describe('ContentTypeResource', () => {
     const ct = await resource.get(343);
     expect(ct.fields['Body'].editor).toBe('TinyMCE');
 
-    // Remove editor
     ct.fields['Body'].editor = null;
     await ct.save({ wait: false });
 
@@ -282,7 +276,6 @@ describe('ContentTypeResource', () => {
     );
     const body = putCall![0] as { body: { contentTypeElements: Array<Record<string, unknown>> } };
     const bodyEl = body.body.contentTypeElements.find((el) => el.name === 'Body');
-    // contentTypeElementConfiguration should be removed entirely
     expect(bodyEl!.contentTypeElementConfiguration).toBeUndefined();
   });
 
@@ -309,7 +302,6 @@ describe('ContentTypeResource', () => {
       ],
     }, { wait: false });
 
-    // Verify the POST body included editor config
     const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
       (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
     );
@@ -317,7 +309,6 @@ describe('ContentTypeResource', () => {
     const bodyEl = body.body.contentTypeElements.find((el) => el.name === 'Body');
     expect(bodyEl!.contentTypeElementConfiguration).toEqual({ editorID: 5 });
 
-    // Verify the returned content type has editor resolved
     expect(ct.fields['Body'].editor).toBe('TinyMCE');
   });
 
@@ -439,7 +430,6 @@ describe('ContentTypeResource', () => {
     );
     expect(putCall).toBeDefined();
     const body = (putCall![0] as { body: { elements: Record<string, string> } }).body;
-    // Keys should use dynamic element IDs from contenttype/2
     expect(body.elements['formatcode#2:1']).toBe('Hello');
     expect(body.elements['syntax#6:13']).toBe('3');
     expect(body.elements['Format Processor#5:13']).toBe('16');
@@ -567,7 +557,7 @@ describe('ContentTypeResource', () => {
 
     const ct = await resource.get(343);
     const layout = await ct.layouts.get('text/html');
-    layout.name = 'text/json'; // already exists
+    layout.name = 'text/json';
     await expect(layout.save()).rejects.toThrow('already exists');
   });
 
@@ -931,9 +921,7 @@ describe('ContentTypeResource', () => {
       const ct = await resource.update(343, { updateFields: [{ name: 'Title', maxSize: 250 }] });
 
       expect(ct.fields['Title'].maxSize).toBe(250);
-      // description untouched
       expect(ct.fields['Title'].description).toBe('The title');
-      // other field untouched
       expect(ct.fields['Name'].maxSize).toBe(80);
     });
 
@@ -960,11 +948,9 @@ describe('ContentTypeResource', () => {
 
       const ct = await resource.update(343, { updateFields: [{ name: 'Title', newName: 'Headline' }] }, { wait: false });
 
-      // The field is renamed on the returned model
       expect(ct.fields['Headline']).toBeDefined();
       expect(ct.fields['Headline'].name).toBe('Headline');
 
-      // The PUT body carries the new alias on the same element (id 2)
       const renamedEl = putBody().contentTypeElements.find((el) => el.id === 2);
       expect(renamedEl!.alias).toBe('Headline');
     });
@@ -1098,14 +1084,12 @@ describe('ContentTypeResource', () => {
 
     const ct = await resource.get(343);
 
-    // Modify element properties
     ct.fields['Name'].name = 'Renamed Element';
     ct.fields['Name'].description = 'New desc';
     ct.fields['Name'].maxSize = 200;
     ct.fields['Name'].required = false;
     ct.fields['Name'].shown = false;
 
-    // Modify repeater config
     ct.fields['Repeater'].config!.minRepeats = 1;
     ct.fields['Repeater'].config!.maxRepeats = 100;
 
@@ -1126,7 +1110,6 @@ describe('ContentTypeResource', () => {
     const repeaterCfg = els[1].contentTypeElementConfiguration as Record<string, unknown>;
     expect(repeaterCfg.minRepeats).toBe(1);
     expect(repeaterCfg.maxRepeats).toBe(100);
-    // Content type and layout should be unchanged
     expect(repeaterCfg.contentTypeId).toBe(67);
     expect(repeaterCfg.layout).toBe('text/html');
   });
@@ -1150,10 +1133,8 @@ describe('ContentTypeResource', () => {
 
     const ct = await resource.get(343);
 
-    // HTML element should NOT have config populated
     expect(ct.fields['Body'].config).toBeUndefined();
 
-    // Modify a property and save
     ct.fields['Body'].description = 'Updated body';
     await ct.save({ wait: false });
 
@@ -1163,7 +1144,6 @@ describe('ContentTypeResource', () => {
     const body = putCall![0] as { body: { contentTypeElements: Array<Record<string, unknown>> } };
     const bodyEl = body.body.contentTypeElements.find((el) => el.name === 'Body');
 
-    // The contentTypeElementConfiguration should be preserved as-is (not mutated with repeater fields)
     expect(bodyEl!.contentTypeElementConfiguration).toEqual({ editorType: 'markdown' });
   });
 
@@ -1206,7 +1186,7 @@ describe('ContentTypeResource', () => {
   });
 
   describe('system content type element protection', () => {
-    // A system content type (type 30) with two removable/renamable elements.
+    /** A system content type (type 30) with two elements that can be removed or renamed. */
     const systemCt = (id: number) => ({
       id, name: 'System CT', alias: 'System CT', description: '', type: 30,
       minAuthLevel: 2, workflow: 0, enableDirectEdit: true, sharedGroups: [],
@@ -1333,7 +1313,6 @@ describe('ContentTypeResource', () => {
     });
 
     it('allows removing an element from the exempt Section Meta Data content type', async () => {
-      // Section Meta Data content type ID is 75 (from config)
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
         if (opts.path === '/htmlEditor') return HTML_EDITORS;
@@ -1357,7 +1336,6 @@ describe('ContentTypeResource', () => {
     });
 
     it('allows renaming an element on the exempt Extended User content type', async () => {
-      // Extended User content type ID is 420 (from userSearch/credentials)
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
         if (opts.path === '/htmlEditor') return HTML_EDITORS;
@@ -1387,7 +1365,7 @@ describe('ContentTypeResource', () => {
         if (opts.path === '/htmlEditor') return HTML_EDITORS;
         if (opts.method === 'GET' && opts.path === '/contenttype/900') return systemCt(900);
         if (opts.path === '/config/hierarchy.metaDataContentType') return SECTION_META_CONFIG;
-        if (opts.path === '/userSearch/credentials') return {}; // userExtensibleObjectID absent
+        if (opts.path === '/userSearch/credentials') return {};
         if (opts.method === 'PUT' && opts.path === '/contenttype/900') return undefined;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
@@ -1417,7 +1395,6 @@ describe('ContentTypeResource', () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
         if (opts.path === '/htmlEditor') return HTML_EDITORS;
-        // Regular content type: type 10
         if (opts.method === 'GET' && opts.path === '/contenttype/901') return { ...systemCt(901), id: 901, type: 10 };
         if (opts.method === 'PUT' && opts.path === '/contenttype/901') return undefined;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
@@ -1427,7 +1404,6 @@ describe('ContentTypeResource', () => {
       ct.removeField('Title');
       await ct.save({ wait: false });
 
-      // The exemption endpoints must NOT be called for a non-system type
       const configCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
         (c: unknown[]) => (c[0] as { path: string }).path === '/config/hierarchy.metaDataContentType',
       );
@@ -1459,7 +1435,6 @@ describe('ContentTypeResource', () => {
     });
 
     it('allows renaming an element via update(updateFields.newName) on the exempt Section Meta Data type', async () => {
-      // Section Meta Data content type ID is 75 (from SECTION_META_CONFIG)
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
         if (opts.path === '/htmlEditor') return HTML_EDITORS;
@@ -1614,7 +1589,6 @@ describe('ContentTypeResource', () => {
       (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
     );
     const body = (postCall![0] as { body: { contentTypeElements: Array<Record<string, unknown>> } }).body;
-    // Should have Name element + Body element
     expect(body.contentTypeElements).toHaveLength(2);
     expect(body.contentTypeElements[0].name).toBe('Name');
     expect(body.contentTypeElements[1].name).toBe('Body');
@@ -1671,7 +1645,6 @@ describe('ContentTypeResource', () => {
       (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
     );
     const body = postCall![0] as { body: { contentTypeElements: Array<{ listId: string }> } };
-    // Element 0 is Name, element 1 is Category
     expect(body.body.contentTypeElements[1].listId).toBe('71');
   });
 
@@ -1692,7 +1665,7 @@ describe('ContentTypeResource', () => {
       (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
     );
     const body = (postCall![0] as { body: { elementIdforFilename: number } }).body;
-    expect(body.elementIdforFilename).toBe(1); // Name element ID
+    expect(body.elementIdforFilename).toBe(1);
   });
 
   it('contentTypes.create() sets elementIdforFilename for useAsFilename element', async () => {
@@ -1757,7 +1730,6 @@ describe('ContentTypeResource', () => {
     expect(ct.fields['Name'].useAsFilename).toBe(true);
     expect(ct.fields['Slug'].useAsFilename).toBe(false);
 
-    // Switch to Slug — no need to unset Name first
     ct.fields['Slug'].useAsFilename = true;
     await ct.save({ wait: false });
 
@@ -2037,7 +2009,6 @@ describe('ContentTypeResource', () => {
 
       const before = getCacheEpoch();
       await expect(resource.delete(900)).rejects.toThrow('system content type');
-      // No write happened, so caches must not be invalidated
       expect(getCacheEpoch()).toBe(before);
     });
 
@@ -2149,12 +2120,12 @@ describe('ContentTypeResource', () => {
     });
   });
 
-  // Read-after-write settle wait — issue #37. Content type writes propagate
-  // server-side with a short delay, so the SDK polls GET /contenttype/{id}
-  // after a write until the change is observable before resolving.
   describe('read-after-write settle (issue #37)', () => {
-    // Deep-clone elements per read so save()'s in-place mutation of raw elements
-    // (e.g. rawEl.alias = newName) can't leak across mock reads.
+    /**
+     * Builds a content type response with freshly cloned elements on every call, so the
+     * in-place mutation `save()` makes to raw elements (for example `rawEl.alias = newName`)
+     * cannot leak across mock reads.
+     */
     const baseCt = (elements: Array<Record<string, unknown>>) => ({
       id: 343, name: 'Article', alias: 'Article', description: 'desc', type: 10,
       minAuthLevel: 2, workflow: 0, enableDirectEdit: true, sharedGroups: [],
@@ -2169,8 +2140,6 @@ describe('ContentTypeResource', () => {
     });
 
     it('addFields: polls GET until the new element is visible, then resolves', async () => {
-      // The post-write confirmation read returns stale data (no "Example") for
-      // the first two polls, then the element appears on the third.
       let confirmReads = 0;
       const getReads: number[] = [];
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
@@ -2179,8 +2148,6 @@ describe('ContentTypeResource', () => {
         if (opts.method === 'PUT' && opts.path === '/contenttype/343') return undefined;
         if (opts.method === 'GET' && opts.path === '/contenttype/343') {
           getReads.push(Date.now());
-          // The very first GET is the update()'s internal fetch (pre-write state).
-          // Subsequent GETs are the settle poll.
           if (getReads.length === 1) return baseCt([nameEl]);
           confirmReads++;
           return confirmReads >= 3 ? baseCt([nameEl, exampleEl]) : baseCt([nameEl]);
@@ -2191,12 +2158,10 @@ describe('ContentTypeResource', () => {
       vi.useFakeTimers();
       const promise = resource.update(343, { addFields: [{ name: 'Example', type: 'Plain Text', maxSize: 80 }] });
 
-      // Drive the poll to completion (flushes pending sleeps + microtasks).
       await vi.runAllTimersAsync();
 
       const ct = await promise;
       expect(ct.fields['Example']).toBeDefined();
-      // Element visible on the 3rd confirmation poll.
       expect(confirmReads).toBe(3);
     });
 
@@ -2215,7 +2180,6 @@ describe('ContentTypeResource', () => {
 
       await resource.update(343, { addFields: [{ name: 'Example', type: 'Plain Text', maxSize: 80 }] }, { wait: false });
 
-      // Only the internal fetch for the update — no confirmation poll.
       expect(getPaths).toHaveLength(1);
     });
 
@@ -2228,7 +2192,6 @@ describe('ContentTypeResource', () => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
         if (opts.path === '/htmlEditor') return HTML_EDITORS;
         if (opts.method === 'PUT' && opts.path === '/contenttype/343') return undefined;
-        // Always stale: the element never appears.
         if (opts.method === 'GET' && opts.path === '/contenttype/343') return baseCt([nameEl]);
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
@@ -2240,10 +2203,8 @@ describe('ContentTypeResource', () => {
         { waitTimeout: 300 },
       );
 
-      // Advance past the 300ms ceiling, driving every poll + sleep.
       await vi.runAllTimersAsync();
 
-      // Must resolve, not reject — the write itself succeeded.
       const ct = await promise;
       expect(ct).toBeDefined();
       expect(warnSpy).toHaveBeenCalled();
@@ -2261,9 +2222,8 @@ describe('ContentTypeResource', () => {
         if (opts.method === 'PUT' && opts.path === '/contenttype/343') return undefined;
         if (opts.method === 'GET' && opts.path === '/contenttype/343') {
           getReads.push(Date.now());
-          if (getReads.length === 1) return baseCt([nameEl, exampleEl]); // internal fetch
+          if (getReads.length === 1) return baseCt([nameEl, exampleEl]);
           confirmReads++;
-          // 'Example' still present on first poll, gone on the second.
           return confirmReads >= 2 ? baseCt([nameEl]) : baseCt([nameEl, exampleEl]);
         }
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
@@ -2286,7 +2246,7 @@ describe('ContentTypeResource', () => {
         if (opts.method === 'PUT' && opts.path === '/contenttype/343') return undefined;
         if (opts.method === 'GET' && opts.path === '/contenttype/343') {
           getReads.push(Date.now());
-          if (getReads.length === 1) return baseCt([nameEl, exampleEl]); // internal fetch
+          if (getReads.length === 1) return baseCt([nameEl, exampleEl]);
           confirmReads++;
           return confirmReads >= 2 ? baseCt([nameEl, renamedEl]) : baseCt([nameEl, exampleEl]);
         }
@@ -2311,7 +2271,6 @@ describe('ContentTypeResource', () => {
         }
         if (opts.method === 'GET' && opts.path === '/contenttype/343') {
           confirmReads++;
-          // 404-style stale (empty elements) on first poll, then readable.
           return confirmReads >= 2 ? baseCt([nameEl, exampleEl]) : { id: 343, contentTypeElements: [] };
         }
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
@@ -2356,10 +2315,9 @@ describe('ContentTypeResource', () => {
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
 
-      const ct = await resource.get(343); // 1 GET
+      const ct = await resource.get(343);
       ct.description = 'changed';
       await ct.save({ wait: false });
-      // Only the get(343) read; save with wait:false adds no poll.
       expect(getPaths).toHaveLength(1);
     });
   });

@@ -177,7 +177,6 @@ describe('MediaLibrary', () => {
 
       const tree = await library.tree();
 
-      // Parallax Images has no children
       const parallax = tree.children![0].children![0].children![0];
       expect(parallax.name).toBe('Parallax Images');
       expect(parallax.children).toBeUndefined();
@@ -189,8 +188,7 @@ describe('MediaLibrary', () => {
       const tree = await library.tree();
 
       expect(Object.keys(tree)).toEqual(['id', 'name', 'children']);
-      // Leaf node should only have id and name
-      const leaf = tree.children![1]; // Test & Delete
+      const leaf = tree.children![1];
       expect(Object.keys(leaf)).toEqual(['id', 'name']);
     });
   });

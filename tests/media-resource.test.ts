@@ -299,7 +299,7 @@ describe('MediaResource', () => {
       const fd = (postCall![0] as { formData: FormData }).formData;
       expect(fd.get('file')).toBeNull();
       expect(fd.get('fileName')).toBeNull();
-      expect(fd.get('version')).toBe('1.0'); // unchanged
+      expect(fd.get('version')).toBe('1.0');
     });
 
     it('includes file and bumps version when file is set', async () => {
@@ -313,7 +313,7 @@ describe('MediaResource', () => {
       );
       const fd = (postCall![0] as { formData: FormData }).formData;
       expect(fd.get('file')).toBeInstanceOf(Blob);
-      expect(fd.get('version')).toBe('2.0'); // bumped
+      expect(fd.get('version')).toBe('2.0');
     });
 
     it('derives filename from { file, filename } input', async () => {
@@ -406,7 +406,7 @@ describe('MediaResource', () => {
         file: new Blob(['test']),
       });
 
-      expect(item.file).toBeNull(); // reset after save
+      expect(item.file).toBeNull();
     });
 
     it('rejects update(id, { name: "" }) and sends no write to /media/category/', async () => {
@@ -465,8 +465,8 @@ describe('MediaResource', () => {
         category: 391,
       });
 
-      expect(formData!.get('type')).toBe('1'); // Image
-      expect(formData!.get('syntaxType')).toBe('0'); // binary
+      expect(formData!.get('type')).toBe('1');
+      expect(formData!.get('syntaxType')).toBe('0');
     });
 
     it('auto-detects syntax type for non-binary media', async () => {
@@ -484,9 +484,9 @@ describe('MediaResource', () => {
         category: 355,
       });
 
-      expect(formData!.get('type')).toBe('4'); // CSS Stylesheet File
-      expect(formData!.get('syntaxType')).toBe('2'); // css
-      expect(formData!.get('file')).toBeInstanceOf(Blob); // always sent as file on create
+      expect(formData!.get('type')).toBe('4');
+      expect(formData!.get('syntaxType')).toBe('2');
+      expect(formData!.get('file')).toBeInstanceOf(Blob);
       expect(formData!.get('fileName')).toBe('styles.css');
     });
 
@@ -788,7 +788,7 @@ describe('MediaResource', () => {
         (c: unknown[]) => (c[0] as { method: string }).method === 'POST' && (c[0] as { path: string }).path.includes('/media/category/'),
       );
       const fd = (postCall![0] as { formData: FormData }).formData;
-      expect(fd.get('version')).toBe('10.0'); // unchanged
+      expect(fd.get('version')).toBe('10.0');
     });
 
     it('save() sends syntaxType 0 for binary media', async () => {

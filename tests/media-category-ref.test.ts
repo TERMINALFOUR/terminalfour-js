@@ -209,8 +209,8 @@ describe('MediaCategoryRef', () => {
 
       const body = putBody as Record<string, unknown>;
       expect(body.name).toBe('Updated Name');
-      expect(body.id).toBe(367); // preserved
-      expect(body.channels).toEqual([]); // preserved
+      expect(body.id).toBe(367);
+      expect(body.channels).toEqual([]);
       expect(result.id).toBe(367);
       expect(result.name).toBe('Updated Name');
     });
@@ -325,8 +325,8 @@ describe('MediaCategoryRef', () => {
 
     it('calls POST /mediacategory/{language} with correct body', async () => {
       (http.request as ReturnType<typeof vi.fn>)
-        .mockResolvedValueOnce(createdCategory)  // POST create
-        .mockResolvedValueOnce(createdCategory);  // GET for returned item
+        .mockResolvedValueOnce(createdCategory)
+        .mockResolvedValueOnce(createdCategory);
 
       await ref.addCategory({ name: 'Example Category' });
 

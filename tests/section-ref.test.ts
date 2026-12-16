@@ -41,7 +41,6 @@ describe('SectionRef', () => {
   beforeEach(() => {
     http = mockHttpClient();
     ref = new SectionRef(http, 233, 'en');
-    // Clear the static meta tag cache between tests
     (SectionRef as unknown as { metaTagCache: unknown }).metaTagCache = null;
     invalidateAllCaches();
   });
@@ -85,8 +84,10 @@ describe('SectionRef', () => {
   });
 
   describe('pageLayouts()', () => {
-    // Section has channel 1 with direct layout 4692 and descendant layout 100
-    // Channel 3 has no direct assignment — only inherited from parent via inheritedPageLayouts
+    /**
+     * Section where channel 1 has direct layout 4692 and descendant layout 100.
+     * Channel 3 has no direct assignment and only inherits a layout from the parent through `inheritedPageLayouts`.
+     */
     const sectionWithLayouts = {
       id: 233,
       name: 'Home',
@@ -324,7 +325,7 @@ describe('SectionRef', () => {
       const body = putBody as { channels: Array<{ id: number; pageLayout: number; inheritedPageLayout: number }> };
       const ch1 = body.channels.find((c) => c.id === 1)!;
       expect(ch1.pageLayout).toBe(99);
-      expect(ch1.inheritedPageLayout).toBe(10); // preserved
+      expect(ch1.inheritedPageLayout).toBe(10);
     });
 
     it('updates childPageLayout on an existing channel entry', async () => {
@@ -340,7 +341,7 @@ describe('SectionRef', () => {
       const body = putBody as { channels: Array<{ id: number; pageLayout: number; inheritedPageLayout: number }> };
       const ch3 = body.channels.find((c) => c.id === 3)!;
       expect(ch3.inheritedPageLayout).toBe(200);
-      expect(ch3.pageLayout).toBe(0); // preserved
+      expect(ch3.pageLayout).toBe(0);
     });
 
     it('updates both pageLayout and childPageLayout at once', async () => {
@@ -398,7 +399,7 @@ describe('SectionRef', () => {
       await ref.setPageLayouts([{ channelId: 5, pageLayout: 77 }]);
 
       const body = putBody as { channels: Array<{ id: number; pageLayout: number; inheritedPageLayout: number }> };
-      expect(body.channels).toHaveLength(3); // 2 existing + 1 new
+      expect(body.channels).toHaveLength(3);
       const ch5 = body.channels.find((c) => c.id === 5)!;
       expect(ch5.pageLayout).toBe(77);
       expect(ch5.inheritedPageLayout).toBe(0);
@@ -417,8 +418,8 @@ describe('SectionRef', () => {
       const body = putBody as { channels: Array<{ id: number; pageLayout: number; inheritedPageLayout: number }> };
       expect(body.channels).toHaveLength(2);
       const ch3 = body.channels.find((c) => c.id === 3)!;
-      expect(ch3.pageLayout).toBe(0); // unchanged
-      expect(ch3.inheritedPageLayout).toBe(0); // unchanged
+      expect(ch3.pageLayout).toBe(0);
+      expect(ch3.inheritedPageLayout).toBe(0);
     });
 
     it('updates multiple channels at once', async () => {
@@ -492,7 +493,7 @@ describe('SectionRef', () => {
       const body = putBody as Record<string, unknown>;
       expect(body.name).toBe('Home');
       expect(body.status).toBe('0');
-      expect(body.inheritedPageLayouts).toEqual({ '1': 6, '3': 3446 }); // preserved
+      expect(body.inheritedPageLayouts).toEqual({ '1': 6, '3': 3446 });
     });
   });
 
@@ -772,14 +773,16 @@ describe('SectionRef', () => {
       canSaveAndApprove: true,
     };
 
+    /**
+     * Mocks every request `addSection()` makes: the parent section fetch, the section creation,
+     * the metadata content creation on the new section, and the fetch of the created child
+     * section for the returned `SectionItem`.
+     */
     function setupAddSectionMocks() {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
         if (opts.path === '/validationrule/section') return SECTION_VALIDATION_RULES;
-        // Fetch parent section details
         if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return parentSection;
-        // Create section
         if (opts.method === 'POST' && opts.path === '/hierarchy/en') return createdSection;
-        // Metadata content creation on the new section
         if (opts.method === 'GET' && opts.path === '/content/type/75/500') return metaTemplate;
         if (opts.method === 'GET' && opts.path === '/contenttype/75') return { id: 75, contentTypeElements: metaTemplate.contentType.contentTypeElements };
         if (opts.method === 'POST' && opts.path === '/content/500/en') {
@@ -791,7 +794,6 @@ describe('SectionRef', () => {
           };
         }
         if (opts.path === '/type/') return [];
-        // Fetch created child section (for the returned SectionItem)
         if (opts.method === 'GET' && opts.path === '/hierarchy/500/en') return createdSection;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
@@ -1036,7 +1038,6 @@ describe('SectionRef', () => {
         if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return parentNoMeta;
         if (opts.method === 'POST' && opts.path === '/hierarchy/en') return createdSection;
         if (opts.method === 'GET' && opts.path === '/hierarchy/500/en') return createdSection;
-        // Instance-level config: no metadata content type configured
         if (opts.path === '/config/hierarchy.metaDataContentType') return { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '0' };
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
@@ -1067,7 +1068,6 @@ describe('SectionRef', () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
         if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return parentNoMeta;
         if (opts.method === 'POST' && opts.path === '/hierarchy/en') return createdSection;
-        // Instance-level config: metadata content type 75 is configured
         if (opts.path === '/config/hierarchy.metaDataContentType') return { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '75' };
         if (opts.method === 'GET' && opts.path === '/content/type/75/500') return template;
         if (opts.method === 'GET' && opts.path === '/contenttype/75') return { id: 75, contentTypeElements: template.contentType.contentTypeElements };
@@ -1235,7 +1235,7 @@ describe('SectionRef', () => {
 
       const body = putBody as Record<string, unknown>;
       expect(body.name).toBe('New Name');
-      expect(body.channels).toEqual(currentSection.channels); // preserved
+      expect(body.channels).toEqual(currentSection.channels);
       expect(result.id).toBe(233);
       expect(result.name).toBe('New Name');
     });
@@ -1418,8 +1418,6 @@ describe('SectionRef', () => {
     });
 
     it('falls back to the instance metadata type when the section has none', async () => {
-      // Section has no metadata content yet (metaData.type 0 / id 0), but the
-      // instance has a metadata content type configured. update() should create it.
       const sectionNoMeta = {
         id: 233, name: 'Home', parent: 100, status: '0', show: true,
         metaData: { id: 0, type: 0, enabled: false, active: false },
@@ -1536,7 +1534,6 @@ describe('SectionRef', () => {
   describe('move()', () => {
     it('sends MOVE /hierarchy/{sectionId}/{newParentId} with empty body', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
-        // Destination mirror-guard fetch (destination is not a mirror).
         if (opts.method === 'GET' && opts.path === '/hierarchy/8254/en') return { id: 8254, name: 'Dest', parent: 1 };
         if (opts.method === 'MOVE') return undefined;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
@@ -1576,7 +1573,6 @@ describe('SectionRef', () => {
           if (opts.method === 'GET' && opts.path === '/config/hierarchy.enableMirroringOfSections') {
             return config;
           }
-          // Destination mirror-guard fetch (destination is not a mirror).
           if (opts.method === 'GET' && opts.path === '/hierarchy/8331/en') {
             return { id: 8331, name: 'Dest', parent: 1 };
           }
@@ -1660,7 +1656,6 @@ describe('SectionRef', () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(
         async (o: { method: string; path: string }) => {
           if (o.method === 'GET' && o.path === '/hierarchy/233/en') return opts?.source ?? sourceSection;
-          // Destination mirror-guard fetch (destination 794, not a mirror by default).
           if (o.method === 'GET' && o.path === '/hierarchy/794/en') return opts?.dest ?? { id: 794, name: 'Dest', parent: 1 };
           if (o.method === 'COPY' && o.path === '/hierarchy/233/en') return opts?.body ?? SUCCESS_BODY;
           if (o.method === 'GET' && o.path === '/hierarchy/795/en') return newSection;
@@ -1757,7 +1752,6 @@ describe('SectionRef', () => {
     });
 
     it('accepts language via the single options bag', async () => {
-      // mockDuplicate keys its mocks on /en; a fr language should hit /fr paths.
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(
         async (o: { method: string; path: string }) => {
           if (o.method === 'GET' && o.path === '/hierarchy/233/fr') return { id: 233, name: 'Source', parent: 1 };
@@ -1813,7 +1807,6 @@ describe('SectionRef', () => {
 
       expect(result).toHaveLength(2);
       expect(result.every((r) => r instanceof SectionRef)).toBe(true);
-      // SectionRef exposes its target via content operations path; verify by id through a get()
       const mirrorsCall = (http.request as ReturnType<typeof vi.fn>).mock.calls
         .map((c: unknown[]) => c[0] as { method: string; path: string })
         .find((o) => o.path === '/hierarchy/233/mirrors/en');
@@ -1853,8 +1846,6 @@ describe('SectionRef', () => {
       await ref.mirrors();
       expect(sectionGets).toBe(1);
 
-      // A subsequent read-only guard on the same section+client should be served
-      // from the cache mirrors() just seeded — no second GET of /hierarchy/233/en.
       await assertSectionNotMirroredCached(http, 233, 'en');
       expect(sectionGets).toBe(1);
     });
@@ -2110,7 +2101,7 @@ describe('SectionRef', () => {
       );
       const body = (putCall![0] as { body: { userIDs: number[]; groupIDs: number[] } }).body;
       expect(body.userIDs).toEqual([30, 61]);
-      expect(body.groupIDs).toEqual([1]); // unchanged
+      expect(body.groupIDs).toEqual([1]);
     });
 
     it('merges new groups into existing groupIDs', async () => {
@@ -2127,7 +2118,7 @@ describe('SectionRef', () => {
       );
       const body = (putCall![0] as { body: { userIDs: number[]; groupIDs: number[] } }).body;
       expect(body.groupIDs).toEqual([1, 2, 3]);
-      expect(body.userIDs).toEqual([30]); // unchanged
+      expect(body.userIDs).toEqual([30]);
     });
 
     it('deduplicates when adding existing IDs', async () => {
@@ -2166,7 +2157,7 @@ describe('SectionRef', () => {
       );
       const body = (putCall![0] as { body: { userIDs: number[]; groupIDs: number[] } }).body;
       expect(body.userIDs).toEqual([61]);
-      expect(body.groupIDs).toEqual([1, 2]); // unchanged
+      expect(body.groupIDs).toEqual([1, 2]);
     });
 
     it('removes specified groups from groupIDs', async () => {
@@ -2183,7 +2174,7 @@ describe('SectionRef', () => {
       );
       const body = (putCall![0] as { body: { userIDs: number[]; groupIDs: number[] } }).body;
       expect(body.groupIDs).toEqual([2]);
-      expect(body.userIDs).toEqual([30]); // unchanged
+      expect(body.userIDs).toEqual([30]);
     });
 
     it('throws when neither users nor groups provided', async () => {
@@ -2542,8 +2533,6 @@ describe('SectionRef — read-only guard for a mirrored section', () => {
       .find((o) => o.method === 'DELETE');
     expect(del).toBeDefined();
     expect(del!.path).toBe('/hierarchy/233');
-    // delete() no longer fetches/PUTs the section, so no mirror guard applies —
-    // the server endpoint handles mirror deletion itself.
   });
 
   it('purge() is ALLOWED on a mirrored (inactive) section', async () => {
@@ -2561,7 +2550,6 @@ describe('SectionRef — read-only guard for a mirrored section', () => {
 
   it('move() is ALLOWED on a mirrored section (destination is not a mirror)', async () => {
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
-      // Destination guard fetch — 500 is a normal (non-mirror) section.
       if (opts.method === 'GET' && opts.path === '/hierarchy/500/en') return { id: 500, name: 'Dest', parent: 1 };
       if (opts.method === 'MOVE') return undefined;
       throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
