@@ -620,6 +620,13 @@ export class ContentItem {
    * no version in this language.
    */
   readonly version: string | null;
+  /**
+   * `false` when the content has no version in this language yet. Terminalfour then
+   * returns a stand-in with an empty name and `'draft'` status. Fill it in and call
+   * `save()` to create the version in this language; the other languages stay
+   * unchanged. Always matches `version !== null`.
+   */
+  readonly existsInLanguage: boolean;
   readonly lastModified: Date | null;
   /**
    * Content owner's user ID. Written back by `save()`; assign a new ID to
@@ -695,6 +702,7 @@ export class ContentItem {
     this.language = data.language;
     this._status = mapStatus(data.status);
     this.version = data.version ?? null;
+    this.existsInLanguage = this.version !== null;
     this.lastModified = data.lastModified ? new Date(data.lastModified) : null;
     this._publishDate = data.publishDate ? new Date(data.publishDate) : null;
     this._expiryDate = data.expiryDate ? new Date(data.expiryDate) : null;
@@ -947,6 +955,7 @@ export class ContentItem {
     this._status = mapStatus(response.status);
     this._statusDirty = false;
     (this as { version: string | null }).version = response.version ?? null;
+    (this as { existsInLanguage: boolean }).existsInLanguage = this.version !== null;
     (this as { lastModified: Date | null }).lastModified = response.lastModified ? new Date(response.lastModified) : null;
     this._publishDate = response.publishDate ? new Date(response.publishDate) : null;
     this._expiryDate = response.expiryDate ? new Date(response.expiryDate) : null;
