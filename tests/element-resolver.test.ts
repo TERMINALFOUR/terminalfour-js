@@ -714,6 +714,23 @@ describe('ElementResolver', () => {
       expect(await resolver.resolveValue(42, el, 'en')).toBe('42');
     });
   });
+  describe('values in the shape a content item reads them', () => {
+    it('writes Group Select group objects back as their IDs', async () => {
+      const el = makeElement({ type: 17 });
+      const readGroups = [{ id: 41, name: 'Research', selected: true }, { id: 34, name: 'Staff', selected: true }];
+      expect(await resolver.resolveValue([...readGroups, 40], el, 'en')).toBe('41,34,40');
+    });
+    it('writes a Content Owner user object back as its ID', async () => {
+      const el = makeElement({ type: 16 });
+      const readOwner = { id: 38, type: 'admin', username: 'jbloggs', firstName: 'Joe', lastName: 'Bloggs', emailAddress: 'joe@example.com' };
+      expect(await resolver.resolveValue(readOwner, el, 'en')).toBe('38');
+    });
+    it('writes a Media object back as its ID', async () => {
+      const el = makeElement({ type: 11 });
+      const readMedia = { id: 10928, name: 'Logo', filename: 'logo.png', description: '', mediaType: 'Image' };
+      expect(await resolver.resolveValue(readMedia, el, 'en')).toBe('10928');
+    });
+  });
 
   describe('cascading list with already-formatted values', () => {
     it('passes through "listId:itemId" values', async () => {
