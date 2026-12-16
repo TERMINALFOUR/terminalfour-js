@@ -59,6 +59,12 @@ jobs:
         if: steps.check.outputs.exists == 'false'
         run: npm ci
 
+      - name: Build
+        if: steps.check.outputs.exists == 'false'
+        run: npm run build
+      - name: Check the published package
+        if: steps.check.outputs.exists == 'false'
+        run: npm run check:package
       - name: Publish to npm
         if: steps.check.outputs.exists == 'false'
         run: npm publish --provenance
