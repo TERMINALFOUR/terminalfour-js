@@ -238,6 +238,8 @@ export class MediaCategoryRef {
   /**
    * Builds the DataTables form body for the list endpoint.
    * Uses a minimal column definition and requests all items.
+   * The API expects exactly 8 columns. Results are sorted by `lastModified`
+   * (column 5), newest first.
    */
   private buildListFormBody(): string {
     const params = new URLSearchParams();
@@ -248,7 +250,6 @@ export class MediaCategoryRef {
     params.set('search[value]', '');
     params.set('search[regex]', 'false');
 
-    // Define the 8 columns the API expects
     for (let i = 0; i < 8; i++) {
       params.set(`columns[${i}][data]`, String(i));
       params.set(`columns[${i}][name]`, '');
@@ -258,7 +259,6 @@ export class MediaCategoryRef {
       params.set(`columns[${i}][search][regex]`, 'false');
     }
 
-    // Sort by lastModified (column 5) descending
     params.set('order[0][column]', '5');
     params.set('order[0][dir]', 'desc');
 

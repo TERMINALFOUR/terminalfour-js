@@ -197,7 +197,6 @@ describe('NavigationResource', () => {
 
       const nav = await resource.get(181);
 
-      // A2Z type gets typed properties
       expect(nav.properties.beforeMenu).toBe('<ul>');
       expect(nav.properties.afterMenu).toBe('</ul>');
       expect(nav.properties.startLevel).toBe(0);
@@ -243,15 +242,12 @@ describe('NavigationResource', () => {
 
       const nav = await resource.get(58);
 
-      // keyword type is now typed — booleans are coerced
       expect(nav.properties.matchSubItems).toBe(false);
       expect(nav.properties.beforeHtml).toBe('<div>');
       expect(nav.properties.searchContentTypeId).toBe(68);
     });
 
     it('defaults value to empty string when missing (untyped types)', async () => {
-      // All 19 types are now implemented — test the generic fallback with a fake type
-      // by testing that the raw camelCase pass-through still works for unknown navigationType
       const raw = {
         ...rawA2zDetail,
         navigationType: 'unknowntype',
@@ -300,7 +296,6 @@ describe('NavigationResource', () => {
 
       const nav = await resource.get(300);
 
-      // Typed values
       expect(nav.properties.startLevel).toBe(2);
       expect(nav.properties.endLevel).toBe(0);
       expect(nav.properties.useLinks).toBe(true);
@@ -313,7 +308,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.beforeHtml).toBe('<nav>');
       expect(nav.properties.afterHtml).toBe('</nav>');
 
-      // Hidden fields should NOT be present
       expect(nav.properties).not.toHaveProperty('overSpillLength');
       expect(nav.properties).not.toHaveProperty('overSpillFlag');
       expect(nav.properties).not.toHaveProperty('breadcrumbType');
@@ -954,7 +948,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.imageProperties).toBe('width="30"');
       expect(nav.properties.beforeHtml).toBe('<div>');
       expect(nav.properties.afterHtml).toBe('</div>');
-      // imageLink should be hidden
       expect(nav.properties).not.toHaveProperty('imageLink');
     });
   });
@@ -1140,7 +1133,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.beforeHtml).toBe('<nav>');
       expect(nav.properties.afterHtml).toBe('</nav>');
       expect(nav.properties.betweenPaginationHtml).toBe(' | ');
-      // useAltFormatter should be hidden
       expect(nav.properties).not.toHaveProperty('useAltFormatter');
     });
   });
@@ -1249,7 +1241,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.previousHtml).toBe('Prev');
       expect(nav.properties.betweenHtml).toBe(' | ');
       expect(nav.properties.nextHtml).toBe('Next');
-      // Hidden fields
       expect(nav.properties).not.toHaveProperty('customFormatter');
       expect(nav.properties).not.toHaveProperty('idCustomFormatter');
     });
@@ -1790,7 +1781,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.detailMethod).toBe('section');
       expect(nav.properties.section).toBe(233);
       expect(nav.properties.displayType).toBe('link');
-      // level should be hidden for 'section' method
       expect(nav.properties).not.toHaveProperty('level');
     });
 
@@ -1932,11 +1922,9 @@ describe('NavigationResource', () => {
       const nav = await resource.get(1100);
       expect(nav.properties.fetchMethod).toBe('current');
       expect(nav.properties.title).toBe('Related');
-      // Hidden deprecated fields
       expect(nav.properties).not.toHaveProperty('searchUpwards');
       expect(nav.properties).not.toHaveProperty('moreLink');
       expect(nav.properties).not.toHaveProperty('showNameWhenHidden');
-      // Child-only fields hidden for current
       expect(nav.properties).not.toHaveProperty('section');
       expect(nav.properties).not.toHaveProperty('contentTypeIds');
       expect(nav.properties).not.toHaveProperty('display');
@@ -2067,7 +2055,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.title).toBe('Nav');
       expect(nav.properties.beforeLinkHtml).toBe('<li>');
       expect(nav.properties.afterLinkHtml).toBe('</li>');
-      // Children-only fields hidden
       expect(nav.properties).not.toHaveProperty('displaySpecificBranch');
       expect(nav.properties).not.toHaveProperty('showSiblingsIfNoChildren');
       expect(nav.properties).not.toHaveProperty('showAncestorsIfNoChildren');
@@ -2091,7 +2078,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.displaySpecificBranch).toBe(true);
       expect(nav.properties.specificBranchId).toBe(233);
       expect(nav.properties.showSiblingsIfNoChildren).toBe(true);
-      // Branch-only fields hidden
       expect(nav.properties).not.toHaveProperty('level');
       expect(nav.properties).not.toHaveProperty('numToRecurse');
     });
@@ -2230,7 +2216,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.pagination).toBe(true);
       expect(nav.properties.contentPerPage).toBe(10);
       expect(nav.properties.enableCaching).toBe(true);
-      // Hidden internal fields
       expect(nav.properties).not.toHaveProperty('useAltFormatter');
       expect(nav.properties).not.toHaveProperty('contentTypeSection');
     });
@@ -2364,7 +2349,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.startAt).toBe(10);
       expect(nav.properties.altLayoutName).toBe('text/foo');
       expect(nav.properties.title).toBe('Title');
-      // Hidden
       expect(nav.properties).not.toHaveProperty('useAltFormatter');
     });
 
@@ -2543,7 +2527,6 @@ describe('NavigationResource', () => {
       expect(nav.properties.altLayoutName).toBe('text/bar');
       expect(nav.properties.pagination).toBe(true);
       expect(nav.properties.contentPerPage).toBe(20);
-      // Hidden
       expect(nav.properties).not.toHaveProperty('useAltFormatter');
       expect(nav.properties).not.toHaveProperty('paginationEnabled');
     });
@@ -2608,7 +2591,6 @@ describe('NavigationResource', () => {
         (c: unknown[]) => (c[0] as { method: string }).method === 'PUT',
       );
       const body = (putCall![0] as { body: Record<string, unknown> }).body;
-      // Should preserve fields from the raw response
       expect(body.navigationKey).toBe('a2z');
       expect(body.frontEndFileName).toBe('a2z');
       expect(body.isXHTMLCompliant).toBe(true);
@@ -2660,9 +2642,7 @@ describe('NavigationResource', () => {
       await resource.update(181, { properties: { beforeMenu: '<ol>' } });
 
       const body = putBody() as unknown as { properties: Record<string, { value: string }> };
-      // Changed
       expect(body.properties['before_menu'].value).toBe('<ol>');
-      // Untouched properties are preserved
       expect(body.properties['after_menu'].value).toBe('</ul>');
       expect(body.properties['before_item'].value).toBe('<li>');
       expect(body.properties['section_meta_data_template'].value).toBe('Title');

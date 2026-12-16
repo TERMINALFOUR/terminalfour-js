@@ -131,6 +131,8 @@ interface TemplateElement {
 
 /**
  * Converts the raw authenticationMappingList to a friendly AuthMethods object.
+ * `local` and `remoteuser` map to a boolean. `ldap`, `saml` and `cas` map to `{ enabled, identifier }`,
+ * or to `false` when the entry is neither enabled nor has an identifier.
  */
 function parseAuthMethods(list: Array<{ id: number; identifier?: string; enabled?: boolean }> | undefined): AuthMethods {
   const result: AuthMethods = {};
@@ -141,10 +143,8 @@ function parseAuthMethods(list: Array<{ id: number; identifier?: string; enabled
     if (!name) continue;
 
     if (NO_IDENTIFIER_METHODS.has(name)) {
-      // local and remoteuser: just a boolean
       (result as Record<string, unknown>)[name] = entry.enabled ?? false;
     } else {
-      // ldap, saml, cas: object with enabled + identifier
       if (entry.enabled || entry.identifier) {
         (result as Record<string, unknown>)[name] = {
           enabled: entry.enabled ?? false,
@@ -161,6 +161,8 @@ function parseAuthMethods(list: Array<{ id: number; identifier?: string; enabled
 
 /**
  * Converts a friendly AuthMethods object back to the API's authenticationMappingList.
+ * Disabled methods are omitted from the list entirely. Enabled `ldap`, `saml` and `cas` entries include
+ * their identifier when one is set.
  */
 function buildAuthMappingList(authMethods: AuthMethods): Array<{ id: string; identifier?: string }> {
   const result: Array<{ id: string; identifier?: string }> = [];
@@ -170,14 +172,11 @@ function buildAuthMappingList(authMethods: AuthMethods): Array<{ id: string; ide
     if (id === undefined) continue;
 
     if (value === false || value === undefined) {
-      // Disabled — omit from the list entirely
       continue;
     } else if (value === true) {
-      // Enabled, no identifier (local/remoteuser)
       result.push({ id: String(id) });
     } else if (typeof value === 'object') {
-      if (!value.enabled) continue; // Disabled — omit
-      // Enabled with identifier (ldap/saml/cas)
+      if (!value.enabled) continue;
       const entry: { id: string; identifier?: string } = { id: String(id) };
       if (value.identifier) entry.identifier = value.identifier;
       result.push(entry);
@@ -207,6 +206,7 @@ export class User {
   /**
    * Custom fields from the user extensible object. `null` when the instance has no user custom fields
    * configured, so check it before assigning. `save()` throws on a field name that is not configured.
+   * The property is non-enumerable until custom fields are loaded.
    */
   customFields!: Record<string, unknown> | null;
 
@@ -226,19 +226,21 @@ export class User {
     this.groups = (raw.groupUser ?? []).map((g) => ({ id: g.id, name: g.name }));
     this.authMethods = parseAuthMethods(raw.authenticationMappingList);
     this.lastLogin = raw.lastLoginDate ? new Date(raw.lastLoginDate) : null;
-    // customFields starts as null and non-enumerable; _initCustomFields makes it enumerable if configured
     Object.defineProperty(this, 'customFields', { value: null, enumerable: false, writable: true, configurable: true });
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
     Object.defineProperty(this, '_rawData', { value: raw as RawUserDetail, enumerable: false, writable: true });
     Object.defineProperty(this, '_customFieldKeyMap', { value: null, enumerable: false, writable: true });
   }
 
-  /** @internal Async initialization for custom fields. Only callable via UserResource.get(). */
+  /**
+   * @internal Async initialization for custom fields. Only callable via UserResource.get().
+   * Fetches the user content type template to map element names to their aliases. If that fetch fails,
+   * the raw element names are used. `customFields` becomes enumerable once it is populated.
+   */
   async [INIT_CUSTOM_FIELDS](): Promise<void> {
     const dto = this._rawData.userExtensibleObjectDto as RawExtensibleObjectDto | undefined;
     if (!dto?.elements) return;
 
-    // Fetch the content type template to get aliases
     let templateElements: TemplateElement[] = [];
     try {
       const ct = await this._httpClient.request<{ contentTypeElements: TemplateElement[] }>({
@@ -264,7 +266,6 @@ export class User {
       this._customFieldKeyMap.set(friendlyName.toLowerCase(), { rawKey, friendlyName });
     }
 
-    // Make customFields enumerable now that it has values
     Object.defineProperty(this, 'customFields', { value: this.customFields, enumerable: true, writable: true, configurable: true });
   }
 
@@ -379,9 +380,12 @@ export class UserResource {
     this.httpClient = httpClient;
   }
 
-  /** Lists users. Optionally filter by user level. */
+  /**
+   * Lists users. Optionally filter by user level.
+   * Without `userLevel`, the search uses auth level 100, which returns all users.
+   */
   async list(options?: { userLevel?: string }): Promise<UserData[]> {
-    let authLevel = 100; // all users
+    let authLevel = 100;
     if (options?.userLevel) {
       const level = AUTH_LEVEL_REVERSE[options.userLevel];
       if (level === undefined) {
@@ -428,7 +432,11 @@ export class UserResource {
     return user;
   }
 
-  /** Creates a new user. */
+  /**
+   * Creates a new user.
+   * - Defaults to local authentication only when `authMethods` is omitted.
+   * - The API returns `id: 0` on create, so the new user is found by username and then fetched by its real id.
+   */
   async create(data: {
     username: string;
     firstName: string;
@@ -452,7 +460,6 @@ export class UserResource {
       throw new Error(`Unknown user level "${data.userLevel}". Valid options: ${valid}`);
     }
 
-    // Default to local auth only if no authMethods provided
     const authMethods = data.authMethods ?? { local: true };
     const authMappingList = buildAuthMappingList(authMethods);
 
@@ -476,7 +483,6 @@ export class UserResource {
       },
     });
 
-    // API returns id: 0 on create — look up the real user by username
     const allUsers = await this.httpClient.request<RawUserSearchResponse>({
       method: 'GET',
       path: '/userSearch?authLevel=100&allUsers=true',

@@ -53,7 +53,8 @@ export class HttpClient {
    * (issue #40). Only GET requests are retried; every other method is attempted
    * exactly once. Each attempt holds a concurrency slot only while it is in
    * flight — the slot is released during a backoff sleep and re-acquired for the
-   * next attempt, so a waiting retry never starves other requests.
+   * next attempt, so a waiting retry never starves other requests. A
+   * `Retry-After` delay takes precedence over exponential backoff when present.
    */
   async request<T>(options: HttpRequestOptions): Promise<T> {
     const canRetry = options.method === 'GET' && this.retryConfig.maxRetries > 0;
@@ -64,14 +65,11 @@ export class HttpClient {
       try {
         result = await this.executeRequest<T>(options);
       } catch (error) {
-        // The slot is still held here; release it on every exit path below
-        // before returning control (so a backoff sleep holds no capacity).
         const willRetry =
           canRetry && attempt < this.retryConfig.maxRetries && isRetryableError(error, this.retryConfig);
         this.releaseSlot();
         if (!willRetry) throw error;
 
-        // Prefer a Retry-After delay when present; otherwise exponential backoff.
         const delay =
           retryAfterDelay(error, this.retryConfig) ??
           computeBackoff(attempt, this.retryConfig.baseDelayMs, this.retryConfig.maxDelayMs, this.random);
@@ -109,6 +107,19 @@ export class HttpClient {
     if (next) next();
   }
 
+  /**
+   * Performs a single HTTP attempt.
+   *
+   * - The SDK `User-Agent` is set after the per-request header spread, so a
+   *   caller can never override it. The SDK identity and version must always be
+   *   present for server-side diagnostics, including on multipart uploads.
+   * - Multipart bodies get no `Content-Type` header, so the runtime sets it with
+   *   the correct boundary.
+   * - A form-encoded string body is passed through as-is, because the caller
+   *   already set its `Content-Type`.
+   * - When `T4_DEBUG=1`, the method, URL and the first 3000 characters of a
+   *   string body are logged.
+   */
   private async executeRequest<T>(options: HttpRequestOptions): Promise<T> {
     const url = this.baseUrl + options.path;
     const headers: Record<string, string> = {
@@ -117,10 +128,6 @@ export class HttpClient {
       ...options.headers,
     };
 
-    // The SDK User-Agent is set after the per-request header spread so it can
-    // never be overridden by a caller — the SDK identity and version must
-    // always be present for server-side diagnostics. Applies to every request,
-    // including multipart uploads.
     if (this.userAgent) {
       headers['User-Agent'] = this.userAgent;
     }
@@ -128,10 +135,8 @@ export class HttpClient {
     let body: string | FormData | undefined;
 
     if (options.multipart && options.formData) {
-      // Let the runtime set Content-Type with the correct boundary
       body = options.formData;
     } else if (options.headers?.['Content-Type']?.includes('x-www-form-urlencoded') && typeof options.body === 'string') {
-      // Form-encoded body — pass through as-is, Content-Type already set in headers
       body = options.body;
     } else {
       headers['Content-Type'] = 'application/json;charset=UTF-8';
@@ -142,7 +147,6 @@ export class HttpClient {
 
     let response: Response;
     try {
-      // Debug logging when T4_DEBUG env var is set
       if (typeof process !== 'undefined' && process.env?.T4_DEBUG === '1') {
         console.log(`\n[DEBUG] ${options.method} ${url}`);
         if (body && typeof body === 'string') {

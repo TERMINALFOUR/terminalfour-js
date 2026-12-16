@@ -159,6 +159,7 @@ The SDK has no runtime dependencies, and the tests use a mocked HTTP client. You
 ```bash
 npm install
 npm test
+npm run lint
 npm run build
 ```
 

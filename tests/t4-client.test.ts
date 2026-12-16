@@ -42,14 +42,12 @@ describe('T4Client', () => {
 
     it('cannot be overridden by config', () => {
       simulateBrowser();
-      // No escape hatch exists — passing extra flags must not bypass the guard
       expect(() => new T4Client({ ...validConfig, allowBrowser: true } as never))
         .toThrow(/cannot be used in a browser/);
     });
 
     it('guard runs before other config validation', () => {
       simulateBrowser();
-      // Even with an invalid baseUrl, the browser error is what surfaces
       expect(() => new T4Client({ baseUrl: '', apiToken: '' })).toThrow(/cannot be used in a browser/);
     });
   });
@@ -73,14 +71,12 @@ describe('T4Client', () => {
 
   it('defaults language to "en"', () => {
     const client = new T4Client(validConfig);
-    // Verify by checking that section() creates a SectionRef (which uses defaultLanguage)
     const ref = client.section(1);
     expect(ref).toBeInstanceOf(SectionRef);
   });
 
   it('uses custom language when provided', () => {
     const client = new T4Client({ ...validConfig, language: 'fr' });
-    // Client should be created without error
     expect(client).toBeDefined();
   });
 

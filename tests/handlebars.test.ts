@@ -9,7 +9,6 @@ function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
 }
 
-// ── Helpers config ──
 const HELPERS_SECTION_ID = 7777;
 const HELPERS_CONTENT_TYPE_ID = 298;
 
@@ -30,7 +29,6 @@ const helpersTemplateResponse = {
   channels: [1],
 };
 
-// ── Partials config ──
 const PARTIALS_SECTION_ID = 8888;
 const PARTIALS_CONTENT_TYPE_ID = 299;
 
@@ -51,7 +49,6 @@ const partialsTemplateResponse = {
   channels: [1],
 };
 
-// ── Shared DTOs ──
 const helperDTO: ContentDTO = {
   id: 100,
   contentTypeID: HELPERS_CONTENT_TYPE_ID,
@@ -86,17 +83,14 @@ const partialDTO: ContentDTO = {
 
 function setupMocks(http: HttpClient) {
   (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
-    // ── Helpers config ──
     if (opts.method === 'POST' && opts.path === '/config/handlebars.helpersSectionId') return helpersConfigSectionResponse;
     if (opts.method === 'POST' && opts.path === '/config/handlebars.helpersContentTypeId') return helpersConfigContentTypeResponse;
     if (opts.path === `/content/type/${HELPERS_CONTENT_TYPE_ID}/${HELPERS_SECTION_ID}`) return helpersTemplateResponse;
 
-    // ── Partials config ──
     if (opts.method === 'POST' && opts.path === '/config/handlebars.partialsSectionId') return partialsConfigSectionResponse;
     if (opts.method === 'POST' && opts.path === '/config/handlebars.partialsContentTypeId') return partialsConfigContentTypeResponse;
     if (opts.path === `/content/type/${PARTIALS_CONTENT_TYPE_ID}/${PARTIALS_SECTION_ID}`) return partialsTemplateResponse;
 
-    // ── Helpers content ──
     if (opts.method === 'GET' && opts.path.includes(`/hierarchy/${HELPERS_SECTION_ID}/en/contents`)) {
       return { children: [{ id: helperDTO.id, content: helperDTO, printSequence: 1, sortLock: 'UNLOCKED' }], sortType: 0 };
     }
@@ -107,7 +101,6 @@ function setupMocks(http: HttpClient) {
       return { ...helperDTO, name: body.name, elements: body.elements, version: 2, lastModified: 1700000002000 };
     }
 
-    // ── Partials content ──
     if (opts.method === 'GET' && opts.path.includes(`/hierarchy/${PARTIALS_SECTION_ID}/en/contents`)) {
       return { children: [{ id: partialDTO.id, content: partialDTO, printSequence: 1, sortLock: 'UNLOCKED' }], sortType: 0 };
     }
@@ -118,7 +111,6 @@ function setupMocks(http: HttpClient) {
       return { ...partialDTO, name: body.name, elements: body.elements, version: 2, lastModified: 1700000003000 };
     }
 
-    // ── Delete / Purge ──
     if (opts.method === 'DELETE') return undefined;
     if (opts.method === 'POST' && opts.path === '/content/purge') return undefined;
 
@@ -142,7 +134,6 @@ describe('Handlebars', () => {
   });
 
   it('always uses language "en" regardless of client default', async () => {
-    // Even though no defaultLanguage is passed, all API calls should use 'en'
     await handlebars.helpers.list();
 
     const contentCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
@@ -151,10 +142,6 @@ describe('Handlebars', () => {
     expect(contentCall).toBeDefined();
     expect((contentCall![0] as { path: string }).path).toContain('/en/');
   });
-
-  // ═══════════════════════════════════════════════════════════
-  // HELPERS
-  // ═══════════════════════════════════════════════════════════
 
   describe('helpers', () => {
     describe('list()', () => {
@@ -331,10 +318,6 @@ describe('Handlebars', () => {
     });
   });
 
-  // ═══════════════════════════════════════════════════════════
-  // PARTIALS
-  // ═══════════════════════════════════════════════════════════
-
   describe('partials', () => {
     describe('list()', () => {
       it('returns partial summaries', async () => {
@@ -508,10 +491,6 @@ describe('Handlebars', () => {
     });
   });
 
-  // ═══════════════════════════════════════════════════════════
-  // HandlebarsItem (shared model)
-  // ═══════════════════════════════════════════════════════════
-
   describe('HandlebarsItem', () => {
     let http: HttpClient;
 
@@ -611,7 +590,6 @@ describe('Handlebars', () => {
     });
 
     it('throws when multiple items share the same name on get()', async () => {
-      // Override the list response to return duplicates
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.method === 'POST' && opts.path === '/config/handlebars.helpersSectionId') return helpersConfigSectionResponse;
         if (opts.method === 'GET' && opts.path.includes(`/hierarchy/${HELPERS_SECTION_ID}/en/contents`)) {

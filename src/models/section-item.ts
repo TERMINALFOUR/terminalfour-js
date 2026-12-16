@@ -112,7 +112,6 @@ export class SectionItem {
       body: updated,
     });
 
-    // Update raw data for next save
     this._rawData = {
       ...this._rawData,
       name: this.name,
@@ -123,21 +122,26 @@ export class SectionItem {
       archive: this.archive,
     };
 
-    // Persist custom fields if they changed
     await this._saveCustomFields();
   }
 
   /**
    * Creates or updates the section's metadata content when customFields changed.
    * Compares current customFields to the snapshot taken at construction time.
+   *
+   * - When the snapshot is null but `customFields` is now set, the user assigned
+   *   custom fields on a section that had none, so the change is always saved.
+   * - When the section has no metadata content yet, it is created with its Name
+   *   element set to the section name, and the new content ID is written back to
+   *   the raw `metaData` so later saves update it instead of creating another.
+   * - The snapshot is refreshed afterwards so the next save doesn't re-persist
+   *   unchanged fields.
    */
   private async _saveCustomFields(): Promise<void> {
     if (this.customFields === null) return;
 
     const changedCustomFields = this._changedCustomFields();
     if (this._initialCustomFields !== null && Object.keys(changedCustomFields).length === 0) return;
-    // If _initialCustomFields was null but customFields is now set, that means
-    // the user assigned customFields on a section that had none — treat as create.
 
     const meta = this._rawData.metaData as { id?: number; type?: number; enabled?: boolean } | undefined;
     const metaDataTypeId = await this._resolveMetaDataTypeId(meta?.type ?? 0);
@@ -155,13 +159,11 @@ export class SectionItem {
     const metaContentId = meta?.id ?? 0;
 
     if (metaContentId > 0) {
-      // Update existing metadata content
       const item = await contentResource.update(metaContentId, {
         fields: changedCustomFields,
       });
       this.customFields = this._stripName(item.fields) ?? this.customFields;
     } else {
-      // Create new metadata content. The Name element mirrors the section name.
       const item = await contentResource.create({
         type: metaDataTypeId,
         name: this.name,
@@ -169,13 +171,11 @@ export class SectionItem {
         status: 'pending',
       });
       this.customFields = this._stripName(item.fields) ?? this.customFields;
-      // Update rawData so subsequent saves know the content ID exists
       if (meta) {
         (meta as { id: number }).id = item.id;
       }
     }
 
-    // Update the snapshot so the next save doesn't re-persist unchanged fields
     this._initialCustomFields = snapshotCustomFields(this.customFields);
   }
 

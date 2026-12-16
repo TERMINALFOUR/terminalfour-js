@@ -70,8 +70,6 @@ describe('ContentList', () => {
         throw new Error(`Unexpected request: ${opts.method} ${opts.path}`);
       },
     );
-    // Mark the section as a non-mirror so the reorder read-only guard resolves
-    // from cache without a GET /hierarchy (dedicated mirror tests use a fresh client).
     cacheSectionMirrorStatus(http as unknown as object, SECTION_ID, {});
     resource = new ContentResource(http, SECTION_ID, 'en');
   });
@@ -141,7 +139,6 @@ describe('ContentList', () => {
 
     it('before: references a sibling position', async () => {
       const list = await resource.list();
-      // Move Charlie before Alpha → index 0
       await list.reorder(11924, { before: 11922 });
       expect(indexCalls(http)).toEqual([{ contentId: 11924, index: 0 }]);
       expect(list.map((i) => i.id)).toEqual([11924, 11922, 11923]);
@@ -149,7 +146,6 @@ describe('ContentList', () => {
 
     it('after: references a sibling position', async () => {
       const list = await resource.list();
-      // Move Alpha after Bravo. Without Alpha: [Bravo(0), Charlie(1)] → after Bravo = index 1
       await list.reorder(11922, { after: 11923 });
       expect(indexCalls(http)).toEqual([{ contentId: 11922, index: 1 }]);
       expect(list.map((i) => i.id)).toEqual([11923, 11922, 11924]);
@@ -262,8 +258,6 @@ describe('ContentList', () => {
 
   describe('server rejects a disallowed move (auto-sorted / unpinned)', () => {
     beforeEach(() => {
-      // The server answers 417 invalid_index_collection when a move isn't
-      // allowed — e.g. reordering a non-pinned item in an auto-sorted section.
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(
         async (opts: { method: string; path: string }) => {
           if (opts.method === 'GET' && opts.path.includes('/contents')) {

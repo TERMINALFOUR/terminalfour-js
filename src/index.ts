@@ -1,11 +1,8 @@
-// Main client
 export { T4Client } from './t4-client.js';
 
 export type { InstanceConfig, InstantPublishConfig, FileManagementConfig, AdvancedConfig, AdvancedGroup, ConfigValue, RawConfigValue } from './instance-config.js';
-// Error class
 export { T4ApiError } from './errors.js';
 
-// Models
 export { ContentItem } from './models/content-item.js';
 export { OrderedList } from './models/ordered-list.js';
 export type { ReorderOptions } from './models/ordered-list.js';
@@ -46,19 +43,16 @@ export type { ChannelSummary, ChannelLanguage, ChannelLanguageInput, Microsite, 
 export { Handlebars, HandlebarsItem, HandlebarsContentResource } from './handlebars.js';
 export type { HandlebarsItemSummary, HelperSummary, PartialSummary, Helper, Partial } from './handlebars.js';
 
-// Section reference
 export { SectionRef } from './section-ref.js';
 export type { SectionTreeNode, SectionMirrorType, DuplicateOptions } from './section-ref.js';
 export { SiteStructure } from './site-structure.js';
 
-// Media category reference
 export { MediaCategoryRef } from './media-category-ref.js';
 export { MediaCategoryItem } from './models/media-category-item.js';
 export { MediaLibrary } from './media-library.js';
 export type { MediaCategoryNode } from './media-library.js';
 export type { MediaListItem } from './media-category-ref.js';
 
-// Types - export all public interfaces
 export type {
   T4ClientConfig,
   RetryConfig,
@@ -77,8 +71,6 @@ export type {
   UpdateContentData,
 } from './types.js';
 
-// Element types
 export type { SectionContentLinkInput, MediaElementUpload } from './element-resolver.js';
 
-// File utilities
 export type { FileInput } from './utils.js';

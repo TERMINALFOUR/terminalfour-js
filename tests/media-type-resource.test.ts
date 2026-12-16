@@ -203,7 +203,6 @@ describe('MediaTypeResource', () => {
 
       const mt = await resource.get(4);
       mt.binary = true;
-      // parseForTags is still true from the original data — should throw
       await expect(mt.save()).rejects.toThrow('parseForTags cannot be true when binary is true');
     });
 
@@ -211,7 +210,7 @@ describe('MediaTypeResource', () => {
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValue(rawGetResponse);
 
       const mt = await resource.get(1);
-      mt.parseForTags = true; // binary is already true
+      mt.parseForTags = true;
       await expect(mt.save()).rejects.toThrow('parseForTags cannot be true when binary is true');
     });
 
@@ -219,7 +218,7 @@ describe('MediaTypeResource', () => {
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValue(rawGetResponse);
 
       const mt = await resource.get(1);
-      mt.defaultLayout = ''; // clear it
+      mt.defaultLayout = '';
       mt.layouts = [{ name: 'image/*', default: false }];
       await expect(mt.save()).rejects.toThrow('At least one layout must be set as default');
     });
@@ -311,7 +310,6 @@ describe('MediaTypeResource', () => {
       expect(mt.maxSize).toBe('2.0 KB');
       expect(mt.binary).toBe(true);
 
-      // Verify POST body
       const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
         (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
       );

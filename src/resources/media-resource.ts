@@ -88,6 +88,10 @@ export class MediaResource {
    * The media type is auto-detected from the file extension using `GET /mediaType`.
    * Syntax type is auto-detected for non-binary media (CSS, JS, PHP, etc.).
    *
+   * A media item is meaningless without its file, so a missing file or an empty `{ file }`
+   * wrapper throws. `fields` are sent with their keys unchanged, because the content type
+   * template isn't available yet and the API accepts friendly element names on create.
+   *
    * Returns the new media item.
    */
   async create(data: {
@@ -101,8 +105,6 @@ export class MediaResource {
   }): Promise<MediaItem> {
     assertRequired(data.name, 'Media name');
     if (!data.category) throw new Error('Media category is required');
-    // A media item is meaningless without its file/binary. Guard the common
-    // empty cases: missing, or an empty { file } wrapper.
     const fileValue = data.file && typeof data.file === 'object' && !(data.file instanceof Blob) && 'file' in data.file
       ? (data.file as { file: unknown }).file
       : data.file;
@@ -114,13 +116,11 @@ export class MediaResource {
     const filename = deriveFilename(data.file);
     const ext = getExtension(filename);
 
-    // Resolve the file to a Blob
     const rawFile = typeof data.file === 'object' && !(data.file instanceof Blob) && 'file' in data.file
       ? data.file.file
       : data.file as string | Blob;
     const blob = await resolveFileToBlob(rawFile);
 
-    // Resolve media type from extension if not explicitly provided
     const mediaTypes = await this.getMediaTypes();
     let mediaTypeId = data.mediaTypeId;
     let isBinary = true;
@@ -143,14 +143,10 @@ export class MediaResource {
       isBinary = matched?.binary ?? true;
     }
 
-    // Resolve syntax type for non-binary media
     const syntaxType = !isBinary ? (EXTENSION_SYNTAX_MAP[ext] ?? 0) : 0;
 
-    // Build elements JSON from user fields
     const elementsObj: Record<string, unknown> = {};
     if (data.fields) {
-      // For create, we don't have the content type template yet, so use raw keys
-      // The API accepts friendly element names with undefined IDs on create
       for (const [key, value] of Object.entries(data.fields)) {
         elementsObj[key] = value;
       }

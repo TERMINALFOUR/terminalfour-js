@@ -305,8 +305,6 @@ export class SectionRef {
     this.content = new ContentResource(httpClient, sectionId, defaultLanguage, this.mediaCreateFn, this.cache);
   }
 
-  // ── Section metadata ──
-
   /** Returns a mutable section object. Modify properties and call save() to persist. */
   async get(options?: LanguageOption): Promise<SectionItem> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
@@ -317,7 +315,9 @@ export class SectionRef {
    * Loads the section as a mutable {@link SectionItem}. With
    * `readCustomFields: false` the metadata content is not fetched and the item's
    * `customFields` is `null`, which is what `update()` needs: it assigns only the
-   * custom fields it was given and `save()` writes just those.
+   * custom fields it was given and `save()` writes just those. A failed read of
+   * the metadata content is ignored, because that content may not exist yet,
+   * and `customFields` is then `null`.
    */
   private async load(language: string, loadOptions: { readCustomFields: boolean }): Promise<SectionItem> {
     const raw = await this.httpClient.request<ApiSectionDTO>({
@@ -325,7 +325,6 @@ export class SectionRef {
       path: `/hierarchy/${this.sectionId}/${language}`,
     });
 
-    // Fetch custom fields from metadata content if configured
     let customFields: Record<string, unknown> | null = null;
     const meta = raw.metaData as { id?: number; type?: number; enabled?: boolean } | undefined;
     if (loadOptions.readCustomFields && meta?.enabled && meta.id) {
@@ -334,7 +333,6 @@ export class SectionRef {
         const item = await metaContent.get(meta.id, { language });
         customFields = stripNameField(item.fields ?? null);
       } catch {
-        // Metadata content may not exist yet — that's fine
       }
     }
 
@@ -361,7 +359,8 @@ export class SectionRef {
    *
    * Data sources in the API response:
    * - `channels[].pageLayout` — directly assigned layout on this section (non-zero = direct)
-   * - `inheritedPageLayouts[channelId]` — layout inherited from a parent (used when no direct assignment)
+   * - `inheritedPageLayouts[channelId]` — layout inherited from a parent (used when no direct assignment),
+   *   keyed by the channel ID as a string
    * - `channels[].inheritedPageLayout` — the "apply to descendants" layout
    */
   async pageLayouts(options?: LanguageOption): Promise<Array<{
@@ -371,7 +370,6 @@ export class SectionRef {
   }>> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
-    // Fetch section details and channel names in parallel
     const [section, channelList] = await Promise.all([
       this.httpClient.request<ApiSectionDTO>({
         method: 'GET',
@@ -383,24 +381,19 @@ export class SectionRef {
       }),
     ]);
 
-    // channels[]: direct layout + descendant layout per channel
     const channelEntries = section.channels ?? [];
     const directMap = new Map(channelEntries.map((ch) => [ch.id, ch.pageLayout]));
     const childMap = new Map(channelEntries.map((ch) => [ch.id, ch.inheritedPageLayout]));
 
-    // inheritedPageLayouts: layout inherited from parent, keyed by string channel ID
     const parentInheritedMap = new Map(
       Object.entries(section.inheritedPageLayouts ?? {}).map(([k, v]) => [Number(k), v as number]),
     );
 
-    // Union of all channel IDs from both sources
     const allChannelIds = new Set([...directMap.keys(), ...parentInheritedMap.keys()]);
     if (allChannelIds.size === 0) return [];
 
-    // Build a channel name lookup
     const channelNameMap = new Map(channelList.map((ch) => [ch.id, ch.name]));
 
-    // Collect all unique non-zero layout IDs to resolve names in one request
     const layoutIds = new Set<number>();
     for (const id of allChannelIds) {
       const direct = directMap.get(id);
@@ -411,7 +404,6 @@ export class SectionRef {
       if (child) layoutIds.add(child);
     }
 
-    // Fetch all page layouts in one request and build a lookup map
     let layoutNameMap = new Map<number, string>();
     if (layoutIds.size > 0) {
       const allLayouts = await this.httpClient.request<Array<{ id: number; name: string }>>({
@@ -428,7 +420,6 @@ export class SectionRef {
       const parentInheritedId = parentInheritedMap.get(channelId) ?? 0;
       const childId = childMap.get(channelId) ?? 0;
 
-      // pageLayout: direct if set, otherwise inherited from parent
       let pageLayout: { id: number; name: string; inherited: boolean } | null = null;
       if (directId) {
         pageLayout = { id: directId, name: resolveName(directId), inherited: false };
@@ -485,16 +476,13 @@ export class SectionRef {
     });
     assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
-    // Build a mutable map of existing channel entries
     const channelMap = new Map(
       (section.channels ?? []).map((ch) => [ch.id, { ...ch }]),
     );
 
-    // Merge in the user's changes
     for (const entry of layouts) {
       const existing = channelMap.get(entry.channelId);
       if (existing) {
-        // Update existing channel entry
         if (entry.pageLayout !== undefined) {
           existing.pageLayout = entry.pageLayout ?? 0;
         }
@@ -502,7 +490,6 @@ export class SectionRef {
           existing.inheritedPageLayout = entry.childPageLayout ?? 0;
         }
       } else {
-        // Add new channel entry
         channelMap.set(entry.channelId, {
           id: entry.channelId,
           pageLayout: entry.pageLayout ?? 0,
@@ -529,7 +516,6 @@ export class SectionRef {
       path: `/section/${this.sectionId}/${language}/owner`,
     });
 
-    // Fetch user details to get the name
     const user = await this.httpClient.request<UserDTO>({
       method: 'GET',
       path: `/user/${ownerDto.id}`,
@@ -552,7 +538,6 @@ export class SectionRef {
   async metaDatas(options?: LanguageOption): Promise<Record<string, string>> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
-    // Fetch section details and meta tag definitions in parallel
     const [section, metaTags] = await Promise.all([
       this.httpClient.request<ApiSectionDTO>({
         method: 'GET',
@@ -588,6 +573,7 @@ export class SectionRef {
    * Updates meta data values on this section.
    * Only updates the tags you pass — existing values are preserved.
    * Uses friendly tag names (e.g. "og:title", "description").
+   * Sends the full section body back with the merged `metaDatas`.
    */
   async setMetaDatas(
     values: Record<string, string>,
@@ -595,7 +581,6 @@ export class SectionRef {
   ): Promise<void> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
-    // Fetch current section and meta tag definitions in parallel
     const fetchedAtEpoch = getCacheEpoch();
     const [section, metaTags] = await Promise.all([
       this.httpClient.request<ApiSectionDTO>({
@@ -606,10 +591,8 @@ export class SectionRef {
     ]);
     assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
-    // Start with existing metaDatas
     const existingMetas = [...(section.metaDatas ?? [])];
 
-    // Merge in the new values
     for (const [tagName, value] of Object.entries(values)) {
       const tagDef = metaTags.find(
         (t) => t.name.toLowerCase() === tagName.toLowerCase(),
@@ -621,7 +604,6 @@ export class SectionRef {
         );
       }
 
-      // Update existing or add new
       const existing = existingMetas.find((m) => m.id === tagDef.id);
       if (existing) {
         existing.value = value;
@@ -630,7 +612,6 @@ export class SectionRef {
       }
     }
 
-    // PUT the full section body with updated metaDatas
     await this.httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.sectionId}/${language}`,
@@ -640,8 +621,6 @@ export class SectionRef {
       },
     });
   }
-
-  // ── Hierarchy operations ──
 
   /**
    * Returns the section hierarchy tree starting from this section.
@@ -705,26 +684,25 @@ export class SectionRef {
    * Only valid when this section is the source of one or more mirrors
    * (`sourceOfMirror` is `true`). Throws a clear error otherwise. A single
    * section can be mirrored to multiple places, so this returns an array.
+   *
+   * - The section is fetched first, so a non-source section fails fast with a
+   *   clear error instead of hitting the mirrors endpoint.
+   * - The fetched DTO seeds the mirror-status cache, so a later read-only guard
+   *   on this section can skip another GET.
+   * - `sourceOfMirror` is always read from the fresh DTO, never from the cache.
+   *   It decides which endpoint is called, so a 5-minute-stale value could wrongly
+   *   reject or admit the call right after a mirror is added or removed. The
+   *   cache's staleness tolerance only suits the advisory `mirrorOf` check.
    */
   async mirrors(options?: LanguageOption): Promise<SectionRef[]> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
-    // Fetch this section first to confirm it is actually a mirror source, so a
-    // non-source section fails fast and clearly rather than hitting the mirrors
-    // endpoint.
     const fetchedAtEpoch = getCacheEpoch();
     const section = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
     });
 
-    // Seed the mirror-status cache from the DTO we just fetched, so a later
-    // read-only guard on this section can reuse it without another GET. Note we
-    // deliberately do NOT cache/serve `sourceOfMirror` — the check below reads
-    // it from this fresh DTO. `sourceOfMirror` gates which endpoint we call, so
-    // a 5-minute-stale value could wrongly reject (or admit) right after a
-    // mirror is added/removed; the guard cache's staleness tolerance is only
-    // appropriate for the advisory read-only `mirrorOf` check.
     cacheSectionMirrorStatus(this.httpClient, this.sectionId, section, fetchedAtEpoch);
 
     if (section.sourceOfMirror !== true) {
@@ -759,7 +737,6 @@ export class SectionRef {
     const directGroupIds = section.groupIDs ?? [];
     const inheritedGroupIds = section.inheritedGroupIDs ?? [];
 
-    // Resolve users
     const allUserIds = [
       ...directUserIds.map((id) => ({ id, inherited: false })),
       ...inheritedUserIds.map((id) => ({ id, inherited: true })),
@@ -779,7 +756,6 @@ export class SectionRef {
       }),
     );
 
-    // Resolve groups
     let groupMap: Map<number, string>;
     try {
       const groups = await this.httpClient.request<Array<{ id: number; name: string; groupChildren: unknown[] }>>({
@@ -800,7 +776,10 @@ export class SectionRef {
     return { users, groups };
   }
 
-  /** Sets direct (non-inherited) edit rights on this section. At least one of users or groups is required. */
+  /**
+   * Sets direct (non-inherited) edit rights on this section. At least one of users or groups is required.
+   * The given IDs are merged into the existing ones without duplicates.
+   */
   async setEditRights(
     data: { users?: number[]; groups?: number[] },
     options?: LanguageOption,
@@ -819,7 +798,6 @@ export class SectionRef {
 
     assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
-    // Merge new IDs into existing (deduplicated)
     const mergedUsers = data.users
       ? [...new Set([...(section.userIDs ?? []), ...data.users])]
       : (section.userIDs ?? []);
@@ -891,7 +869,6 @@ export class SectionRef {
     const scopes = section.contentTypeScopes ?? [];
     if (scopes.length === 0) return [];
 
-    // Fetch all content types in one request and build a lookup map
     const allTypes = await this.httpClient.request<Array<{ id: number; name: string; description?: string }>>({
       method: 'GET',
       path: '/contenttype',
@@ -930,7 +907,6 @@ export class SectionRef {
 
     const existing = section.contentTypeScopes ?? [];
 
-    // Build a map of existing scopes, then merge in the new ones
     const scopeMap = new Map(existing.map((s) => [s.id, s]));
     for (const t of types) {
       scopeMap.set(t.id, { id: t.id, scope: t.scope === 'branch' ? 1 : 0, inherited: false });
@@ -981,13 +957,21 @@ export class SectionRef {
    * Creates a child section under this section.
    * Automatically inherits channels, page layouts, and type IDs from this section.
    * If `data.customFields` is provided, creates and saves section metadata content.
+   *
+   * Whenever the instance has a Section Meta Data content type configured, the
+   * new section always gets a metadata content item, matching T4's own
+   * section-create flow. Its Name element is set to the section name, and other
+   * elements stay blank unless `customFields` are provided. The content type
+   * comes from the parent's `metaData.type`, falling back to the instance-level
+   * configuration when the parent has none. The item is created through a
+   * `ContentResource` on the new section so list values, section links and file
+   * uploads get full element resolution.
    */
   async addSection(data: Omit<AddSectionData, 'parentId'>, options?: LanguageOption): Promise<SectionItem> {
     assertRequired(data.name, 'Section name');
     await validateSectionFieldLengths(this.httpClient, { name: data.name });
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
-    // Fetch this section's details to inherit config
     const fetchedAtEpoch = getCacheEpoch();
     const parentSection = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
@@ -1004,7 +988,6 @@ export class SectionRef {
       inheritedPageLayout: 0,
     }));
 
-    // Step 1: Create the section
     const raw = await this.httpClient.request<ApiSectionDTO>({
       method: 'POST',
       path: `/hierarchy/${language}`,
@@ -1056,24 +1039,12 @@ export class SectionRef {
 
     const newSectionId = raw.id;
 
-    // Steps 2 & 3: Create the section metadata content instance.
-    // Every section gets a metadata content item when the instance has a Section
-    // Meta Data content type configured, matching T4's own section-create flow.
-    // The item's Name element is set to the section name; other elements are
-    // blank unless customFields are provided.
-    //
-    // Prefer the parent's metaData.type, but fall back to the instance-level
-    // configuration so a child still gets metadata content when the parent has
-    // none but the instance does.
     let customFields: Record<string, unknown> | null = null;
     const hasCustomFields = data.customFields && Object.keys(data.customFields).length > 0;
     const metaContentTypeId = await resolveMetaDataTypeId(this.httpClient, metaDataTypeId);
     if (metaContentTypeId) {
-      // Use a ContentResource on the new section to get full element resolution
-      // (list values, SS links, file uploads, etc.)
       const metadataContentResource = new ContentResource(this.httpClient, newSectionId, this.defaultLanguage, this.mediaCreateFn, this.cache);
 
-      // Create the metadata content item (ContentResource.create handles the full body)
       const metaItem = await metadataContentResource.create({
         type: metaContentTypeId,
         name: data.name,
@@ -1085,7 +1056,6 @@ export class SectionRef {
       throw new Error('Cannot set customFields: no Section Meta Data content type is configured on this T4 instance');
     }
 
-    // Return the created child as a mutable SectionItem
     const childRaw = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${newSectionId}/${language}`,
@@ -1125,7 +1095,6 @@ export class SectionRef {
   async purge(options?: LanguageOption): Promise<void> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
 
-    // Check the section is inactive before purging
     const section = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
@@ -1181,7 +1150,11 @@ export class SectionRef {
    * by the instance config options `hierarchy.mirrorAccessControlContent` and
    * `hierarchy.mirrorSectionMetaData`, not by this call. (An earlier
    * `accessControl` option was removed because the server ignores it — see
-   * DECISIONS.)
+   * DECISIONS.) The request's `content` field is always `MIRROR` to match the
+   * server, which ignores that field when mirroring.
+   *
+   * The destination must not itself be a mirror. Mirrors are read-only, so a
+   * branch placed inside one could not be removed through the SDK's own guards.
    *
    * @param destinationParentId The section the mirror branch is placed under.
    * @param options.retainLinkTargets Keep section/content link targets pointing
@@ -1197,7 +1170,6 @@ export class SectionRef {
       );
     }
 
-    // Precondition: mirroring must be enabled on the instance.
     const enabled = await this.isMirroringEnabled();
     if (!enabled) {
       throw new Error(
@@ -1206,13 +1178,8 @@ export class SectionRef {
       );
     }
 
-    // The destination must not itself be a mirror (read-only); placing a branch
-    // inside one would be unremovable through the SDK's own guards.
     await assertSectionNotMirroredCached(this.httpClient, destinationParentId, this.defaultLanguage, 'section');
 
-    // `content` is hard-coded to MIRROR to match the server, which ignores this
-    // field for mirroring anyway (DuplicateMirrorIgnoreContent.MIRROR). What
-    // actually gets mirrored is governed by instance config, not this call.
     const body: { destination: number; content: string; retainLinkTargets?: boolean } = {
       destination: destinationParentId,
       content: 'MIRROR',
@@ -1246,7 +1213,21 @@ export class SectionRef {
    * copy before responding. The call resolves once duplication completes.
    *
    * A mirrored section cannot be duplicated; this throws if the source section
-   * is a mirror.
+   * is a mirror. The guard caches the source's mirror status for later
+   * content-path checks. The destination must not be a mirror either, because a branch
+   * duplicated into a read-only mirror could not be removed through the SDK's
+   * own guards.
+   *
+   * - The server responds with a buffered plain-text progress log, not JSON
+   *   despite its content type. It ends in a `DUPLICATE_BRANCH_SUCCESS` marker
+   *   and carries the new section ID on a `Duplicated section id: <n>` line.
+   *   `HttpClient` returns it as a string when JSON parsing fails.
+   * - The default total timeout is 10 minutes, because a large branch can keep
+   *   the server busy for minutes with silent phases between output. This stops
+   *   the SDK aborting a copy that is still committing server-side.
+   * - The new branch root is fetched after parsing, which also validates the
+   *   parsed ID: a bad parse fails with a 404 instead of returning a bogus
+   *   `SectionItem`.
    *
    * @param destinationParentId The section the duplicated branch is placed under.
    * @param options Duplication settings — see {@link DuplicateOptions} (content
@@ -1265,8 +1246,6 @@ export class SectionRef {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     const timeoutMs = options?.timeoutMs ?? DEFAULT_DUPLICATE_TIMEOUT_MS;
 
-    // A mirrored section cannot be duplicated. Fetch the source DTO (also used
-    // by the guard, which caches the status for any later content-path checks).
     const fetchedAtEpoch = getCacheEpoch();
     const source = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
@@ -1274,8 +1253,6 @@ export class SectionRef {
     });
     assertSectionNotMirrored(this.httpClient, this.sectionId, source, 'section', fetchedAtEpoch);
 
-    // The destination must not be a mirror (read-only); a branch duplicated into
-    // one would be unremovable through the SDK's own guards.
     await assertSectionNotMirroredCached(this.httpClient, destinationParentId, language, 'section');
 
     const contentMap = { ignore: 'IGNORE', duplicate: 'DUPLICATE', mirror: 'MIRROR' } as const;
@@ -1297,25 +1274,15 @@ export class SectionRef {
       body.retainLinkTargets = true;
     }
 
-    // The response is a buffered plain-text progress log (not JSON despite its
-    // content-type) ending in a DUPLICATE_BRANCH_SUCCESS marker, with the new
-    // section ID on a "Duplicated section id: <n>" line. HttpClient returns it
-    // as a string when JSON parsing fails.
     const responseBody = await this.httpClient.request<string>({
       method: 'COPY',
       path: `/hierarchy/${this.sectionId}/${language}`,
       body,
-      // Duplicating a large branch (especially with content) can keep the
-      // server busy for minutes with silent phases between output. Default is a
-      // generous 10-minute total timeout (overridable via options.timeoutMs) so
-      // the SDK doesn't abort a copy that's still committing server-side.
       timeoutMs,
     });
 
     const newSectionId = parseDuplicatedSectionId(responseBody);
 
-    // Fetch the new branch root. This also validates the parsed id — a bad parse
-    // would 404 here rather than returning a bogus SectionItem.
     const newRaw = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${newSectionId}/${language}`,
@@ -1345,8 +1312,6 @@ export class SectionRef {
     return this.get(options);
   }
 
-  // ── Publishing ──
-
   /**
    * Publishes this section (or its entire branch) to a channel.
    *
@@ -1360,7 +1325,6 @@ export class SectionRef {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     const branch = options?.branch ?? false;
 
-    // Fetch publishable channels for this section
     const publishableChannels = await this.httpClient.request<Array<{ id: number; name: string }>>({
       method: 'GET',
       path: `/channel/publishables/${this.sectionId}/publish`,
@@ -1375,7 +1339,6 @@ export class SectionRef {
     let channelId: number;
 
     if (options?.channelId !== undefined) {
-      // Validate the provided channel ID
       const valid = publishableChannels.find((ch) => ch.id === options.channelId);
       if (!valid) {
         const validList = publishableChannels.map((ch) => `${ch.name} (${ch.id})`).join(', ');
@@ -1386,7 +1349,6 @@ export class SectionRef {
       }
       channelId = options.channelId;
     } else if (publishableChannels.length === 1) {
-      // Auto-select the only channel
       channelId = publishableChannels[0].id;
     } else {
       const validList = publishableChannels.map((ch) => `${ch.name} (${ch.id})`).join(', ');

@@ -42,7 +42,13 @@ export class T4Client {
 
   private readonly httpClient: HttpClient;
   private readonly defaultLanguage: string;
+  /** Uploads a media item and returns its ID. Used to resolve inline media element uploads. */
   private readonly mediaCreateFn: MediaCreateFn;
+  /**
+   * Shared content caches (element `TypeRegistry`, content type templates).
+   * Threaded into every `SectionRef` and `ContentResource` so hierarchy traversal
+   * doesn't re-fetch instance-wide data on each `t4.section(id)` call.
+   */
   private readonly contentCache: ContentCache;
   private readonly instanceConfigLoader: InstanceConfigLoader;
 
@@ -77,7 +83,6 @@ export class T4Client {
     this.handlebars = new Handlebars(this.httpClient);
     this.instanceConfigLoader = new InstanceConfigLoader(this.httpClient);
 
-    // Create the media upload function for inline media element resolution
     this.mediaCreateFn = async (data) => {
       const item = await this.media.create({
         file: data.file,
@@ -88,9 +93,6 @@ export class T4Client {
       return item.id;
     };
 
-    // Shared content caches (element TypeRegistry, content type templates).
-    // Threaded into every SectionRef/ContentResource so hierarchy traversal
-    // doesn't re-fetch instance-wide data on each t4.section(id) call.
     this.contentCache = new ContentCache(this.httpClient, this.defaultLanguage, this.mediaCreateFn);
   }
 
@@ -121,8 +123,6 @@ export class T4Client {
   clearCache(): void {
     invalidateAllCaches();
   }
-
-  // ── Platform info (read-only) ──
 
   /** Returns the T4 version string (e.g. `'8.4.2-FINAL'`). */
   async version(): Promise<string> {

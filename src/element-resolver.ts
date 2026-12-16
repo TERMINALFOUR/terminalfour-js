@@ -174,6 +174,9 @@ export class ElementResolver {
    * `null`, `""` and `undefined` resolve to the type's cleared value (see
    * {@link isClearValue}). Callers that mean "leave unchanged" for `undefined`
    * must skip the field before calling, as `buildElements()` and `ContentItem.save()` do.
+   *
+   * Repeater values pass through unchanged. They are built separately by
+   * `buildElements()` and `buildRepeaterValue()`.
    */
   async resolveValue(
     value: unknown,
@@ -244,7 +247,7 @@ export class ElementResolver {
         return this.resolveKeywordSelector(value, element.listId, language);
 
       case 'Repeater':
-        return value; // handled separately in buildElements / buildRepeaterValue
+        return value;
 
       default:
         return value;
@@ -304,6 +307,11 @@ export class ElementResolver {
    * `ContentItem.save()`. Keeping a single implementation here prevents the two
    * paths from drifting — the reason repeaters previously only resolved on one
    * of them.
+   *
+   * - Repeater arrays skip `maxSize` validation and are built by
+   *   {@link buildRepeaterValue}.
+   * - `maxSize` is checked against the resolved value, which is what is
+   *   actually sent to the API.
    */
   async buildElements(
     fields: Record<string, unknown>,
@@ -315,7 +323,6 @@ export class ElementResolver {
   ): Promise<Record<string, unknown>> {
     const result: Record<string, unknown> = {};
 
-    // Name element
     const nameEl = elements.find(isNameElement);
     if (nameEl) {
       result[`${nameEl.name}#${nameEl.id}:${nameEl.type}`] = name;
@@ -341,7 +348,6 @@ export class ElementResolver {
 
       const key = `${element.name}#${element.id}:${element.type}`;
 
-      // Repeater — special handling (no maxSize validation)
       const typeName = await this.typeRegistry.getNameById(element.type);
       if (typeName === 'Repeater' && Array.isArray(value)) {
         result[key] = await this.buildRepeaterValue(
@@ -355,7 +361,6 @@ export class ElementResolver {
 
       const resolved = await this.resolveValue(value, element, language, elements, context);
 
-      // Validate maxSize on the resolved value (what actually gets sent to the API)
       if (element.maxSize && !isClearValue(value)) {
         const resolvedStr = String(resolved ?? '');
         if (resolvedStr.length > element.maxSize) {
@@ -376,6 +381,9 @@ export class ElementResolver {
    * Builds a repeater value array from developer-friendly input.
    * Each repeater item gets its own element key resolution using the
    * repeater's sub-content-type elements from contentTypeElementConfiguration.
+   * Each item's random negative `repeaterId` is used as its `fromContentId` for
+   * SS links, so links inside a repeater originate from the item rather than
+   * the parent content.
    */
   async buildRepeaterValue(
     items: RepeaterInput[],
@@ -392,7 +400,6 @@ export class ElementResolver {
     for (const item of items) {
       const repeaterId = -Math.floor(Math.random() * 100000);
 
-      // Repeater items use their own repeaterId as fromContentId for SS links
       const repeaterContext: ResolveContext = {
         fromSectionId: sectionId,
         fromContentId: repeaterId,
@@ -419,8 +426,6 @@ export class ElementResolver {
     return result;
   }
 
-  // ── List fetching ──
-
   async getList(listId: number, language: string): Promise<ListResponse> {
     const cached = this.listCache.get(listId);
     if (cached) return cached;
@@ -434,6 +439,11 @@ export class ElementResolver {
     return list;
   }
 
+  /**
+   * Resolves a list item name to `listId:itemId`. A value already in that
+   * format passes through. When `allowFreeText` is set (keyword selectors), a
+   * name that isn't in the list is returned as free text instead of throwing.
+   */
   private async resolveItemName(
     name: string,
     listId: number,
@@ -441,7 +451,6 @@ export class ElementResolver {
     elementName?: string,
     allowFreeText = false,
   ): Promise<string> {
-    // Already in listId:itemId format
     if (/^\d+:\d+$/.test(name)) return name;
 
     const list = await this.getList(listId, language);
@@ -450,7 +459,6 @@ export class ElementResolver {
     );
 
     if (!item) {
-      // Keyword selectors allow free text values that aren't in the list
       if (allowFreeText) return name;
 
       const validNames = list.items.map((i) => `"${i.name}"`).join(', ');
@@ -462,8 +470,6 @@ export class ElementResolver {
 
     return `${list.id}:${item.id}`;
   }
-
-  // ── Type resolvers ──
 
   private resolveDate(value: unknown): number {
     if (value instanceof Date) return value.getTime();
@@ -586,13 +592,16 @@ export class ElementResolver {
     return String(value);
   }
 
-  /** Keyword Selector — OR items comma-separated, AND groups with && */
+  /**
+   * Keyword Selector — OR items comma-separated, AND groups with &&.
+   * A plain string passes through unchanged, as it is either already formatted
+   * or simple free text. Items not found in the list are sent as free text.
+   */
   private async resolveKeywordSelector(
     value: unknown,
     listId: number,
     language: string,
   ): Promise<string> {
-    // If it's a plain string, pass through (already formatted or simple free text)
     if (typeof value === 'string') return value;
 
     const input = value as KeywordSelectorInput;
@@ -602,10 +611,8 @@ export class ElementResolver {
 
     for (const item of input.or) {
       if (typeof item === 'string') {
-        // Single OR item — resolve from list or pass as free text
         parts.push(await this.resolveItemName(item, listId, language, undefined, true));
       } else if (item && typeof item === 'object' && 'and' in item) {
-        // AND group — resolve each item and join with &&
         const andParts: string[] = [];
         for (const andItem of item.and) {
           andParts.push(await this.resolveItemName(andItem, listId, language, undefined, true));
@@ -617,17 +624,19 @@ export class ElementResolver {
     return parts.join(',');
   }
 
-  /** File/Image — upload file via POST /upload/ and return element value */
+  /**
+   * File/Image — upload file via POST /upload/ and return element value.
+   * A value already in the API format (it has a `code` property) passes
+   * through. A plain file path string is treated as a `FileInput`.
+   */
   private async resolveFileUpload(
     value: unknown,
     element: TemplateElement,
   ): Promise<unknown> {
-    // If already in the API format (has code property), pass through
     if (value && typeof value === 'object' && 'code' in value) {
       return value;
     }
 
-    // If it's just a file path string, wrap it as FileInput
     if (typeof value === 'string' && !value.startsWith('{')) {
       value = { file: value } as FileInput;
     }
@@ -656,13 +665,19 @@ export class ElementResolver {
     };
   }
 
-  /** Section/Content Link — create SS record and return T4 tag */
+  /**
+   * Section/Content Link — create SS record and return T4 tag.
+   *
+   * - A string value is treated as an existing T4 tag and passes through.
+   * - The link text is the provided `linkText`, else the target content's
+   *   name, else the target section's name.
+   * - For content links, the content name is appended to the section path.
+   */
   private async resolveSectionContentLink(
     value: unknown,
     language: string,
     context?: ResolveContext,
   ): Promise<string> {
-    // Already a T4 tag string — pass through
     if (typeof value === 'string') return value;
 
     if (!isSectionContentLinkInput(value) || !context) return String(value ?? '');
@@ -670,17 +685,14 @@ export class ElementResolver {
     const toSectionId = value.sectionId;
     const toContentId = value.contentId ?? 0;
 
-    // Get the target section's path and name
     const targetSection = await this.httpClient.request<SectionPathDTO>({
       method: 'GET',
       path: `/hierarchy/${toSectionId}/${language}`,
     });
 
-    // Build link text: use provided, or content name, or section name
     let linkText = value.linkText;
     if (!linkText) {
       if (toContentId) {
-        // Fetch content name
         const content = await this.httpClient.request<{ name: string }>({
           method: 'GET',
           path: `/content/${toSectionId}/${toContentId}/${language}`,
@@ -691,13 +703,11 @@ export class ElementResolver {
       }
     }
 
-    // Build path — append content name for content links
     let path = targetSection.path || targetSection.name;
     if (toContentId && linkText) {
       path = `${path} &raquo; ${linkText}`;
     }
 
-    // Create the SS record
     const sslResponse = await this.httpClient.request<SslResponse>({
       method: 'PUT',
       path: '/ssl',
@@ -726,6 +736,8 @@ export class ElementResolver {
    * Reverts friendly anchor elements in HTML back to T4 SS link tags.
    * - Existing links (data-t4-sslink="39") → `<t4 type="sslink" sslink_id="39"/>`
    * - New links (no data-t4-sslink or data-t4-sslink="new") → creates SS record via PUT /ssl, then inserts the tag
+   * - A `data-linktext` attribute, even an empty one, takes priority over the anchor's inner text.
+   * - Without a `context` a new link can't be created, so the anchor is left as-is. This shouldn't happen in normal flow.
    */
   private async revertHtmlSsLinks(
     value: unknown,
@@ -734,7 +746,6 @@ export class ElementResolver {
   ): Promise<unknown> {
     if (typeof value !== 'string') return value;
 
-    // Quick check — if no data-section-id attribute, pass through unchanged
     if (!value.includes('data-section-id')) return value;
 
     const regex = new RegExp(ElementResolver.SSLINK_ANCHOR_REGEX.source, ElementResolver.SSLINK_ANCHOR_REGEX.flags);
@@ -746,12 +757,10 @@ export class ElementResolver {
       const innerText = match[2];
       const sectionId = parseInt(match[1], 10);
 
-      // Extract data-t4-sslink, data-content-id, and data-linktext from the tag
       const sslIdMatch = full.match(/data-t4-sslink="([^"]*)"/);
       const contentMatch = full.match(/data-content-id="(\d+)"/);
       const linkTextMatch = full.match(/data-linktext="([^"]*)"/);
 
-      // data-linktext takes priority (even if empty string) over inner text
       const linkText = linkTextMatch !== null ? linkTextMatch[1] : innerText;
 
       matches.push({
@@ -765,16 +774,13 @@ export class ElementResolver {
 
     if (matches.length === 0) return value;
 
-    // Process each match
     let result = value;
     for (const { full, sslId, linkText, sectionId, contentId } of matches) {
       let t4Tag: string;
 
       if (sslId && sslId !== 'new' && /^\d+$/.test(sslId)) {
-        // Existing SS link — just revert to T4 tag with the known ID
         t4Tag = `<t4 type="sslink" sslink_id="${sslId}"/>`;
       } else if (context && sectionId) {
-        // New SS link — create the SS record
         const targetSection = await this.httpClient.request<{ path: string; name: string }>({
           method: 'GET',
           path: `/hierarchy/${sectionId}/${language}`,
@@ -804,7 +810,6 @@ export class ElementResolver {
 
         t4Tag = `<t4 type="sslink" sslink_id="${sslResponse.id}"/>`;
       } else {
-        // No context to create — leave as-is (shouldn't happen in normal flow)
         continue;
       }
 

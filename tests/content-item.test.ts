@@ -56,7 +56,6 @@ describe('ContentItem', () => {
 
   beforeEach(() => {
     http = mockHttpClient();
-    // Mock list fetches for the resolver
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
       if (opts.path.startsWith('/list/1/')) return sizeList;
@@ -286,7 +285,6 @@ describe('ContentItem', () => {
 
     it('reverse-resolves list values to friendly names', async () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
-      // Radio type 9 with value "1:1" should resolve to "Large"
       expect(item.fields.Radio).toBe('Large');
     });
   });
@@ -294,10 +292,8 @@ describe('ContentItem', () => {
   describe('toRawElements', () => {
     it('converts friendly names back to raw keys', async () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
-      // Modify a field
       item.fields.Title = 'Updated';
 
-      // Trigger save to test raw element conversion
       const updatedDTO: ContentDTO = {
         ...contentDTO,
         elements: { 'Title#2:1': 'Updated', 'Name#1:1': 'Test', 'Radio#12:9': '1:1' },
@@ -312,7 +308,6 @@ describe('ContentItem', () => {
       );
       expect(saveCall).toBeDefined();
       const body = (saveCall![0] as { body: { elements: Record<string, unknown> } }).body;
-      // Raw keys should be used
       expect(body.elements).toHaveProperty('Title#2:1');
       expect(body.elements).toHaveProperty('Name#1:1');
       expect(body.elements).toHaveProperty('Radio#12:9');
@@ -386,11 +381,8 @@ describe('ContentItem', () => {
     });
 
     it('defaults to pending (status 1) when status not explicitly changed', async () => {
-      // contentDTO has status: 1 (pending), but even if it were approved,
-      // save() should default to pending unless developer sets status
       const approvedDTO: ContentDTO = { ...contentDTO, status: 0 };
       const item = await createContentItem(approvedDTO, http, 10, resolver, templateElements, typeRegistry);
-      // Don't touch item.status — leave it as 'approved' from the DTO
 
       const updatedDTO: ContentDTO = { ...contentDTO, version: 2 };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
@@ -404,7 +396,7 @@ describe('ContentItem', () => {
         },
       );
       const body = (saveCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(1); // pending, not 0 (approved)
+      expect(body.status).toBe(1);
     });
 
     it('updates local state from response', async () => {
@@ -472,7 +464,6 @@ describe('ContentItem', () => {
 
     it('re-resolves list values on dirty fields (friendly name → API format)', async () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
-      // Radio was reverse-resolved to "Large" on read. Change it to "Small".
       expect(item.fields.Radio).toBe('Large');
       item.fields.Radio = 'Small';
 
@@ -488,13 +479,11 @@ describe('ContentItem', () => {
         },
       );
       const body = (saveCall![0] as { body: { elements: Record<string, unknown> } }).body;
-      // Should be resolved to "1:2" (listId:itemId), NOT the friendly name "Small"
       expect(body.elements['Radio#12:9']).toBe('1:2');
     });
 
     it('leaves untouched fields in their original raw format', async () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
-      // Only change Title (plain text), leave Radio untouched
       item.fields.Title = 'New Title';
 
       const updatedDTO: ContentDTO = { ...contentDTO, elements: { ...contentDTO.elements, 'Title#2:1': 'New Title' }, version: 2 };
@@ -509,20 +498,19 @@ describe('ContentItem', () => {
         },
       );
       const body = (saveCall![0] as { body: { elements: Record<string, unknown> } }).body;
-      // Radio should still be in raw API format from the original DTO
       expect(body.elements['Radio#12:9']).toBe('1:1');
       expect(body.elements['Title#2:1']).toBe('New Title');
     });
   });
 
   describe('save() repeater resolution (regression)', () => {
-    // Repeater sub-content type: Name + Heading (both Plain Text)
+    /** Repeater sub-content type with `Name` and `Heading` plain text elements. */
     const repeaterSubElements: TemplateElement[] = [
       { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
       { id: 2, name: 'Heading', alias: 'Heading', type: 1, sequence: 2, listId: 0 },
     ];
 
-    // Content type: Name + a Repeater element "Slides" (type 19)
+    /** Content type with `Name` and a repeater element `Slides` (type 19) built from `repeaterSubElements`. */
     const repeaterTemplate: TemplateElement[] = [
       { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
       {
@@ -536,7 +524,7 @@ describe('ContentItem', () => {
       },
     ];
 
-    // DTO with one existing repeater item in raw API form
+    /** Content DTO holding one existing repeater item in raw API form. */
     const repeaterDTO: ContentDTO = {
       id: 200,
       contentTypeID: 77,
@@ -580,7 +568,6 @@ describe('ContentItem', () => {
     it('re-resolves a modified repeater field into repeaterId/repeaterContent with element keys on save', async () => {
       const item = await createContentItem(repeaterDTO, http, 10, resolver, repeaterTemplate, typeRegistry);
 
-      // Modify the repeater via the friendly shape
       item.fields.Slides = [
         { name: 'Slide 1', fields: { Heading: 'New heading' } },
         { name: 'Slide 2', fields: { Heading: 'Second' } },
@@ -598,15 +585,12 @@ describe('ContentItem', () => {
       expect(Array.isArray(slides)).toBe(true);
       expect(slides).toHaveLength(2);
 
-      // Each item must be wrapped with a repeaterId and repeaterContent, and its
-      // sub-fields resolved to element keys (NOT left as friendly names).
       for (const slide of slides) {
         expect(typeof slide.repeaterId).toBe('number');
         expect(slide.repeaterId).toBeLessThan(0);
         expect(slide.repeaterContent).toBeDefined();
         expect(slide.repeaterContent.elements).toHaveProperty('Heading#2:1');
         expect(slide.repeaterContent.elements).toHaveProperty('Name#1:1');
-        // Friendly key must NOT leak through
         expect(slide.repeaterContent.elements).not.toHaveProperty('Heading');
       }
 
@@ -617,7 +601,6 @@ describe('ContentItem', () => {
     });
 
     it('matches the structure ContentResource.update produces for the same repeater input', async () => {
-      // Build the expected structure via the shared resolver directly
       const expected = await resolver.buildRepeaterValue(
         [{ name: 'Slide A', fields: { Heading: 'HA' } }],
         repeaterTemplate[1],
@@ -633,7 +616,6 @@ describe('ContentItem', () => {
       const body = findSaveBody();
       const slides = body.elements['Slides#5:19'] as Array<{ repeaterContent: { elements: Record<string, unknown> } }>;
 
-      // Same element-key shape as the resolver helper (ignoring random repeaterId)
       expect(Object.keys(slides[0].repeaterContent.elements).sort())
         .toEqual(Object.keys(expected[0].repeaterContent.elements).sort());
       expect(slides[0].repeaterContent.elements['Heading#2:1']).toBe('HA');
@@ -1329,11 +1311,9 @@ describe('ContentItem – additional coverage', () => {
       const item = await createContentItem(dto, http, 10, resolver, elems, typeRegistry);
       item.fields.Title = 'Modified';
 
-      // Mock save to reject
       (http.request as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Server error'));
 
       await expect(item.save()).rejects.toThrow('Server error');
-      // Fields should still have the modified value (not reverted)
       expect(item.fields.Title).toBe('Modified');
     });
 
@@ -1347,7 +1327,6 @@ describe('ContentItem – additional coverage', () => {
       ];
       const item = await createContentItem(dto, http, 10, resolver, elems, typeRegistry);
 
-      // Set a field that doesn't exist on the content type
       item.fields['Nonexistent'] = 'bad value';
 
       await expect(item.save()).rejects.toThrow('Unknown field "Nonexistent"');
@@ -1459,8 +1438,6 @@ describe('ContentItem – additional coverage', () => {
     it('does not silently drop valid changes when a replacement object is assigned', async () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
 
-      // Regression guard: the pre-fix behaviour wrote back only the original
-      // raw elements, silently discarding the new Title value.
       item.fields = { Title: 'Must Persist' };
 
       const updatedDTO: ContentDTO = {
@@ -2037,7 +2014,6 @@ describe('ContentItem – read-only guard in a mirrored section', () => {
 
   beforeEach(() => {
     http = mockHttpClient();
-    // Section 10 is a mirror of 8817. The guard fetches it (not seeded here).
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(
       async (opts: { method: string; path: string }) => {
         if (opts.method === 'GET' && opts.path === '/hierarchy/10/en') {
@@ -2094,7 +2070,6 @@ describe('ContentItem – read-only guard in a mirrored section', () => {
 describe('ContentItem – read-only guard on the DESTINATION section', () => {
   let http: HttpClient;
 
-  // Source section 20 is normal; destination 30 is a mirror of 8817.
   beforeEach(() => {
     http = mockHttpClient();
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(

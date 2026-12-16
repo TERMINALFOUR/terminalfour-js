@@ -570,8 +570,6 @@ describe('SectionItem', () => {
     });
 
     it('should fall back to the instance metadata type when the section has none', async () => {
-      // rawSection has no metaData, so metaData.type resolves to 0 and the
-      // config fallback supplies the content type ID.
       const rawNoMeta = { ...rawSection };
       const http = mockHttpClient();
       const calls: Array<{ method: string; path: string; body?: unknown }> = [];

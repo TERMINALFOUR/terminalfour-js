@@ -64,6 +64,10 @@ export class List {
   isDefaultLanguage: boolean;
   primaryGroup: number;
   sharedGroups: number[];
+  /**
+   * List items keyed by friendly name. Changing an item's `name` or `value`
+   * updates that item on `save()` rather than adding a new one.
+   */
   items: Record<string, ListItemData>;
 
   private readonly _httpClient!: HttpClient;
@@ -87,7 +91,6 @@ export class List {
         selected: item.isSelected,
       };
       if (item.sublist) mapped.sublistId = item.sublist;
-      // Store raw item ID as non-enumerable for save
       Object.defineProperty(mapped, '_rawId', { value: item.id, enumerable: false });
       this.items[friendlyName] = mapped;
     }
@@ -96,7 +99,10 @@ export class List {
     Object.defineProperty(this, '_rawData', { value: raw as RawListDetail, enumerable: false, writable: true });
   }
 
-  /** Adds a new item to this list. Takes effect on save(). */
+  /**
+   * Adds a new item to this list. Takes effect on save().
+   * `save()` creates it on the server.
+   */
   addItem(data: { name: string; value: string; selected?: boolean; sublistId?: number }): void {
     if (!data.name?.trim()) throw new Error('List item name is required');
     if (this.items[data.name]) throw new Error(`List item "${data.name}" already exists`);
@@ -107,7 +113,6 @@ export class List {
       selected: data.selected ?? false,
     };
     if (data.sublistId) mapped.sublistId = data.sublistId;
-    // New items get _rawId = 0 so save() sends id: "0" (tells the API to create)
     Object.defineProperty(mapped, '_rawId', { value: 0, enumerable: false });
     this.items[data.name] = mapped;
   }

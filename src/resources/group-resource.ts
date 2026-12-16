@@ -123,19 +123,20 @@ export class Group {
     }
   }
 
-  /** Persists current property values to the server via PUT. */
+  /**
+   * Persists current property values to the server via PUT.
+   * Each added user id is fetched with `GET /user/{id}` and sent as a full member object.
+   * After the PUT succeeds, `members` is rebuilt from the saved member list.
+   */
   async save(): Promise<void> {
     assertRequired(this.name, 'Group name');
 
-    // Start from existing raw members
     let rawMembers = [...(this._rawData.members ?? [])];
 
-    // Remove members
     if (this._removedMemberIds.size > 0) {
       rawMembers = rawMembers.filter((m) => !this._removedMemberIds.has(m.id));
     }
 
-    // Add new members — resolve user IDs to full objects
     if (this._addedMemberIds.size > 0) {
       const newMembers = await Promise.all(
         Array.from(this._addedMemberIds).map(async (userId) => {
@@ -182,7 +183,6 @@ export class Group {
     this._addedMemberIds.clear();
     this._removedMemberIds.clear();
 
-    // Rebuild the public members array from the saved raw members
     (this as { members: GroupMember[] }).members = rawMembers.map((m) => ({
       id: m.id,
       username: m.username,
@@ -223,7 +223,11 @@ export class GroupResource {
     this.httpClient = httpClient;
   }
 
-  /** Lists all groups (flat, with children and parentIds). */
+  /**
+   * Lists all groups (flat, with children and parentIds).
+   * - The API also returns child groups as top-level entries, so groups are deduplicated by id.
+   * - `parentIds` holds the ids of every group that lists this group as a child.
+   */
   async list(): Promise<GroupData[]> {
     const raw = await this.httpClient.request<RawGroupSearchResponse>({
       method: 'GET',
@@ -232,13 +236,11 @@ export class GroupResource {
 
     const groups = raw.groupAllowed ?? [];
 
-    // Deduplicate by ID (the API returns child groups as top-level entries too)
     const groupMap = new Map<number, RawGroup>();
     for (const g of groups) {
       groupMap.set(g.id, g);
     }
 
-    // Build parent lookup: for each group, find which groups list it as a child
     const parentMap = new Map<number, number[]>();
     for (const g of groupMap.values()) {
       for (const childId of g.children) {
@@ -294,6 +296,7 @@ export class GroupResource {
 
   /**
    * Creates a new group. Members are specified by user ID.
+   * Each member id is fetched with `GET /user/{id}` and sent as a full member object.
    * The create response carries a placeholder id of 0, so the new group is
    * located by name via list() and re-fetched with its real id.
    */
@@ -309,7 +312,6 @@ export class GroupResource {
       throw new Error('A group must have at least one member');
     }
 
-    // Resolve member IDs to full user objects
     const resolvedMembers = await Promise.all(
       data.members.map(async (userId) => {
         const user = await this.httpClient.request<{

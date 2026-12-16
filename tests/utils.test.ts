@@ -186,7 +186,7 @@ describe('debugWarn', () => {
 
 
 describe('TtlMap', () => {
-  // Import dynamically to avoid hoisting issues
+  /** Imported dynamically to avoid hoisting issues. */
   let TtlMap: typeof import('../src/utils.js').TtlMap;
 
   beforeAll(async () => {
@@ -542,8 +542,6 @@ describe('parseDuplicatedSectionId', () => {
   });
 
   it('requires the marker on the LAST non-empty line, not just anywhere (issue 11)', () => {
-    // A content path/name containing the marker text must NOT be a false positive
-    // when the real terminal line is an error.
     const body = [
       'Home>>A section named DUPLICATE_BRANCH_SUCCESS',
       'ERROR: destination is invalid',
@@ -586,10 +584,10 @@ describe('defaultMaxSizeForType', () => {
   });
 
   it('falls back to 80 for every other type', () => {
-    expect(defaultMaxSizeForType(5)).toBe(80);   // Date
-    expect(defaultMaxSizeForType(7)).toBe(80);   // Select Box
-    expect(defaultMaxSizeForType(13)).toBe(80);  // Whole Number
-    expect(defaultMaxSizeForType(19)).toBe(80);  // Repeater
+    expect(defaultMaxSizeForType(5)).toBe(80);
+    expect(defaultMaxSizeForType(7)).toBe(80);
+    expect(defaultMaxSizeForType(13)).toBe(80);
+    expect(defaultMaxSizeForType(19)).toBe(80);
   });
 
   it('falls back to 80 for an unknown type id', () => {
