@@ -22,6 +22,7 @@ npm run typecheck:tests # type-check everything under tests/
 
 `npm run build`, `npm run test:coverage`, `npm run lint` and `npm run typecheck:tests` must all pass before you open a merge request. CI runs the same commands. Coverage thresholds live in `vitest.config.ts`; a change that lowers coverage below them fails, so add tests rather than lowering the numbers. The HTML report is written to `coverage/index.html`.
 
+Property-based tests (`tests/*.properties.test.ts`) use [fast-check](https://fast-check.dev/). CI runs them with a fixed seed and local runs use a random one, so a local run can find a case CI hasn't. A failure prints a `seed` and `path`; pass both to that test's `fc.assert(..., { seed, path })` to replay it.
 ## Reporting a Bug or Proposing a Change
 
 Search existing issues first. Then open an issue with:
