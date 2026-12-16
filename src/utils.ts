@@ -61,6 +61,14 @@ const HTML_ENTITIES: Record<string, string> = {
 };
 
 const ENTITY_RE = /&#x[0-9a-fA-F]+;|&#\d+;|&\w+;/g;
+const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+/**
+ * Escapes `&`, `<`, `>` and `"` so plain text can go in HTML content or a double-quoted
+ * attribute. {@link decodeHtmlEntities} reverses it exactly.
+ */
+export function escapeHtml(text: string): string {
+  return text.replace(/[&<>"]/g, (character) => HTML_ESCAPES[character]);
+}
 
 /**
  * Decodes HTML entities in a string.

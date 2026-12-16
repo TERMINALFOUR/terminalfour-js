@@ -1044,6 +1044,34 @@ describe('ContentItem – additional coverage', () => {
 
       expect(item.fields.Body).toBe('<p><a href="#" data-t4-sslink="5" data-section-id="300" data-content-id="456" data-linktext="Article Title">Article Title</a></p>');
     });
+    describe('link text with HTML special characters', () => {
+      const SPECIAL_LINK_TEXT = 'a < b & "c" $& $\'';
+      const ESCAPED_LINK_TEXT = 'a &lt; b &amp; &quot;c&quot; $&amp; $\'';
+      const STORED_BODY = '<p>Before <t4 type="sslink" sslink_id="3"/> after</p>';
+      async function readBodyWithLinkText(linkText: string) {
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+          if (opts.path === '/type/') return ELEMENT_TYPES;
+          if (opts.path === '/ssl/3/en/10/100') return { id: 3, toSection: 233, toContent: 0, linkText, path: 'Home' };
+          throw new Error(`Unexpected request: ${opts.path}`);
+        });
+        const dto: ContentDTO = {
+          id: 100, contentTypeID: 44, name: 'Test', language: 'en',
+          status: 1, elements: { 'Body#3:3': STORED_BODY },
+          version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        };
+        const elems: TemplateElement[] = [{ id: 3, name: 'Body', alias: 'Body', type: 3, sequence: 1, listId: 0 }];
+        const item = await createContentItem(dto, http, 10, resolver, elems, typeRegistry);
+        return { body: item.fields.Body as string, element: elems[0] };
+      }
+      it('escapes the link text in the anchor and keeps $ patterns literal', async () => {
+        const { body } = await readBodyWithLinkText(SPECIAL_LINK_TEXT);
+        expect(body).toBe(`<p>Before <a href="#" data-t4-sslink="3" data-section-id="233" data-linktext="${ESCAPED_LINK_TEXT}">${ESCAPED_LINK_TEXT}</a> after</p>`);
+      });
+      it('writes the anchor back as the original T4 tag', async () => {
+        const { body, element } = await readBodyWithLinkText(SPECIAL_LINK_TEXT);
+        expect(await resolver.resolveValue(body, element, 'en')).toBe(STORED_BODY);
+      });
+    });
 
     it('leaves HTML unchanged when no sslink tags present', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {

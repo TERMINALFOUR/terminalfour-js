@@ -177,6 +177,23 @@ describe('ElementResolver', () => {
       expect(body.linkText).toBe('actual link text');
     });
 
+    it('Type 3 (HTML): decodes escaped link text before creating a new link', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        if (opts.path === '/hierarchy/500/en') return { path: 'Home &raquo; About', name: 'About' };
+        if (opts.method === 'PUT' && opts.path === '/ssl') return { id: 82 };
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+      const el = makeElement({ type: 3 });
+      const context: ResolveContext = { fromSectionId: 10, fromContentId: 100 };
+      const html = '<p><a href="#" data-section-id="500" data-linktext="a &lt; b &amp; &quot;c&quot;">a &lt; b</a> <a href="#" data-section-id="500">Q&amp;A</a></p>';
+      await resolver.resolveValue(html, el, 'en', undefined, context);
+      const sentLinkTexts = (http.request as ReturnType<typeof vi.fn>).mock.calls
+        .map((c: unknown[]) => c[0] as { method: string; path: string; body?: { linkText: string } })
+        .filter((call) => call.method === 'PUT' && call.path === '/ssl')
+        .map((call) => call.body!.linkText);
+      expect(sentLinkTexts).toEqual(['a < b & "c"', 'Q&A']);
+    });
     it('Type 3 (HTML): sends empty linkText when data-linktext="" is explicitly set', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;

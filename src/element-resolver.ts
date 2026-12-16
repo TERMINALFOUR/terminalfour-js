@@ -1,6 +1,6 @@
 import { HttpClient } from './http-client.js';
 import { TypeRegistry } from './type-registry.js';
-import { FileInput, resolveFileToBlob, deriveFilename, TtlMap, getCacheEpoch } from './utils.js';
+import { FileInput, resolveFileToBlob, deriveFilename, TtlMap, getCacheEpoch, decodeHtmlEntities } from './utils.js';
 
 /** A content type element from the template */
 export interface TemplateElement {
@@ -746,6 +746,7 @@ export class ElementResolver {
    * - Existing links (data-t4-sslink="39") → `<t4 type="sslink" sslink_id="39"/>`
    * - New links (no data-t4-sslink or data-t4-sslink="new") → creates SS record via PUT /ssl, then inserts the tag
    * - A `data-linktext` attribute, even an empty one, takes priority over the anchor's inner text.
+   *   Either is HTML-decoded first, because T4 stores link text as plain text.
    * - Without a `context` a new link can't be created, so the anchor is left as-is. This shouldn't happen in normal flow.
    */
   private async revertHtmlSsLinks(
@@ -770,7 +771,7 @@ export class ElementResolver {
       const contentMatch = full.match(/data-content-id="(\d+)"/);
       const linkTextMatch = full.match(/data-linktext="([^"]*)"/);
 
-      const linkText = linkTextMatch !== null ? linkTextMatch[1] : innerText;
+      const linkText = decodeHtmlEntities(linkTextMatch !== null ? linkTextMatch[1] : innerText);
 
       matches.push({
         full,

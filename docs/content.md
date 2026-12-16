@@ -346,7 +346,7 @@ The SDK converts raw API values before assigning them to `ContentItem.fields`:
 | Media | Object with `id`, `name`, `filename`, `description`, `mediaType`, `downloadLink`, `path` (`»`-separated), `fileSize` (formatted, such as `'15.0 KB'`), and `lastModified` (`Date`) |
 | File / Image | Object with `filename`, `fileSize` (formatted, such as `'512 B'` or `'15.0 KB'`), and `downloadLink` |
 | SS link | `{ sectionId, contentId?, linkText, path }` |
-| HTML SS link | Inline `<a href="#" data-t4-sslink="..." data-section-id="..." data-content-id="...">linkText</a>` converted from a T4 `<t4 sslink_id="..." />` tag |
+| HTML SS link | Inline `<a href="#" data-t4-sslink="..." data-section-id="..." data-content-id="..." data-linktext="...">linkText</a>` converted from a T4 `<t4 sslink_id="..." />` tag. The link text is HTML-escaped (`&` as `&amp;`, `<` as `&lt;`), and is decoded again when you save |
 | Content Owner | User object with `id`, `type`, `username`, `firstName`, `lastName`, and `emailAddress` |
 | Group Select | Array of `{ id, name, selected }` objects |
 | Keyword Selector | `{ or: [...] }` structure |
