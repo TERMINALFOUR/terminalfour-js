@@ -3,7 +3,7 @@ import { ContentResource } from '../src/resources/content-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { ContentDTO } from '../src/types.js';
 import { ELEMENT_TYPES, RequestMock } from './helpers.js';
-import { cacheSectionMirrorStatus } from '../src/utils.js';
+import { cacheSectionMirrorStatus, STATUS_CODES } from '../src/utils.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -408,7 +408,7 @@ describe('ContentResource', () => {
       contentTypeID: createdDTO.contentTypeID,
       name: '',
       language: 'es',
-      status: 3,
+      status: STATUS_CODES.draft,
       elements: { 'Name#1:1': '', 'Title#2:1': '', 'Select Box#10:7': '' },
       owner: { id: 0, type: 'USER' },
       channels: [1, 3],
@@ -434,6 +434,34 @@ describe('ContentResource', () => {
         [createdDTO.id, false],
         [TRANSLATED_ID, true],
       ]);
+    });
+
+    it('lists an untranslated item in the listed language with an empty name and draft status, as get() reads it', async () => {
+      mockSpanishSection();
+      const [listed] = await resource.list({ language: 'es' });
+      const fetched = await resource.get(createdDTO.id, { language: 'es' });
+      expect({ language: listed.language, name: listed.name, status: listed.status })
+        .toEqual({ language: 'es', name: '', status: 'draft' });
+      expect({ language: fetched.language, name: fetched.name, status: fetched.status })
+        .toEqual({ language: 'es', name: '', status: 'draft' });
+    });
+
+    it('leaves listed translated items as Terminalfour returns them', async () => {
+      mockSpanishSection();
+      const [, translated] = await resource.list({ language: 'es' });
+      expect({ language: translated.language, name: translated.name, status: translated.status })
+        .toEqual({ language: 'es', name: 'Contenido', status: 'pending' });
+    });
+
+    it('moves a listed untranslated item in the listed language', async () => {
+      mockSpanishSection();
+      const DESTINATION_SECTION = 500;
+      cacheSectionMirrorStatus(http as unknown as object, DESTINATION_SECTION, {});
+      const [listed] = await resource.list({ language: 'es' });
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+      await listed.move(DESTINATION_SECTION);
+      const moveCall = (http.request as RequestMock).mock.calls.find(([opts]) => opts.method === 'MOVE');
+      expect(moveCall![0].path).toBe('/content/es');
     });
 
     it('returns a stand-in from get() that saving turns into the translation', async () => {
