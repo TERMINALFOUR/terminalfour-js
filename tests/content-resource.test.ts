@@ -907,6 +907,54 @@ describe('ContentResource', () => {
     });
   });
 
+  describe('update() of a Repeater holding files', () => {
+    const DECK_ID = 12758;
+    const DECK_TYPE_ID = 583;
+    const STORED_ITEM_ID = 12759;
+    const slideElements = [
+      { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
+      { id: 2, name: 'Text', alias: 'Text', type: 1, sequence: 2, listId: 0 },
+      { id: 3, name: 'Attachment', alias: 'Attachment', type: 4, sequence: 3, listId: 0 },
+    ];
+    const deckElements = [
+      { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
+      { id: 3, name: 'Slides', alias: 'Slides', type: 19, sequence: 2, listId: 0 },
+    ];
+    const slidesConfiguration = { contentTypeId: 582, contentTypeDTO: { id: 582, contentTypeElements: slideElements }, minRepeats: 0, maxRepeats: 10 };
+    const storedAttachment = { code: '', preferredFilename: 'probe-one.txt', fileSize: 15, existingFile: true };
+    const storedSlide = { repeaterId: STORED_ITEM_ID, repeaterContent: { name: 'One', elements: { 'Name#1:1': 'One', 'Text#2:1': 'first', 'Attachment#3:4': storedAttachment } } };
+    const deckDTO: ContentDTO = {
+      ...createdDTO,
+      id: DECK_ID,
+      contentTypeID: DECK_TYPE_ID,
+      name: 'Deck',
+      elements: { 'Name#1:1': 'Deck', 'Slides#3:19': [storedSlide] },
+    };
+
+    function mockDeck() {
+      const baseMock = (http.request as RequestMock).getMockImplementation()!;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.path === `/content/type/${DECK_TYPE_ID}/233`) return { ...mockTemplate, contentType: { id: DECK_TYPE_ID, contentTypeElements: structuredClone(deckElements) } };
+        if (opts.path === `/contenttype/${DECK_TYPE_ID}`) return { id: DECK_TYPE_ID, contentTypeElements: [deckElements[0], { ...deckElements[1], contentTypeElementConfiguration: slidesConfiguration }] };
+        if (opts.method === 'GET' && opts.path === `/content/233/${STORED_ITEM_ID}/en`) return { version: '1.0' };
+        if (opts.method === 'GET' && opts.path.startsWith(`/download/file/${STORED_ITEM_ID}/`)) return { name: 'probe-one.txt', fileLocation: 'https://example.com/one' };
+        if (opts.path === `/content/233/${DECK_ID}/en`) return deckDTO;
+        return baseMock(opts);
+      });
+    }
+
+    it('adds an item to a Repeater read with get() and keeps the stored files', async () => {
+      mockDeck();
+      const item = await resource.get(DECK_ID);
+      const slides = item.fields.Slides as Array<{ id?: number; name: string; fields: Record<string, unknown> }>;
+      await resource.update(DECK_ID, { fields: { Slides: [...slides, { name: 'Two', fields: { Text: 'second' } }] } });
+      const saveCall = (http.request as RequestMock).mock.calls.find(([opts]) => opts.method === 'POST' && opts.path === `/content/233/${DECK_ID}/en`);
+      const [kept, added] = (saveCall![0].body!.elements as Record<string, unknown>)['Slides#3:19'] as Array<{ repeaterId: number; repeaterContent: { elements: Record<string, unknown> } }>;
+      expect(kept).toEqual(storedSlide);
+      expect(added.repeaterId).toBeLessThan(0);
+    });
+  });
+
   describe('delete()', () => {
     it('calls DELETE /content/{section}/{id}/{language}', async () => {
       await resource.delete(999);

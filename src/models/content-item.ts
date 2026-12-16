@@ -1,6 +1,6 @@
 import { ContentDTO } from '../types.js';
 import { HttpClient } from '../http-client.js';
-import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
+import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput, RawRepeaterItem } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
 import { resolveMetaDataTypeId } from '../section-ref.js';
 import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput, isOlderThanEntry } from '../utils.js';
@@ -404,6 +404,7 @@ async function parseElements(
   sectionId?: number,
   contentId?: number,
   version?: string,
+  loadVersion?: ItemVersionLoader,
 ): Promise<{
   fields: Record<string, unknown>;
   keyMap: Map<string, string>;
@@ -446,7 +447,7 @@ async function parseElements(
           const repeaterElements = templateEl.contentTypeElementConfiguration?.contentTypeDTO?.contentTypeElements ?? null;
           const resolvedItems: unknown[] = [];
           for (const item of value) {
-            const repeaterItem = item as { repeaterId: number; repeaterContent: { name: string; elements: Record<string, unknown> } };
+            const repeaterItem = item as RawRepeaterItem;
             if (repeaterItem.repeaterContent?.elements) {
               const repeaterParsed = await parseElements(
                 repeaterItem.repeaterContent.elements,
@@ -457,9 +458,11 @@ async function parseElements(
                 httpClient,
                 sectionId,
                 repeaterItem.repeaterId,
-                version,
+                undefined,
+                repeaterItemVersionLoader(sectionId, repeaterItem.repeaterId, language),
               );
               resolvedItems.push({
+                id: repeaterItem.repeaterId,
                 name: repeaterItem.repeaterContent.name,
                 fields: repeaterParsed.fields,
               });
@@ -503,13 +506,16 @@ async function parseElements(
             fileSize: formatFileSize(Number(fileObj.fileSize) || 0),
           };
 
-          if (httpClient && contentId && version && (fileObj.existingFile || fileObj.code)) {
+          if (httpClient && contentId && (version || loadVersion) && (fileObj.existingFile || fileObj.code)) {
             try {
-              const download = await httpClient.request<DownloadResponse>({
-                method: 'GET',
-                path: `/download/file/${contentId}/${language}/${version}/${parsed.elementId}`,
-              });
-              enriched.downloadLink = download.fileLocation;
+              const fileVersion = version ?? await loadVersion?.(httpClient);
+              if (fileVersion) {
+                const download = await httpClient.request<DownloadResponse>({
+                  method: 'GET',
+                  path: `/download/file/${contentId}/${language}/${fileVersion}/${parsed.elementId}`,
+                });
+                enriched.downloadLink = download.fileLocation;
+              }
             } catch (error) {
               debugWarn(`Failed to fetch download link for file element ${parsed.elementId}`, error);
             }
@@ -535,6 +541,29 @@ async function parseElements(
   }
 
   return { fields, keyMap };
+}
+
+/** Reads the version of the content item a file belongs to, for its download link. */
+type ItemVersionLoader = (httpClient: HttpClient) => Promise<string | undefined>;
+
+/**
+ * Returns a loader for a Repeater item's own version, which its file download links
+ * need: each item is stored as a content item of its own, with a version separate from
+ * the content holding it. The version is read on first use only, so items without a
+ * stored file cost no request, and read once however many files the item holds.
+ */
+function repeaterItemVersionLoader(
+  sectionId: number | undefined,
+  repeaterId: number,
+  language: string,
+): ItemVersionLoader {
+  let pending: Promise<string | undefined> | undefined;
+  return (httpClient) => {
+    pending ??= httpClient
+      .request<{ version?: string }>({ method: 'GET', path: `/content/${sectionId}/${repeaterId}/${language}` })
+      .then((item) => item.version);
+    return pending;
+  };
 }
 
 /**
@@ -843,6 +872,7 @@ export class ContentItem {
     const context: ResolveContext = {
       fromSectionId: this._sectionId,
       fromContentId: this.id,
+      storedElements: this._rawDTO.elements,
     };
 
     for (const friendlyName of this._dirtyFields) {
@@ -878,7 +908,7 @@ export class ContentItem {
           : null;
         if (typeName === 'Repeater' && Array.isArray(value)) {
           resolved = await this._resolver.buildRepeaterValue(
-            value as RepeaterInput[], templateEl, this.language, this._sectionId,
+            value as RepeaterInput[], templateEl, this.language, this._sectionId, this._rawDTO.elements?.[rawKey],
           );
         } else {
           resolved = await this._resolver.resolveValue(

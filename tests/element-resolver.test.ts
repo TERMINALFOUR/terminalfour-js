@@ -1055,6 +1055,144 @@ describe('ElementResolver', () => {
       expect(result).toBe(items);
     });
   });
+
+  describe('stored Repeater items and files written back as read', () => {
+    const SECTION_ID = 10;
+    const STORED_ITEM_ID = 12759;
+    const OTHER_STORED_ITEM_ID = 12760;
+    const UNKNOWN_ITEM_ID = 555;
+    const fileSub: TemplateElement[] = [
+      makeElement({ id: 1, name: 'Name', alias: 'Name', type: 1 }),
+      makeElement({ id: 2, name: 'Text', alias: 'Text', type: 1 }),
+      makeElement({ id: 3, name: 'Attachment', alias: 'Attachment', type: 4 }),
+      makeElement({ id: 4, name: 'Picture', alias: 'Picture', type: 2 }),
+    ];
+    const slidesEl = makeElement({
+      id: 3, name: 'Slides', alias: 'Slides', type: 19,
+      contentTypeElementConfiguration: {
+        contentTypeId: 582,
+        contentTypeDTO: { id: 582, contentTypeElements: fileSub },
+        minRepeats: 0,
+        maxRepeats: 10,
+      },
+    });
+    const topFileEl = makeElement({ id: 2, name: 'Top File', alias: 'Top File', type: 4 });
+    const storedAttachment = { code: '', preferredFilename: 'probe-one.txt', fileSize: 15, existingFile: true };
+    const storedPicture = { code: '', preferredFilename: 'probe-pixel.png', fileSize: 69, existingFile: true };
+    const storedEmptyPicture = { code: '', preferredFilename: null, fileSize: 0, existingFile: false };
+    const storedSlides = [
+      {
+        repeaterId: STORED_ITEM_ID,
+        repeaterContent: {
+          name: 'One',
+          elements: { 'Name#1:1': 'One', 'Text#2:1': 'first', 'Attachment#3:4': storedAttachment, 'Picture#4:2': storedPicture },
+        },
+      },
+      {
+        repeaterId: OTHER_STORED_ITEM_ID,
+        repeaterContent: {
+          name: 'Two',
+          elements: { 'Name#1:1': 'Two', 'Text#2:1': 'second', 'Attachment#3:4': { ...storedAttachment, preferredFilename: 'probe-two.txt' }, 'Picture#4:2': storedEmptyPicture },
+        },
+      },
+    ];
+    const attachmentAsRead = { filename: 'probe-one.txt', fileSize: '15 B', downloadLink: 'https://example.com/one' };
+    const pictureAsRead = { filename: 'probe-pixel.png', fileSize: '69 B' };
+    const emptyFileAsRead = { filename: null, fileSize: '0 B' };
+    type BuiltItem = { repeaterId: number; repeaterContent: { name: string; elements: Record<string, unknown> } };
+
+    function build(items: Parameters<ElementResolver['buildRepeaterValue']>[0]) {
+      return resolver.buildRepeaterValue(items, slidesEl, 'en', SECTION_ID, storedSlides) as Promise<BuiltItem[]>;
+    }
+
+    it('keeps the stored id of an item read from this Repeater and sends its files back as stored', async () => {
+      const [built] = await build([{ id: STORED_ITEM_ID, name: 'One', fields: { Text: 'edited', Attachment: attachmentAsRead, Picture: pictureAsRead } }]);
+      expect(built.repeaterId).toBe(STORED_ITEM_ID);
+      expect(built.repeaterContent.elements).toEqual({
+        'Name#1:1': 'One', 'Text#2:1': 'edited', 'Attachment#3:4': storedAttachment, 'Picture#4:2': storedPicture,
+      });
+    });
+
+    it('keeps stored values of an item that were not passed', async () => {
+      const [built] = await build([{ id: STORED_ITEM_ID, name: 'One', fields: { Text: 'edited' } }]);
+      expect(built.repeaterContent.elements['Attachment#3:4']).toEqual(storedAttachment);
+      expect(built.repeaterContent.elements['Picture#4:2']).toEqual(storedPicture);
+    });
+
+    it('accepts a file value that was copied with JSON', async () => {
+      const copied = JSON.parse(JSON.stringify({ id: STORED_ITEM_ID, name: 'One', fields: { Attachment: attachmentAsRead } })) as { id: number; name: string; fields: Record<string, unknown> };
+      const [built] = await build([copied]);
+      expect(built.repeaterContent.elements['Attachment#3:4']).toEqual(storedAttachment);
+    });
+
+    it('keeps each item with its own id when items are reordered', async () => {
+      const built = await build([
+        { id: OTHER_STORED_ITEM_ID, name: 'Two', fields: {} },
+        { id: STORED_ITEM_ID, name: 'One', fields: { Attachment: attachmentAsRead } },
+      ]);
+      expect(built.map((item) => item.repeaterId)).toEqual([OTHER_STORED_ITEM_ID, STORED_ITEM_ID]);
+      expect(built[1].repeaterContent.elements['Attachment#3:4']).toEqual(storedAttachment);
+    });
+
+    it('gives an item without an id, or with an id this Repeater does not hold, a new temporary id', async () => {
+      const built = await build([
+        { name: 'New', fields: { Text: 'new' } },
+        { id: UNKNOWN_ITEM_ID, name: 'Copied', fields: { Text: 'copied' } },
+      ]);
+      for (const item of built) expect(item.repeaterId).toBeLessThan(0);
+      expect(built[1].repeaterContent.elements).toEqual({ 'Name#1:1': 'Copied', 'Text#2:1': 'copied' });
+    });
+
+    it('throws when a stored item is listed more than once', async () => {
+      await expect(build([
+        { id: STORED_ITEM_ID, name: 'One', fields: {} },
+        { id: STORED_ITEM_ID, name: 'One again', fields: {} },
+      ])).rejects.toThrow('Field "Slides" lists Repeater item 12759 more than once. Each stored item can appear only once.');
+    });
+
+    it('throws when a file value as read is put in a new item', async () => {
+      await expect(build([{ name: 'New', fields: { Attachment: attachmentAsRead } }]))
+        .rejects.toThrow('The file "probe-one.txt" in field "Attachment" can only be written back to the field and Repeater item it was read from. Upload it again with a file path or { file, filename }.');
+    });
+
+    it('throws when a file value as read is moved to another stored item', async () => {
+      await expect(build([{ id: OTHER_STORED_ITEM_ID, name: 'Two', fields: { Picture: pictureAsRead } }]))
+        .rejects.toThrow('The file "probe-pixel.png" in field "Picture" can only be written back');
+    });
+
+    it('throws when a file value as read is moved to another element of the same item', async () => {
+      await expect(build([{ id: STORED_ITEM_ID, name: 'One', fields: { Picture: attachmentAsRead } }]))
+        .rejects.toThrow('The file "probe-one.txt" in field "Picture" can only be written back');
+    });
+
+    it('clears a file when an empty file value as read is put in a new item', async () => {
+      const [built] = await build([{ name: 'New', fields: { Picture: emptyFileAsRead } }]);
+      expect(built.repeaterContent.elements['Picture#4:2']).toEqual({ existingFile: false, code: '' });
+    });
+
+    it('sends a top-level file value as read back as stored', async () => {
+      const storedTopFile = { code: '', preferredFilename: 'probe-top.txt', fileSize: 15, existingFile: true };
+      const context: ResolveContext = { fromSectionId: SECTION_ID, fromContentId: 12758, storedElements: { 'Top File#2:4': storedTopFile } };
+      const resolved = await resolver.resolveValue({ filename: 'probe-top.txt', fileSize: '15 B', downloadLink: 'https://example.com/top' }, topFileEl, 'en', undefined, context);
+      expect(resolved).toEqual(storedTopFile);
+    });
+
+    it('throws when a file value as read is written with nothing stored, as on create', async () => {
+      await expect(resolver.buildElements({ 'Top File': attachmentAsRead }, [topFileEl], 'Item', 'en', SECTION_ID))
+        .rejects.toThrow('The file "probe-one.txt" in field "Top File" can only be written back');
+    });
+
+    it('names a field without an alias by its element name when a file value as read is misplaced', async () => {
+      const unaliasedFileEl = makeElement({ id: 7, name: 'Brochure', alias: '', type: 4 });
+      await expect(resolver.resolveValue(attachmentAsRead, unaliasedFileEl, 'en'))
+        .rejects.toThrow('The file "probe-one.txt" in field "Brochure" can only be written back');
+    });
+
+    it('treats every item as new when nothing is stored, as on create', async () => {
+      const [built] = await resolver.buildRepeaterValue([{ id: STORED_ITEM_ID, name: 'One', fields: { Text: 'x' } }], slidesEl, 'en', SECTION_ID) as BuiltItem[];
+      expect(built.repeaterId).toBeLessThan(0);
+    });
+  });
 });
 
 describe('ElementResolver – edge cases', () => {
