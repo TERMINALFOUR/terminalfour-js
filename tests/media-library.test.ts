@@ -65,7 +65,7 @@ describe('MediaLibrary', () => {
 
   beforeEach(() => {
     http = mockHttpClient();
-    library = new MediaLibrary(http, 'en');
+    library = new MediaLibrary(http);
   });
 
   function setupTreeMocks() {

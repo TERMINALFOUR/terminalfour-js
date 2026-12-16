@@ -3,10 +3,11 @@
   "compilerOptions": {
     "rootDir": ".",
     "moduleResolution": "bundler",
+    "allowJs": true,
     "noEmit": true,
     "declaration": false,
     "declarationMap": false,
     "sourceMap": false
   },
-  "include": ["tests/**/*.test-d.ts"]
+  "include": ["tests"]
 }

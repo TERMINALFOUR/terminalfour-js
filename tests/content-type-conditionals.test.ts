@@ -12,6 +12,7 @@ import {
   resolveTemporaryElementIds,
 } from '../src/content-type-conditionals.js';
 import { HttpClient } from '../src/http-client.js';
+import { rejectionOf } from './helpers.js';
 
 const ELEMENTS: ConditionalElement[] = [
   { id: 1, name: 'Name', type: 'Plain Text', listId: 0 },
@@ -511,7 +512,7 @@ describe('buildRawConditionals validation', () => {
     const original = new Error('boom');
     const lookups = fakeLookups({ groups: vi.fn(async () => { throw original; }) });
     const condition: ContentTypeConditional = { if: { userInGroup: 'Research' }, show: noTarget };
-    const failure = await build([condition], [], lookups).catch((error) => error);
+    const failure = await rejectionOf(build([condition], [], lookups));
     expect(failure.message).toContain('Could not read the groups to resolve "Research"');
     expect(failure.cause).toBe(original);
   });
@@ -520,7 +521,7 @@ describe('buildRawConditionals validation', () => {
     const original = new Error('boom');
     const lookups = fakeLookups({ listItems: vi.fn(async () => { throw original; }) });
     const condition: ContentTypeConditional = { if: { element: 'Size', contains: 'Large' }, show: noTarget };
-    const failure = await build([condition], [], lookups).catch((error) => error);
+    const failure = await rejectionOf(build([condition], [], lookups));
     expect(failure.message).toContain('Could not read the list for element "Size"');
     expect(failure.cause).toBe(original);
   });

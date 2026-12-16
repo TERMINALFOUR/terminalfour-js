@@ -17,9 +17,10 @@ npm run build   # compile ESM + CJS to dist/
 npm test        # run the vitest suite
 npm run lint    # run ESLint on src/, tests/ and eslint-rules/
 npm run test:coverage   # run the suite and check the coverage thresholds
+npm run typecheck:tests # type-check everything under tests/
 ```
 
-`npm run build`, `npm run test:coverage` and `npm run lint` must all pass before you open a merge request. CI runs the same commands. Coverage thresholds live in `vitest.config.ts`; a change that lowers coverage below them fails, so add tests rather than lowering the numbers. The HTML report is written to `coverage/index.html`.
+`npm run build`, `npm run test:coverage`, `npm run lint` and `npm run typecheck:tests` must all pass before you open a merge request. CI runs the same commands. Coverage thresholds live in `vitest.config.ts`; a change that lowers coverage below them fails, so add tests rather than lowering the numbers. The HTML report is written to `coverage/index.html`.
 
 ## Reporting a Bug or Proposing a Change
 

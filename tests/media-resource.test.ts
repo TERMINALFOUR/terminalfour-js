@@ -3,7 +3,7 @@ import { MediaResource } from '../src/resources/media-resource.js';
 import { MediaItem } from '../src/models/media-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { invalidateAllCaches } from '../src/utils.js';
-import { RecordedCall, nth, fetchesOf, delay } from './helpers.js';
+import { RecordedCall, nth, fetchesOf, delay, rejectionOf } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -104,7 +104,7 @@ describe('MediaResource', () => {
 
   beforeEach(() => {
     http = mockHttpClient();
-    resource = new MediaResource(http, 'en');
+    resource = new MediaResource(http);
   });
 
   describe('get()', () => {
@@ -1012,7 +1012,7 @@ describe('MediaResource', () => {
     ])('rejects %s on re-read and leaves the item unchanged', async (_label, reread) => {
       stubServer({ before: rawMediaResponse, after: reread as Record<string, unknown> | string });
       const item = await resource.get(10928);
-      const failure = await item.save().catch((error: Error) => error);
+      const failure = await rejectionOf(item.save());
       expect(failure.message).toContain('saved but could not be re-read');
       expect(item.categories).toEqual(rawMediaResponse.categories);
       expect(item.mediaType).toBe('Image');
@@ -1097,7 +1097,7 @@ describe('MediaResource', () => {
     ])('rejects a re-read with %s and leaves the item unchanged', async (_label, reread) => {
       stubServer({ before: rawMediaResponse, after: reread as Record<string, unknown> });
       const item = await resource.get(10928);
-      const failure = await item.save().catch((error: Error) => error);
+      const failure = await rejectionOf(item.save());
       expect(failure.message).toContain('saved but could not be re-read');
       expect(item.categories).toEqual(rawMediaResponse.categories);
       expect(item.fields['Photo Credit']).toBe('Jane Smith');
@@ -1157,7 +1157,7 @@ describe('MediaResource', () => {
     it('rejects a re-read whose elements is an array and keeps the media type and fields', async () => {
       const requests = stubServer({ before: rawMediaResponse, after: { ...rawMediaResponse, elements: [] } });
       const item = await resource.get(10928);
-      const failure = await item.save().catch((error: Error) => error);
+      const failure = await rejectionOf(item.save());
       expect(failure.message).toContain('saved but could not be re-read');
       expect(item.mediaTypeId).toBe(1);
       expect(item.fields['Photo Credit']).toBe('Jane Smith');
@@ -1169,7 +1169,7 @@ describe('MediaResource', () => {
       const rereadError = new Error('server unavailable');
       stubServer({ before: rawMediaResponse, after: rawMediaResponse, rereadError });
       const item = await resource.get(10928);
-      const failure = await item.save().catch((error: Error) => error);
+      const failure = await rejectionOf(item.save());
       expect(failure.message).toContain('saved but could not be re-read');
       expect(failure.cause).toBe(rereadError);
     });

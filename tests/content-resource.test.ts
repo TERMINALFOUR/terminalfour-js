@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ContentResource } from '../src/resources/content-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { ContentDTO } from '../src/types.js';
-import { ELEMENT_TYPES } from './helpers.js';
+import { ELEMENT_TYPES, RequestMock } from './helpers.js';
 import { cacheSectionMirrorStatus } from '../src/utils.js';
 
 function mockHttpClient() {
@@ -396,7 +396,7 @@ describe('ContentResource', () => {
     const copyDTO: ContentDTO = { ...createdDTO, id: COPY_ID, name: 'New Item (1)' };
 
     function mockCopyOfListedItem() {
-      const baseMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+      const baseMock = (http.request as RequestMock).getMockImplementation()!;
       let copied = false;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.method === 'COPY') {

@@ -3,7 +3,7 @@ import { ContentTypeResource, Layout } from '../src/resources/content-type-resou
 import { PageLayoutResource } from '../src/resources/page-layout-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { invalidateAllCaches } from '../src/utils.js';
-import { ELEMENT_TYPES, HTML_EDITORS } from './helpers.js';
+import { ELEMENT_TYPES, HTML_EDITORS, RequestMock, rejectionOf } from './helpers.js';
 
 interface RecordedRequest {
   method: string;
@@ -219,7 +219,7 @@ describe('content layout syntax, processor and extension', () => {
       invalidateAllCaches();
       layout[property] = value;
 
-      const error = await layout.save().catch((caught: Error) => caught);
+      const error = await rejectionOf(layout.save());
 
       expect((error as Error).message).toContain(message);
       expect((error as Error).cause).toBe(lookupFailure);
@@ -267,7 +267,7 @@ describe('content layout syntax, processor and extension', () => {
 
     it('update() rejects renaming to an existing layout name', async () => {
       const contentType = await resource.get(CONTENT_TYPE_ID);
-      const listLayouts = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+      const listLayouts = (http.request as RequestMock).getMockImplementation()!;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedRequest) => {
         if (opts.path === `/layout/contenttype/${CONTENT_TYPE_ID}/en`) {
           return [{ id: LAYOUT_ID, name: LAYOUT_NAME }, { id: 101, name: 'text/json' }];

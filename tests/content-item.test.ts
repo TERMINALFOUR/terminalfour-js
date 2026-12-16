@@ -4,7 +4,7 @@ import { HttpClient } from '../src/http-client.js';
 import { ElementResolver, TemplateElement } from '../src/element-resolver.js';
 import { TypeRegistry } from '../src/type-registry.js';
 import { ContentDTO } from '../src/types.js';
-import { ELEMENT_TYPES, RecordedCall, nth, fetchesOf, delay } from './helpers.js';
+import { ELEMENT_TYPES, RecordedCall, RequestMock, nth, fetchesOf, delay, rejectionOf } from './helpers.js';
 import { cacheSectionMirrorStatus, invalidateAllCaches } from '../src/utils.js';
 
 /** Marks the section ids used in these tests as non-mirrors so the read-only
@@ -87,10 +87,10 @@ describe('ContentItem', () => {
 
   describe('owner', () => {
     const savedBody = () => {
-      const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
-        ([opts]: [{ method: string; path: string }]) => opts.method === 'POST' && opts.path.includes('/content/'),
+      const saveCall = (http.request as RequestMock).mock.calls.find(
+        ([opts]) => opts.method === 'POST' && opts.path.includes('/content/'),
       );
-      return (saveCall![0] as { body: { owner: { id: number; type: string } } }).body;
+      return saveCall![0].body as { owner: { id: number; type: string } };
     };
 
     it('is initialised from the owner that was read', () => {
@@ -119,8 +119,8 @@ describe('ContentItem', () => {
   describe('dates', () => {
     const PUBLISH_TIMESTAMP = Date.parse('2026-12-01T00:00:00Z');
     const savedBody = () => {
-      const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
-        ([opts]: [{ method: string; path: string }]) => opts.method === 'POST' && opts.path.includes('/content/'),
+      const saveCall = (http.request as RequestMock).mock.calls.find(
+        ([opts]) => opts.method === 'POST' && opts.path.includes('/content/'),
       );
       return (saveCall![0] as { body: Record<string, number | null> }).body;
     };
@@ -204,10 +204,10 @@ describe('ContentItem', () => {
       item.fields.Title = 'Changed';
       respondToContentWriteWith(contentDTO);
       await item.save();
-      const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
-        ([opts]: [{ method: string }]) => opts.method === 'POST',
+      const saveCall = (http.request as RequestMock).mock.calls.find(
+        ([opts]) => opts.method === 'POST',
       );
-      const { elements } = (saveCall![0] as { body: { elements: Record<string, unknown> } }).body;
+      const { elements } = saveCall![0].body as { elements: Record<string, unknown> };
       expect(elements['Title#2:1']).toBe('Changed');
       expect(elements['Radio#12:9']).toBe('1:1');
     });
@@ -241,10 +241,10 @@ describe('ContentItem', () => {
       const ALIASED_TITLE_KEY = 'Summary#6:1';
 
       const savedElements = () => {
-        const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
-          ([opts]: [{ method: string }]) => opts.method === 'POST',
+        const saveCall = (http.request as RequestMock).mock.calls.find(
+          ([opts]) => opts.method === 'POST',
         );
-        return (saveCall![0] as { body: { elements: Record<string, unknown> } }).body.elements;
+        return (saveCall![0].body as { elements: Record<string, unknown> }).elements;
       };
 
       it('writes to the element whose alias matches, using that element rules', async () => {
@@ -1247,10 +1247,10 @@ describe('ContentItem – additional coverage', () => {
       channels: [1],
     };
     const savedBody = () => {
-      const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
-        ([opts]: [{ method: string; path: string }]) => opts.method === 'POST' && opts.path.includes('/content/'),
+      const saveCall = (http.request as RequestMock).mock.calls.find(
+        ([opts]) => opts.method === 'POST' && opts.path.includes('/content/'),
       );
-      return (saveCall![0] as { body: { elements: Record<string, unknown> } }).body;
+      return saveCall![0].body as { elements: Record<string, unknown> };
     };
 
     it('writes the cleared value for Date, Image and Media set to null', async () => {
@@ -1833,14 +1833,14 @@ describe('ContentItem – additional coverage', () => {
     });
     it('keeps an invalid listing after COPY as the cause of the follow-up error', async () => {
       mockSection(OTHER_SECTION, [], [{ id: 700, name: SOURCE_NAME }]);
-      const defaultMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+      const defaultMock = (http.request as RequestMock).getMockImplementation()!;
       let copied = false;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.method === 'COPY') copied = true;
         if (copied && opts.path.startsWith(`/hierarchy/${OTHER_SECTION}/en/contents`)) return {};
         return defaultMock(opts);
       });
-      const error = await (await sourceItem()).duplicate(OTHER_SECTION).catch((caught: Error) => caught);
+      const error = await rejectionOf((await sourceItem()).duplicate(OTHER_SECTION));
       expect(error.message).toMatch(/could not list the destination/);
       expect((error.cause as Error).message).toMatch(/Unexpected content listing/);
     });
@@ -1858,7 +1858,7 @@ describe('ContentItem – additional coverage', () => {
         }
         return { id: OTHER_SECTION, name: 'Section', parent: 1 };
       });
-      const error = await (await sourceItem()).duplicate(OTHER_SECTION).catch((caught: Error) => caught);
+      const error = await rejectionOf((await sourceItem()).duplicate(OTHER_SECTION));
       expect(error.message).toMatch(/content item 100 \("Test Content Item"\) into section 500.*could not list the destination.*check the destination before retrying/);
       expect(error.cause).toBe(listingFailure);
     });
@@ -1866,12 +1866,12 @@ describe('ContentItem – additional coverage', () => {
       const copy = { id: 700, name: SOURCE_NAME };
       const loadFailure = new Error('read failed');
       mockSection(OTHER_SECTION, [], [copy]);
-      const defaultMock = (http.request as ReturnType<typeof vi.fn>).getMockImplementation()!;
+      const defaultMock = (http.request as RequestMock).getMockImplementation()!;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.method === 'GET' && opts.path === `/content/${OTHER_SECTION}/700/en`) throw loadFailure;
         return defaultMock(opts);
       });
-      const error = await (await sourceItem()).duplicate(OTHER_SECTION).catch((caught: Error) => caught);
+      const error = await rejectionOf((await sourceItem()).duplicate(OTHER_SECTION));
       expect(error.message).toMatch(/could not load the new copy \(content item 700\)/);
       expect(error.cause).toBe(loadFailure);
     });
