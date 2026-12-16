@@ -138,6 +138,8 @@ await t4.users.create({
 });
 ```
 
+`username`, `firstName`, `lastName`, and `emailAddress` are required on `create()` and on every `save()` or `update()`, and `password` is required on `create()`. A blank value throws (for example `Username is required`) before anything is sent. An unknown `userLevel` throws and lists the valid levels.
+
 ### Update a user
 
 #### Direct update

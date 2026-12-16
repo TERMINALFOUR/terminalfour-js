@@ -37,6 +37,8 @@ list.items['Large'].selected = false;
 await list.save();
 ```
 
+List names and descriptions, and item names, are returned with common HTML entities decoded, so a name stored as `Q&amp;A` reads as `Q&A`.
+
 ## Create a list
 
 ```typescript

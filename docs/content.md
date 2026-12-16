@@ -298,7 +298,7 @@ Mirroring a content item is not a copy and has no "source": after `item.mirror(5
 | Cascading List | `["Soccer", "Liverpool"]` | Resolves sublists automatically |
 | Media | `10928` | String ID |
 | Media (inline) | `{ file: './photo.jpg', name: 'Photo', category: 391 }` | Uploads to the media library and uses the returned ID |
-| File / Image | `"./path.jpg"`, URL, Blob, or `{ file, filename }` | Uploads through `/upload/` |
+| File / Image | `"./path.jpg"`, an `http(s)://` URL, Blob, a Node.js readable stream (for example `fs.createReadStream()`), or `{ file, filename }` | Uploads through `/upload/`. A URL is fetched first and its filename is taken from the URL path; a failed fetch throws |
 | Section/Content Link | `{ sectionId, contentId?, linkText? }` | Creates an SS record and T4 tag |
 | Decimal | `3.14` | Pass-through |
 | Whole Number | `42` | Pass-through |
@@ -306,6 +306,8 @@ Mirroring a content item is not a copy and has no "source": after `item.mirror(5
 | Group Select | `[41, 34, 40]` | Comma-separated value; resolves to group objects on read |
 | Keyword Selector | `{ or: ["Large", { and: ["Small", "Other"] }] }` | Formats OR/AND groups |
 | Repeater | `[{ name: 'Slide 1', fields: { Heading: 'Hi' } }]` | Full nested resolution |
+
+For a Section/Content Link, `linkText` is optional. When you leave it out, the SDK uses the target content item's name for a content link, or the target section's name for a section link.
 
 ## Values returned on read
 
@@ -315,8 +317,8 @@ The SDK converts raw API values before assigning them to `ContentItem.fields`:
 |---|---|
 | List | Names, such as `"Large"` instead of `"1:2"` |
 | Date | `Date` object |
-| Media | Object with `id`, `name`, `filename`, `description`, `mediaType`, `downloadLink`, `path`, `fileSize`, and `lastModified` |
-| File / Image | Object with `filename`, `fileSize`, and `downloadLink` |
+| Media | Object with `id`, `name`, `filename`, `description`, `mediaType`, `downloadLink`, `path` (`»`-separated), `fileSize` (formatted, such as `'15.0 KB'`), and `lastModified` (`Date`) |
+| File / Image | Object with `filename`, `fileSize` (formatted, such as `'512 B'` or `'15.0 KB'`), and `downloadLink` |
 | SS link | `{ sectionId, contentId?, linkText, path }` |
 | HTML SS link | Inline `<a href="#" data-t4-sslink="..." data-section-id="..." data-content-id="...">linkText</a>` converted from a T4 `<t4 sslink_id="..." />` tag |
 | Content Owner | User object with `id`, `type`, `username`, `firstName`, `lastName`, and `emailAddress` |

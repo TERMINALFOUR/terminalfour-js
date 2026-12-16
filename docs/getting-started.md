@@ -77,6 +77,8 @@ const items = await t4.section(482).content.list();
 
 The guard checks for both `window` and `window.document`, so it blocks only browser environments. Node, Deno, Bun, Cloudflare Workers, similar edge runtimes, and Web Workers continue to work.
 
+CI runs on Node only, so Deno, Bun and edge runtimes are untested. The SDK relies on standard globals that those runtimes provide (`fetch`, `FormData`, `Blob`, `URL`, `URLSearchParams`, `AbortSignal.timeout`, `structuredClone`, `setTimeout` and `Error.cause`), so they are expected to work. A local file path (`'./photo.jpg'`) and a Node.js readable stream need Node; on other runtimes, pass a URL or a `Blob` instead.
+
 ## Set the language
 
 Configure a client default when you need a language other than `en`:

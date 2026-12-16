@@ -31,7 +31,11 @@ import {
   Handlebars,
   HandlebarsItem,
   HandlebarsContentResource,
+  OrderedList,      // base class of ContentList and SubsectionList
+  ContentList,      // returned by section(id).content.list()
+  SubsectionList,   // returned by section(id).subsections()
   NAVIGATION_TYPE_NAMES,
+  CONDITIONAL_USER_LEVELS,
 } from '@terminalfour/terminalfour-js';
 ```
 
@@ -41,7 +45,20 @@ import {
 import type {
   // Client configuration
   T4ClientConfig,
+  RetryConfig,
   LanguageOption,
+  WaitOption,       // { wait?, waitTimeout? } for content type writes
+  // Instance configuration (t4.config())
+  InstanceConfig,
+  InstantPublishConfig,
+  FileManagementConfig,
+  AdvancedConfig,
+  AdvancedGroup,
+  ConfigValue,
+  RawConfigValue,
+  // Ordering
+  ReorderOptions,
+  SubsectionSummary,
 
   // Content
   ContentDTO,
@@ -53,12 +70,25 @@ import type {
   ContentTypeData,
   ContentTypeSummary,
   ContentTypeFieldDef,
+  RepeaterConfig,
+  ContentTypeConditional,
+  ConditionalTrigger,
+  ElementTrigger,
+  UserGroupTrigger,
+  UserLevelTrigger,
+  ConditionalUserLevel,
+
+  // Content layouts and page layouts
+  LayoutOptions,
+  LayoutProcessor,  // 't4-tags' | 'handlebars' | 'programmable-layouts'
 
   // Sections
   AddSectionData,
   HierarchyNode,
   GetTreeOptions,
   SectionTreeNode,
+  SectionMirrorType,
+  DuplicateOptions,
   Owner,
 
   // Media
@@ -76,6 +106,8 @@ import type {
   // Navigation
   NavigationType,
   NavigationSummary,
+  CreateNavigationData,
+  UpdateNavigationData,
 
   // Channels
   ChannelSummary,
