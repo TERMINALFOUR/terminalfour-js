@@ -2672,22 +2672,6 @@ export class NavigationResource {
   }
 
   /**
-   * Validates an element alias exists on a content type and returns the raw name.
-   * Developer passes alias → SDK sends raw name to API.
-   */
-  private async resolveElementAliasToName(contentTypeId: number, alias: string, fieldLabel: string): Promise<string> {
-    const elements = await this.getContentTypeElements(contentTypeId);
-    const match = elements.find(
-      (el) => (el.alias || el.name).toLowerCase() === alias.toLowerCase(),
-    );
-    if (!match) {
-      const validNames = elements.map((el) => `"${el.alias || el.name}"`).join(', ');
-      throw new Error(`Invalid ${fieldLabel} "${alias}". Valid elements on content type ${contentTypeId}: ${validNames}`);
-    }
-    return match.name;
-  }
-
-  /**
    * Resolves multiple element aliases to raw names.
    */
   private async resolveElementAliasesToNames(contentTypeId: number, aliases: string[], fieldLabel: string): Promise<string[]> {
@@ -2733,18 +2717,6 @@ export class NavigationResource {
       return match ? (match.alias || match.name) : name;
     } catch {
       return name;
-    }
-  }
-
-  /** Validates that an element name exists on a content type (legacy — used by searchSectionElement validation in builder). */
-  private async validateElementOnContentType(contentTypeId: number, elementName: string): Promise<void> {
-    const elements = await this.getContentTypeElements(contentTypeId);
-    const match = elements.find(
-      (el) => (el.alias || el.name).toLowerCase() === elementName.toLowerCase() || el.name.toLowerCase() === elementName.toLowerCase(),
-    );
-    if (!match) {
-      const validNames = elements.map((el) => `"${el.alias || el.name}"`).join(', ');
-      throw new Error(`Invalid searchSectionElement "${elementName}". Valid elements on content type ${contentTypeId}: ${validNames}`);
     }
   }
 

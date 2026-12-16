@@ -10,15 +10,13 @@ interface ElementTypeDefinition {
 
 /** The lookup tables built from one response of GET /type/. */
 interface TypeLookups {
-  nameToId: Map<string, number>;
   idToName: Map<number, string>;
   listTypeIds: Set<number>;
 }
 
 function buildLookups(definitions: ElementTypeDefinition[]): TypeLookups {
-  const lookups: TypeLookups = { nameToId: new Map(), idToName: new Map(), listTypeIds: new Set() };
+  const lookups: TypeLookups = { idToName: new Map(), listTypeIds: new Set() };
   for (const definition of definitions) {
-    lookups.nameToId.set(definition.name.toLowerCase(), definition.id);
     lookups.idToName.set(definition.id, definition.name);
     if (definition.listType) lookups.listTypeIds.add(definition.id);
   }
@@ -58,11 +56,6 @@ export class TypeRegistry {
     return lookups;
   }
 
-  /** Gets the type ID for a given type name (e.g. "Radio Button" → 9) */
-  async getIdByName(name: string): Promise<number> {
-    return (await this.load()).nameToId.get(name.toLowerCase()) ?? -1;
-  }
-
   /** Gets the type name for a given type ID (e.g. 9 → "Radio Button") */
   async getNameById(id: number): Promise<string> {
     return (await this.load()).idToName.get(id) ?? `unknown (${id})`;
@@ -71,20 +64,5 @@ export class TypeRegistry {
   /** Checks if a type ID is a list type (requires list value resolution) */
   async isListType(id: number): Promise<boolean> {
     return (await this.load()).listTypeIds.has(id);
-  }
-
-  /** Gets all type IDs that are list types */
-  async getListTypeIds(): Promise<Set<number>> {
-    return new Set((await this.load()).listTypeIds);
-  }
-
-  /** Gets a map of type name → type ID for all known types */
-  async getTypeMap(): Promise<Map<string, number>> {
-    return new Map((await this.load()).nameToId);
-  }
-
-  /** Clears the cache, forcing a re-fetch on next access */
-  clear(): void {
-    this.stored = null;
   }
 }

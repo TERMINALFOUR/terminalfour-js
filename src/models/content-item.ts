@@ -163,10 +163,6 @@ interface UserDTO {
 /** Per-client cache for group lookup, keyed by HttpClient instance */
 const groupCacheMap = new WeakMap<HttpClient, { data: Map<number, string>; expiresAt: number; epoch: number }>();
 
-/** Clears the group cache for a specific HttpClient instance */
-export function clearGroupCache(httpClient: HttpClient): void {
-  groupCacheMap.delete(httpClient);
-}
 
 /**
  * Reverse-resolves a Group Select value to an array of group objects.

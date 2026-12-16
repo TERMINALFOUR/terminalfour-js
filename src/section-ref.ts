@@ -80,10 +80,6 @@ interface MetaTagDefinition {
 /** Per-client cache for meta tag definitions, keyed by HttpClient instance */
 const metaTagCacheMap = new WeakMap<HttpClient, { data: MetaTagDefinition[]; expiresAt: number; epoch: number }>();
 
-/** Clears the meta tag cache for a specific HttpClient instance */
-export function clearMetaTagCache(httpClient: HttpClient): void {
-  metaTagCacheMap.delete(httpClient);
-}
 
 /**
  * Maps an SDK-facing section field name to the API field key used in the

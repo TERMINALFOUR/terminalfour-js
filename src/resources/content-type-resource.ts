@@ -13,7 +13,6 @@ import {
   conditionalsDiffer,
   createConditionalLookups,
   dropRemovedElements,
-  hasTemporaryElementIds,
   rawConditionalsMatch,
   readConditionals,
   resolveTemporaryElementIds,

@@ -731,12 +731,6 @@ function pruneLive(
   return show.length === conditional.show.length ? conditional : { ...conditional, show };
 }
 
-/** True when two friendly lists hold the same conditionals, ignoring order. */
-export function sameConditionals(left: ContentTypeConditional[], right: ContentTypeConditional[]): boolean {
-  const keys = (list: ContentTypeConditional[]) => list.map(conditionalKey).sort();
-  const [leftKeys, rightKeys] = [keys(left), keys(right)];
-  return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index]);
-}
 
 function rawSignature(raw: RawConditional): string {
   const targets = raw.elements.map(({ elementId }) => String(elementId)).sort();
@@ -756,10 +750,6 @@ export function rawConditionalsMatch(stored: RawConditional[] | undefined, writt
   return signatures(storedList).every((signature, index) => signature === writtenSignatures[index]);
 }
 
-/** True when a stored set still refers to a temporary (negative) element ID. */
-export function hasTemporaryElementIds(stored: RawConditional[] | undefined): boolean {
-  return (stored ?? []).some((raw) => (raw.conditionElement ?? 0) < 0 || raw.elements.some(({ elementId }) => elementId < 0));
-}
 
 /**
  * Replaces the temporary element IDs in a written set with the IDs the server stored them
