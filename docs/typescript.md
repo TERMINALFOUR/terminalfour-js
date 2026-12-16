@@ -76,6 +76,8 @@ import type {
   // Navigation
   NavigationType,
   NavigationSummary,
+  CreateNavigationData,
+  UpdateNavigationData,
 
   // Channels
   ChannelSummary,
