@@ -275,6 +275,102 @@ describe('MediaTypeResource', () => {
       const mt = await resource.update(4, { maxSize: null });
       expect(mt.maxSize).toBeNull();
     });
+
+    describe('optional fields reach the PUT body', () => {
+      function setupCssUpdate() {
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+          if (opts.method === 'GET' && opts.path === '/mediaType/4') return rawGetCssResponse;
+          if (opts.method === 'PUT' && opts.path === '/mediaType/4') return undefined;
+          throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+        });
+      }
+
+      function putBody() {
+        const putCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+          (c: unknown[]) => (c[0] as { method: string }).method === 'PUT',
+        );
+        return (putCall![0] as { body: Record<string, unknown> }).body;
+      }
+
+      it('sends binary as isBinary', async () => {
+        setupCssUpdate();
+        await resource.update(4, { binary: true, parseForTags: false });
+        expect(putBody().isBinary).toBe(true);
+        expect(putBody().enableParseForTags).toBe(false);
+      });
+
+      it('sends parseForTags as enableParseForTags', async () => {
+        setupCssUpdate();
+        await resource.update(4, { parseForTags: false });
+        expect(putBody().enableParseForTags).toBe(false);
+      });
+
+      it('sends layouts as formatters', async () => {
+        setupCssUpdate();
+        await resource.update(4, { layouts: [{ name: 'css/*', default: true }, { name: 'css/inline', default: false }] });
+        expect(putBody().formatters).toEqual([
+          { isDefault: true, mediaLayout: 'css/*' },
+          { isDefault: false, mediaLayout: 'css/inline' },
+        ]);
+      });
+
+      it('marks only the named defaultLayout as default', async () => {
+        setupCssUpdate();
+        await resource.update(4, {
+          layouts: [{ name: 'css/*', default: true }, { name: 'css/inline', default: false }],
+          defaultLayout: 'css/inline',
+        });
+        expect(putBody().formatters).toEqual([
+          { isDefault: false, mediaLayout: 'css/*' },
+          { isDefault: true, mediaLayout: 'css/inline' },
+        ]);
+      });
+
+      it('throws and sends no PUT when binary is turned on for a type that parses tags', async () => {
+        setupCssUpdate();
+        await expect(resource.update(4, { binary: true })).rejects.toThrow('parseForTags cannot be true when binary is true');
+        expect((http.request as ReturnType<typeof vi.fn>).mock.calls.some((c: unknown[]) => (c[0] as { method: string }).method === 'PUT')).toBe(false);
+      });
+    });
+  });
+
+  describe('extension and layout mapping', () => {
+    it('list() splits permittedExtensions when permittedExtensionsFormatted is absent', async () => {
+      const { permittedExtensionsFormatted: _formatted, ...withoutFormatted } = rawListResponse[0];
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue([{ ...withoutFormatted, permittedExtensions: 'gif, jpg,,png' }]);
+      const [mt] = await resource.list();
+      expect(mt.extensions).toEqual(['gif', 'jpg', 'png']);
+    });
+
+    it('list() returns no extensions when neither extension field is set', async () => {
+      const { permittedExtensionsFormatted: _formatted, ...withoutFormatted } = rawListResponse[0];
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue([{ ...withoutFormatted, permittedExtensions: '' }]);
+      const [mt] = await resource.list();
+      expect(mt.extensions).toEqual([]);
+    });
+
+    it('get() returns no extensions when permittedExtensions is empty', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue({ ...rawGetResponse, permittedExtensions: '' });
+      const mt = await resource.get(1);
+      expect(mt.extensions).toEqual([]);
+    });
+
+    it('get() returns an empty defaultLayout when no layout is marked default', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...rawGetResponse,
+        formatters: rawGetResponse.formatters.map((f) => ({ ...f, isDefault: false })),
+      });
+      const mt = await resource.get(1);
+      expect(mt.defaultLayout).toBe('');
+    });
+
+    it('list() returns an empty defaultLayout when no layout is marked default', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { ...rawListResponse[0], formats: rawListResponse[0].formats.map((f) => ({ ...f, default: false })) },
+      ]);
+      const [mt] = await resource.list();
+      expect(mt.defaultLayout).toBe('');
+    });
   });
 
   describe('create()', () => {
@@ -357,6 +453,19 @@ describe('MediaTypeResource', () => {
         name: '', extensions: ['jpg'], binary: true,
         layouts: [{ name: 'image/*', default: true }],
       })).rejects.toThrow('name is required');
+    });
+
+    it('throws when the created type is missing from the listing', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'POST' && opts.path === '/mediaType') return { id: 0, name: 'Ghost' };
+        if (opts.method === 'GET' && opts.path === '/mediaType/') return rawListResponse;
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+
+      await expect(resource.create({
+        name: 'Ghost', extensions: ['gho'], binary: true,
+        layouts: [{ name: 'path/*', default: true }],
+      })).rejects.toThrow('Created media type "Ghost" but could not find it in the listing');
     });
 
     it('throws if no extensions', async () => {

@@ -273,6 +273,38 @@ describe('GroupResource', () => {
       return body;
     }
 
+    it.each([
+      ['description', 'Editors for the news site'],
+      ['emailAddress', 'news-editors@example.com'],
+    ] as const)('sends %s in the PUT body', async (field, value) => {
+      await resource.update(GROUP_ID, { [field]: value });
+      expect(putBody()[field]).toBe(value);
+    });
+
+    it('get() reports a member with an unmapped authLevel as unknown', async () => {
+      const UNKNOWN_AUTH_LEVEL = 7;
+      requestMock().mockImplementation(async () => ({
+        id: GROUP_ID, name: 'Test', membersCount: 1, enabled: true, ldap: false,
+        children: [], groupChildren: [], defaultPreviewChannel: 0,
+        members: [{ ...EXISTING_MEMBER, authLevel: UNKNOWN_AUTH_LEVEL }],
+      }));
+      const group = await resource.get(GROUP_ID);
+      expect(group.members[0].userLevel).toBe(`unknown (${UNKNOWN_AUTH_LEVEL})`);
+    });
+
+    it('keeps the stored description and emailAddress when they are not passed', async () => {
+      requestMock().mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'GET') return {
+          id: GROUP_ID, name: 'Test', description: 'Stored description', emailAddress: 'stored@example.com',
+          membersCount: 1, enabled: true, ldap: false, children: [], groupChildren: [], defaultPreviewChannel: 0,
+          members: [EXISTING_MEMBER],
+        };
+        return undefined;
+      });
+      await resource.update(GROUP_ID, { name: 'Renamed' });
+      expect(putBody()).toMatchObject({ name: 'Renamed', description: 'Stored description', emailAddress: 'stored@example.com' });
+    });
+
     it('addMembers sends the same body as addMembers() followed by save()', async () => {
       const expected = await mutableBody((group) => group.addMembers([NEW_USER.id]));
       await resource.update(GROUP_ID, { addMembers: [NEW_USER.id] });

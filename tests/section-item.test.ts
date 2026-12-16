@@ -77,6 +77,30 @@ describe('SectionItem', () => {
     expect(item.mirrorOfPath).toBe('Home \u00BB samplesite.terminalfour.com \u00BB Doc Example');
   });
 
+  it('decodes &raquo; separators and trims the breadcrumb path', () => {
+    const http = mockHttpClient();
+    const item = new SectionItem(
+      { ...rawSection, path: ' Home &raquo; Sample Site &raquo; About ' },
+      http,
+      'en',
+    );
+    expect(item.path).toBe('Home \u00BB Sample Site \u00BB About');
+  });
+
+  it('converts a lastModified timestamp to a Date', () => {
+    const LAST_MODIFIED_MS = 1_700_000_000_000;
+    const http = mockHttpClient();
+    const item = new SectionItem({ ...rawSection, lastModified: LAST_MODIFIED_MS }, http, 'en');
+    expect(item.lastModified).toEqual(new Date(LAST_MODIFIED_MS));
+  });
+
+  it('leaves path and lastModified null when the API omits them', () => {
+    const http = mockHttpClient();
+    const item = new SectionItem(rawSection, http, 'en');
+    expect(item.path).toBeNull();
+    expect(item.lastModified).toBeNull();
+  });
+
   it('treats mirrorOf of 0 as not a mirror', () => {
     const http = mockHttpClient();
     const item = new SectionItem({ ...rawSection, mirrorOf: 0, mirrorOfPath: '' }, http, 'en');
@@ -567,6 +591,24 @@ describe('SectionItem', () => {
       item.customFields = { Title: 'Test' };
 
       await expect(item.save()).rejects.toThrow('Cannot save customFields');
+    });
+
+    it('should throw when the instance metadata config cannot be read and create no content', async () => {
+      const http = mockHttpClient();
+      const calls: Array<{ method: string; path: string }> = [];
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        calls.push(opts);
+        if (opts.path === '/config/hierarchy.metaDataContentType') throw new Error('403 Forbidden');
+        return undefined;
+      });
+
+      const item = new SectionItem(rawSection, http, 'en', null);
+      item.customFields = { Title: 'Test' };
+
+      await expect(item.save()).rejects.toThrow(
+        'Cannot save customFields: no Section Meta Data content type is configured on this T4 instance',
+      );
+      expect(calls.filter((c) => c.path.startsWith('/content'))).toHaveLength(0);
     });
 
     it('should fall back to the instance metadata type when the section has none', async () => {

@@ -230,6 +230,33 @@ describe('Handlebars', () => {
         expect(body.elements['Function Code#5:3']).toBe('code');
       });
 
+      it('leaves template elements other than name and code out of the request', async () => {
+        const templateWithDescription = {
+          ...helpersTemplateResponse,
+          contentType: {
+            ...helpersTemplateResponse.contentType,
+            contentTypeElements: [
+              ...helpersTemplateResponse.contentType.contentTypeElements,
+              { id: 7, name: 'Description', type: 1, sequence: 3 },
+            ],
+          },
+        };
+        const defaultMock = (http.request as ReturnType<typeof vi.fn<(opts: { path: string }) => Promise<unknown>>>).getMockImplementation()!;
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) =>
+          opts.path === `/content/type/${HELPERS_CONTENT_TYPE_ID}/${HELPERS_SECTION_ID}` ? templateWithDescription : defaultMock(opts));
+
+        await handlebars.helpers.create({ name: 'test', code: 'code' });
+
+        const createCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+          (c: unknown[]) => {
+            const o = c[0] as { method: string; path: string };
+            return o.method === 'POST' && o.path === `/content/${HELPERS_SECTION_ID}/en`;
+          },
+        );
+        const body = (createCall![0] as { body: { elements: Record<string, unknown> } }).body;
+        expect(body.elements).toEqual({ 'Name#1:1': 'test', 'Function Code#5:3': 'code' });
+      });
+
       it('throws if name is empty', async () => {
         await expect(handlebars.helpers.create({ name: '', code: 'code' })).rejects.toThrow('Helper name is required');
       });
@@ -276,6 +303,47 @@ describe('Handlebars', () => {
         );
         const body = (saveCall![0] as { body: { name: string } }).body;
         expect(body.name).toBe('formatDate');
+      });
+
+      it('keeps the existing code when only the name is given', async () => {
+        await handlebars.helpers.update(100, { name: 'renamedHelper' });
+        const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+          (c: unknown[]) => {
+            const o = c[0] as { method: string; path: string };
+            return o.method === 'POST' && o.path === `/content/${HELPERS_SECTION_ID}/100/en`;
+          },
+        );
+        const body = (saveCall![0] as { body: { name: string; elements: Record<string, unknown> } }).body;
+        expect(body.name).toBe('renamedHelper');
+        expect(body.elements['Function Code#5:3']).toBe(helperDTO.elements['Function Code#5:3']);
+      });
+    });
+
+    describe('missing instance configuration', () => {
+      const EMPTY_CONFIG = { options: [] };
+
+      function mockConfigWithout(missingPath: string) {
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+          if (opts.path === missingPath) return EMPTY_CONFIG;
+          if (opts.path === '/config/handlebars.helpersSectionId') return helpersConfigSectionResponse;
+          if (opts.path.includes(`/hierarchy/${HELPERS_SECTION_ID}/en/contents`)) return { children: [], sortType: 0 };
+          throw new Error(`Unexpected request: ${opts.method} ${opts.path}`);
+        });
+      }
+
+      it('throws when the config has no helpers section ID', async () => {
+        mockConfigWithout('/config/handlebars.helpersSectionId');
+        await expect(handlebars.helpers.list()).rejects.toThrow('Could not resolve helper section ID from config');
+      });
+
+      it('throws on create() when the config has no helpers content type ID', async () => {
+        mockConfigWithout('/config/handlebars.helpersContentTypeId');
+        await expect(handlebars.helpers.create({ name: 'newHelper', code: 'x' }))
+          .rejects.toThrow('Could not resolve helper content type ID from config');
+        const writes = (http.request as ReturnType<typeof vi.fn>).mock.calls.filter(
+          (c: unknown[]) => (c[0] as { path: string }).path === `/content/${HELPERS_SECTION_ID}/en`,
+        );
+        expect(writes).toHaveLength(0);
       });
     });
 
@@ -549,6 +617,30 @@ describe('Handlebars', () => {
         expect((body.elements as Record<string, unknown>)['Function Code#5:3']).toBe('updated code');
         expect((body.elements as Record<string, unknown>)['Name#1:1']).toBe('updatedName');
         expect(item.lastModified).toEqual(new Date(1700000002000));
+      });
+
+      it('sends elements other than name and code unchanged', async () => {
+        const dtoWithDescription: ContentDTO = {
+          ...helperDTO,
+          elements: { ...helperDTO.elements, 'Description#7:1': 'Formats a date' },
+        };
+        const item = new HandlebarsItem(dtoWithDescription, http, HELPERS_SECTION_ID, 'en', 'function code');
+        item.code = 'updated code';
+
+        await item.save();
+
+        const saveCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+          (c: unknown[]) => {
+            const o = c[0] as { method: string; path: string };
+            return o.method === 'POST' && o.path === `/content/${HELPERS_SECTION_ID}/100/en`;
+          },
+        );
+        const body = (saveCall![0] as { body: { elements: Record<string, unknown> } }).body;
+        expect(body.elements).toEqual({
+          'Name#1:1': 'formatDate',
+          'Function Code#5:3': 'updated code',
+          'Description#7:1': 'Formats a date',
+        });
       });
     });
 

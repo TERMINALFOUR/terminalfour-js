@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { HttpClient } from '../src/http-client.js';
 import { T4ApiError } from '../src/errors.js';
+import type { HttpRequestOptions } from '../src/types.js';
 
 describe('HttpClient', () => {
   const baseUrl = 'https://api.example.com';
@@ -260,6 +261,82 @@ describe('HttpClient', () => {
     await client.request({ method: 'GET', path: '/test' });
     const callArgs = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(callArgs[1].body).toBeUndefined();
+  });
+
+  describe('form-encoded bodies', () => {
+    const FORM_HEADERS = { 'Content-Type': 'application/x-www-form-urlencoded' };
+
+    it('passes a form-encoded string body through unchanged with its Content-Type', async () => {
+      mockFetchOk({});
+      await client.request({ method: 'POST', path: '/login', headers: FORM_HEADERS, body: 'user=a&pass=b' });
+      const callArgs = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(callArgs[1].body).toBe('user=a&pass=b');
+      expect(callArgs[1].headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+    });
+
+    it('sends a non-string body as JSON even with a form-encoded Content-Type', async () => {
+      mockFetchOk({});
+      await client.request({ method: 'POST', path: '/login', headers: FORM_HEADERS, body: { user: 'a' } });
+      const callArgs = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(callArgs[1].body).toBe('{"user":"a"}');
+      expect(callArgs[1].headers['Content-Type']).toBe('application/json;charset=UTF-8');
+    });
+  });
+
+  describe('successful response bodies', () => {
+    function mockFetchOkText(text: string) {
+      (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, text: () => Promise.resolve(text) });
+    }
+
+    it('returns undefined for an empty body', async () => {
+      mockFetchOkText('');
+      await expect(client.request({ method: 'DELETE', path: '/content/1' })).resolves.toBeUndefined();
+    });
+
+    it('returns the raw text when the body is not JSON', async () => {
+      mockFetchOkText('Duplicated section id: 8822\nDUPLICATE_BRANCH_SUCCESS');
+      await expect(client.request({ method: 'COPY', path: '/hierarchy/1/en' }))
+        .resolves.toBe('Duplicated section id: 8822\nDUPLICATE_BRANCH_SUCCESS');
+    });
+  });
+
+  describe('T4_DEBUG logging', () => {
+    const DEBUG_BODY_LIMIT = 3000;
+
+    function enableDebugLogging() {
+      vi.stubEnv('T4_DEBUG', '1');
+      return vi.spyOn(console, 'log').mockImplementation(() => {});
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('logs the method and URL', async () => {
+      const logSpy = enableDebugLogging();
+      mockFetchOk({});
+      await client.request({ method: 'GET', path: '/content/1' });
+      expect(logSpy).toHaveBeenCalledWith('\n[DEBUG] GET https://api.example.com/content/1');
+    });
+
+    it('logs only the first 3000 characters of a string body', async () => {
+      const logSpy = enableDebugLogging();
+      mockFetchOk({});
+      const longValue = 'x'.repeat(DEBUG_BODY_LIMIT * 2);
+      await client.request({ method: 'POST', path: '/content', body: { value: longValue } });
+      const bodyLog = logSpy.mock.calls.find((args) => args[0] === '[DEBUG] Body:');
+      expect(bodyLog![1]).toBe(JSON.stringify({ value: longValue }).substring(0, DEBUG_BODY_LIMIT));
+    });
+
+    it.each<[string, HttpRequestOptions]>([
+      ['a request without a body', { method: 'GET', path: '/x' }],
+      ['a multipart body', { method: 'POST', path: '/upload', multipart: true, formData: new FormData() }],
+    ])('does not log a body for %s', async (_label, options) => {
+      const logSpy = enableDebugLogging();
+      mockFetchOk({});
+      await client.request(options);
+      expect(logSpy.mock.calls.some((args) => args[0] === '[DEBUG] Body:')).toBe(false);
+    });
   });
 
   it('debug logging does not run when T4_DEBUG is not "1"', async () => {

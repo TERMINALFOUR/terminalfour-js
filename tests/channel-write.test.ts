@@ -461,6 +461,23 @@ describe('channel writes', () => {
       ]);
     });
 
+    it('reads assigned language objects back with blank name and charset when they are not given', async () => {
+      const channel = await resource.get(8);
+      channel.languages = [{ code: 'en' }, { code: 'es', name: 'Spanish', charset: 'UTF-8' }];
+      expect(channel.languages).toEqual([
+        { code: 'en', name: '', charset: '' },
+        { code: 'es', name: 'Spanish', charset: 'UTF-8' },
+      ]);
+    });
+
+    it('resolves assigned language objects by code on save', async () => {
+      const channel = await resource.get(8);
+      channel.languages = [{ code: 'en' }, { code: 'es', name: 'Ignored name' }];
+      await channel.save();
+      const body = bodyOf(writesOf(requests)[0]);
+      expect(body.languages).toEqual([{ ...ENGLISH, modified: false, disclaimer: 'Kept disclaimer' }, SPANISH]);
+    });
+
     it('throws when the default language is removed from the published languages', async () => {
       const channel = await resource.get(8);
       channel.languages = ['es'];

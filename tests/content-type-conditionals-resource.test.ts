@@ -272,6 +272,14 @@ describe('ContentType conditionals', () => {
       expect(requestsTo('PUT', CONTENT_TYPE_PATH)).toHaveLength(0);
     });
 
+    it('rejects a conditionals value that is not an array before sending anything', async () => {
+      mockInstance();
+      const contentType = await resource.get(CONTENT_TYPE_ID);
+      contentType.conditionals = null as unknown as ContentTypeConditional[];
+      await expect(contentType.save(NO_WAIT)).rejects.toThrow('"conditionals" must be an array');
+      expect(requestsTo('PUT', CONTENT_TYPE_PATH)).toHaveLength(0);
+    });
+
     it('rejects adding a conditional to a system content type', async () => {
       mockInstance(rawContentType({ type: SYSTEM_CONTENT_TYPE, conditionals: [] }));
       const contentType = await resource.get(CONTENT_TYPE_ID);
@@ -424,6 +432,35 @@ describe('ContentType conditionals', () => {
         request.mockClear();
         await contentType.save(NO_WAIT);
         expect(putBody().conditionals).toEqual([]);
+      });
+      it('takes the removed element out of a conditional it cannot represent', async () => {
+        const unrepresentable = { ...STORED_CONDITIONAL, conditionRule: 'STARTS_WITH', elements: [{ id: 9, elementId: 3 }, { id: 10, elementId: 4 }] };
+        await removeNotes([unrepresentable]);
+        expect(putBody().conditionals).toEqual([{ ...unrepresentable, elements: [{ id: 10, elementId: 4 }] }]);
+      });
+      it('drops a conditional it cannot represent whose condition element was removed', async () => {
+        mockInstance(rawContentType({ conditionals: [{ ...STORED_CONDITIONAL, conditionRule: 'STARTS_WITH' }] }));
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.removeField('Title');
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([]);
+      });
+      it('drops a new conditional whose condition element is removed in the same save', async () => {
+        mockInstance(rawContentType({ conditionals: [] }));
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals = [{ if: { element: 'Notes', isNotEmpty: true }, show: ['Size'] }];
+        contentType.removeField('Notes');
+        await contentType.save(NO_WAIT);
+        expect(putBody().conditionals).toEqual([]);
+        expect(contentType.conditionals).toEqual([]);
+      });
+      it('rejects a new conditional with nothing to show instead of dropping it, and sends no PUT', async () => {
+        mockInstance(rawContentType({ conditionals: [] }));
+        const contentType = await resource.get(CONTENT_TYPE_ID);
+        contentType.conditionals = [{ if: { userAtLeast: 'admin' }, show: [] }];
+        contentType.removeField('Notes');
+        await expect(contentType.save(NO_WAIT)).rejects.toThrow('at least one element name');
+        expect(requestsTo('PUT', CONTENT_TYPE_PATH)).toHaveLength(0);
       });
     });
     describe('removing an element that a changed conditional used to show', () => {

@@ -37,6 +37,17 @@ describe('resolveRetryConfig', () => {
     expect(resolved.respectRetryAfter).toBe(true);
   });
 
+  it('keeps the default maxRetries when a partial omits it', () => {
+    const resolved = resolveRetryConfig({ retryOn: [503], maxDelayMs: 2000, respectRetryAfter: false });
+    expect(resolved).toEqual({
+      maxRetries: DEFAULT_RETRY_CONFIG.maxRetries,
+      retryOn: [503],
+      baseDelayMs: DEFAULT_RETRY_CONFIG.baseDelayMs,
+      maxDelayMs: 2000,
+      respectRetryAfter: false,
+    });
+  });
+
   it('honours an explicit maxRetries: 0 as disabled', () => {
     expect(resolveRetryConfig({ maxRetries: 0 }).maxRetries).toBe(0);
   });

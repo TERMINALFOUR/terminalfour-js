@@ -3407,3 +3407,289 @@ describe('Repeater layout validation', () => {
     });
   });
 });
+
+describe('ContentTypeResource lookups, fallbacks and guards', () => {
+  const CONTENT_TYPE_ID = 343;
+  const CONTENT_TYPE_PATH = `/contenttype/${CONTENT_TYPE_ID}`;
+  const SYSTEM_CONTENT_TYPE_ID = 900;
+  const SYSTEM_CONTENT_TYPE_PATH = `/contenttype/${SYSTEM_CONTENT_TYPE_ID}`;
+  const CREATE_PATH = '/contenttype';
+  const NAMES_PATH = '/contenttype?excludeElements=true';
+  const SECTION_META_CONFIG_PATH = '/config/hierarchy.metaDataContentType';
+  const CREDENTIALS_PATH = '/userSearch/credentials';
+  const SECTION_META_CONFIG = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '75' };
+  const NO_WAIT = { wait: false } as const;
+  const TINYMCE_EDITOR_ID = 5;
+  const STANDARD_TEXTAREA_EDITOR_ID = 2;
+  const UNLISTED_TYPE_ID = 99;
+  const TITLE_ELEMENT = [{ name: 'Title', type: 'Plain Text' }];
+
+  let request: ReturnType<typeof vi.fn>;
+  let http: HttpClient;
+  let resource: ContentTypeResource;
+
+  beforeEach(() => {
+    request = vi.fn();
+    http = { request } as unknown as HttpClient;
+    resource = new ContentTypeResource(http);
+  });
+
+  /** Serves the element types, HTML editors and empty length rules, plus the given `"METHOD path"` routes. */
+  function serve(routes: Record<string, () => unknown>) {
+    const table: Record<string, () => unknown> = {
+      'GET /type/': () => ELEMENT_TYPES,
+      'GET /htmlEditor': () => HTML_EDITORS,
+      'GET /validationrule/contenttype': () => ({}),
+      'GET /validationrule/templateElement': () => ({}),
+      ...routes,
+    };
+    request.mockImplementation(async (opts: RecordedCall) => {
+      const route = table[`${opts.method} ${opts.path}`];
+      if (!route) throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      return route();
+    });
+  }
+
+  const recordedCalls = () => request.mock.calls.map(([opts]) => opts as RecordedCall);
+  const callsTo = (method: string, path: string) => recordedCalls().filter((c) => c.method === method && c.path === path);
+  const sentBody = (method: string, path: string) => callsTo(method, path)[0].body as Record<string, unknown>;
+  const sentElements = (method: string, path: string) => sentBody(method, path).contentTypeElements as Array<Record<string, unknown>>;
+  const rejectingWith = (message: string) => () => {
+    throw new Error(message);
+  };
+
+  const rawElement = (id: number, name: string, extra: Record<string, unknown> = {}) => ({
+    id, name, description: '', type: 1, maxSize: 80, compulsory: false, listId: 0, shown: true, sequence: id, ...extra,
+  });
+
+  const rawContentType = (overrides: Record<string, unknown> = {}) => ({
+    id: CONTENT_TYPE_ID, name: 'Article', alias: 'Article', description: '', type: 10,
+    minAuthLevel: 2, workflow: 0, enableDirectEdit: true, sharedGroups: [],
+    contentTypeElements: [rawElement(1, 'Name', { alias: 'Name' }), rawElement(2, 'Title', { alias: 'Title' })],
+    ...overrides,
+  });
+
+  const systemContentType = () => rawContentType({
+    id: SYSTEM_CONTENT_TYPE_ID, name: 'System CT', alias: 'System CT', type: 30,
+    contentTypeElements: [
+      rawElement(1, 'Name', { alias: 'Name' }),
+      rawElement(2, 'Title', { alias: 'Title' }),
+      rawElement(3, 'Summary', { alias: 'Summary' }),
+    ],
+  });
+
+  const createdContentType = () => ({
+    id: 500, name: 'New CT', alias: 'New CT', description: '',
+    contentTypeElements: [rawElement(1, 'Name', { alias: 'Name' })],
+  });
+
+  describe('update() content type properties', () => {
+    it('writes minUserLevel, workflow, sharedGroups and primaryGroup to the PUT body', async () => {
+      serve({ [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType(), [`PUT ${CONTENT_TYPE_PATH}`]: () => undefined });
+
+      const ct = await resource.update(CONTENT_TYPE_ID, { minUserLevel: 'moderator', workflow: 5, sharedGroups: [40], primaryGroup: 35 }, NO_WAIT);
+
+      expect(sentBody('PUT', CONTENT_TYPE_PATH)).toMatchObject({
+        minAuthLevel: '1', workflow: '5', sharedGroups: [{ id: 40 }], primaryGroup: { id: 35 },
+      });
+      expect(ct).toMatchObject({ minUserLevel: 'moderator', workflow: 5, sharedGroups: [40], primaryGroup: 35 });
+    });
+  });
+
+  describe('saving a field object that was replaced with a copy', () => {
+    it.each([
+      ['its alias', rawElement(2, 'title_internal', { alias: 'Title' })],
+      ['its name when it has no alias', rawElement(2, 'Title')],
+    ])('matches the copy to its element by %s', async (_label, titleElement) => {
+      serve({
+        [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType({ contentTypeElements: [rawElement(1, 'Name', { alias: 'Name' }), titleElement] }),
+        [`PUT ${CONTENT_TYPE_PATH}`]: () => undefined,
+      });
+      const ct = await resource.get(CONTENT_TYPE_ID);
+
+      ct.fields.Title = { ...ct.fields.Title, maxSize: 500 };
+      await ct.save(NO_WAIT);
+
+      const elements = sentElements('PUT', CONTENT_TYPE_PATH);
+      expect(elements).toHaveLength(2);
+      expect(elements.find((el) => el.id === 2)).toMatchObject({ alias: 'Title', maxSize: 500 });
+    });
+
+    it('saves the copy on a system content type without looking up exempt types', async () => {
+      serve({ [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType, [`PUT ${SYSTEM_CONTENT_TYPE_PATH}`]: () => undefined });
+      const ct = await resource.get(SYSTEM_CONTENT_TYPE_ID);
+
+      ct.fields.Title = { ...ct.fields.Title, maxSize: 500 };
+      await ct.save(NO_WAIT);
+
+      expect(callsTo('GET', SECTION_META_CONFIG_PATH)).toHaveLength(0);
+      expect(sentElements('PUT', SYSTEM_CONTENT_TYPE_PATH).find((el) => el.id === 2)).toMatchObject({ maxSize: 500 });
+    });
+  });
+
+  describe('system content type guard lookups', () => {
+    it('still blocks a removal when the exempt content type lookups fail', async () => {
+      serve({
+        [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType,
+        [`GET ${SECTION_META_CONFIG_PATH}`]: rejectingWith('config unavailable'),
+        [`GET ${CREDENTIALS_PATH}`]: rejectingWith('credentials unavailable'),
+      });
+      const ct = await resource.get(SYSTEM_CONTENT_TYPE_ID);
+      ct.removeField('Title');
+
+      await expect(ct.save(NO_WAIT)).rejects.toThrow('Cannot remove element "Title" from content type "System CT" because it is a system content type.');
+      expect(callsTo('PUT', SYSTEM_CONTENT_TYPE_PATH)).toHaveLength(0);
+    });
+
+    it('reads the exempt content type IDs once when a blocked save is retried', async () => {
+      serve({
+        [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType,
+        [`GET ${SECTION_META_CONFIG_PATH}`]: () => SECTION_META_CONFIG,
+        [`GET ${CREDENTIALS_PATH}`]: () => ({ userExtensibleObjectID: 420 }),
+      });
+      const ct = await resource.get(SYSTEM_CONTENT_TYPE_ID);
+      ct.removeField('Title');
+
+      await expect(ct.save(NO_WAIT)).rejects.toThrow(/system content type/);
+      await expect(ct.save(NO_WAIT)).rejects.toThrow(/system content type/);
+
+      expect(callsTo('GET', SECTION_META_CONFIG_PATH)).toHaveLength(1);
+      expect(callsTo('GET', CREDENTIALS_PATH)).toHaveLength(1);
+    });
+
+    it('names every removed element when several are removed', async () => {
+      serve({
+        [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType,
+        [`GET ${SECTION_META_CONFIG_PATH}`]: () => SECTION_META_CONFIG,
+        [`GET ${CREDENTIALS_PATH}`]: () => ({ userExtensibleObjectID: 420 }),
+      });
+      const ct = await resource.get(SYSTEM_CONTENT_TYPE_ID);
+      ct.removeField('Title');
+      ct.removeField('Summary');
+
+      await expect(ct.save(NO_WAIT)).rejects.toThrow('Cannot remove elements "Title", "Summary" from content type "System CT"');
+    });
+  });
+
+  describe('reading element types and editors', () => {
+    it('reads an HTML editor as "Editor <id>" when the editor list cannot be read', async () => {
+      serve({
+        'GET /htmlEditor': rejectingWith('editors unavailable'),
+        [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType({
+          contentTypeElements: [rawElement(2, 'Body', { type: 3, contentTypeElementConfiguration: { editorID: TINYMCE_EDITOR_ID } })],
+        }),
+      });
+
+      const ct = await resource.get(CONTENT_TYPE_ID);
+
+      expect(ct.fields.Body.editor).toBe(`Editor ${TINYMCE_EDITOR_ID}`);
+    });
+
+    it('reads an element type ID missing from the type list as "Type <id>"', async () => {
+      serve({
+        [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType({ contentTypeElements: [rawElement(2, 'Widget', { type: UNLISTED_TYPE_ID })] }),
+      });
+
+      const ct = await resource.get(CONTENT_TYPE_ID);
+
+      expect(ct.fields.Widget.type).toBe(`Type ${UNLISTED_TYPE_ID}`);
+    });
+  });
+
+  describe('create() editors and properties', () => {
+    const serveCreate = (names: () => unknown = () => []) => serve({
+      [`GET ${NAMES_PATH}`]: names,
+      [`POST ${CREATE_PATH}`]: createdContentType,
+    });
+
+    it('rejects an unknown editor, lists the valid editors and sends no POST', async () => {
+      serveCreate();
+
+      await expect(resource.create({ name: 'New CT', elements: [{ name: 'Body', type: 'HTML', editor: 'Quill' }] }, NO_WAIT))
+        .rejects.toThrow('Unknown editor "Quill". Valid options: "Standard Textarea", "TinyMCE"');
+      expect(callsTo('POST', CREATE_PATH)).toHaveLength(0);
+    });
+
+    it('rejects an editor on a non-HTML element and sends no POST', async () => {
+      serveCreate();
+
+      await expect(resource.create({ name: 'New CT', elements: [{ name: 'Title', type: 'Plain Text', editor: 'TinyMCE' }] }, NO_WAIT))
+        .rejects.toThrow('Element "Title" is type "Plain Text" — editor is only valid for HTML elements');
+      expect(callsTo('POST', CREATE_PATH)).toHaveLength(0);
+    });
+
+    it('reads the editor list once before posting several HTML elements with editors', async () => {
+      serveCreate();
+
+      await resource.create({
+        name: 'New CT',
+        elements: [{ name: 'Body', type: 'HTML', editor: 'TinyMCE' }, { name: 'Intro', type: 'HTML', editor: 'Standard Textarea' }],
+      }, NO_WAIT);
+
+      const calls = recordedCalls();
+      const postIndex = calls.findIndex((c) => c.method === 'POST');
+      expect(calls.slice(0, postIndex).filter((c) => c.path === '/htmlEditor')).toHaveLength(1);
+      const configurations = sentElements('POST', CREATE_PATH).filter((el) => el.name !== 'Name').map((el) => el.contentTypeElementConfiguration);
+      expect(configurations).toEqual([{ editorID: TINYMCE_EDITOR_ID }, { editorID: STANDARD_TEXTAREA_EDITOR_ID }]);
+    });
+
+    it.each([
+      ['the given workflow and user level as strings', { workflow: 7, minUserLevel: 'moderator' }, { workflow: '7', minAuthLevel: '1' }],
+      ['an empty workflow and the contributor level by default', {}, { workflow: '', minAuthLevel: '2' }],
+    ])('sends %s', async (_label, options, expected) => {
+      serveCreate();
+
+      await resource.create({ name: 'New CT', elements: TITLE_ELEMENT, ...options }, NO_WAIT);
+
+      expect(sentBody('POST', CREATE_PATH)).toMatchObject(expected);
+    });
+
+    it('rejects and sends no POST when the existing content type names cannot be read', async () => {
+      serveCreate(rejectingWith('names unavailable'));
+
+      await expect(resource.create({ name: 'New CT', elements: TITLE_ELEMENT }, NO_WAIT)).rejects.toThrow('names unavailable');
+      expect(callsTo('POST', CREATE_PATH)).toHaveLength(0);
+    });
+
+    it('reads the existing names again on the next create after a failed read', async () => {
+      let namesReads = 0;
+      serveCreate(() => {
+        namesReads++;
+        if (namesReads === 1) throw new Error('names unavailable');
+        return [{ id: 101, name: 'New CT', alias: 'New CT', type: 10 }];
+      });
+
+      await expect(resource.create({ name: 'New CT', elements: TITLE_ELEMENT }, NO_WAIT)).rejects.toThrow('names unavailable');
+      await resource.create({ name: 'New CT', elements: TITLE_ELEMENT }, NO_WAIT);
+
+      expect(callsTo('GET', NAMES_PATH)).toHaveLength(2);
+      expect(sentBody('POST', CREATE_PATH).name).toBe('New CT (1)');
+    });
+  });
+
+  describe('layouts', () => {
+    it('get() throws when the instance has no Content Layout system content type', async () => {
+      serve({
+        [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType(),
+        [`GET /layout/contenttype/${CONTENT_TYPE_ID}/en`]: () => [{ id: 100, name: 'text/html', lastModified: 0 }],
+        'GET /layout/100/en': () => ({ id: 100, name: 'text/html', lastModified: 0, elements: {} }),
+        'GET /contenttype/?excludeElements=true': () => [{ id: 2, name: 'Content Layout', type: 10 }],
+      });
+      const ct = await resource.get(CONTENT_TYPE_ID);
+
+      await expect(ct.layouts.get('text/html')).rejects.toThrow('Could not find "Content Layout" system content type');
+    });
+  });
+
+  describe('validation rules', () => {
+    it('skips length validation and keeps the empty rule set when the rules endpoint returns an empty body', async () => {
+      request.mockResolvedValue(undefined);
+      const rules = new ValidationRules(http);
+
+      await expect(rules.assertContentTypeName('n'.repeat(1000))).resolves.toBeUndefined();
+      await rules.assertContentTypeName('Another name');
+
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+  });
+});
