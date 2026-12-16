@@ -71,6 +71,10 @@ describe('parseRetryAfter', () => {
     expect(parseRetryAfter('120')).toBe(120_000);
     expect(parseRetryAfter('0')).toBe(0);
   });
+  it('caps a delta-seconds value too large for a number at the largest safe integer', () => {
+    const OVERFLOWING_SECONDS = '9'.repeat(309);
+    expect(parseRetryAfter(OVERFLOWING_SECONDS)).toBe(Number.MAX_SAFE_INTEGER);
+  });
 
   it('parses an HTTP-date relative to now', () => {
     const now = Date.parse('2026-10-22T07:28:00Z');

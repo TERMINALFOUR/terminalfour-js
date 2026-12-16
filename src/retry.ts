@@ -58,7 +58,9 @@ export function computeBackoff(
  * Supports both forms defined by the HTTP spec: delta-seconds (e.g. `"120"`)
  * and an HTTP-date (e.g. `"Wed, 21 Oct 2026 07:28:00 GMT"`), the latter computed
  * relative to `now`. A date in the past yields `0`. Never returns a negative
- * value.
+ * value, and caps delta-seconds too large for a number at
+ * `Number.MAX_SAFE_INTEGER` rather than returning `Infinity`. The caller
+ * clamps the wait to `maxDelayMs` either way.
  *
  * `now` is injectable for deterministic tests; it defaults to `Date.now()`.
  */
@@ -68,7 +70,7 @@ export function parseRetryAfter(value: string | null | undefined, now: number = 
   if (trimmed === '') return undefined;
 
   if (/^\d+$/.test(trimmed)) {
-    return Number(trimmed) * 1000;
+    return Math.min(Number(trimmed) * 1000, Number.MAX_SAFE_INTEGER);
   }
 
   const dateMs = Date.parse(trimmed);
