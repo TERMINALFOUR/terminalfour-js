@@ -284,6 +284,29 @@ function isSameList(left: ContentTypeConditional[], right: ContentTypeConditiona
   return left.length === right.length && left.every((conditional, index) => conditional === right[index]);
 }
 
+/** The element every content type starts with. It becomes the filename field when the filename field is removed. */
+const NAME_ELEMENT = 'Name';
+
+/** The element ID behind a field, or `undefined` for a field built without one. */
+function elementIdOf(field: ContentTypeFieldDef): number | undefined {
+  return (field as unknown as { _elementId?: number })._elementId;
+}
+
+/**
+ * Returns `field` when it can be the filename field, and throws when it has only the temporary
+ * ID of a field that isn't stored yet. Terminalfour replaces the temporary IDs of new elements
+ * but stores the filename element ID as sent, so it would point at no element.
+ */
+function assertStoredFilenameField(field: ContentTypeFieldDef): ContentTypeFieldDef {
+  const elementId = elementIdOf(field);
+  if (elementId === undefined || elementId >= 0) return field;
+  throw new Error(
+    `Cannot make "${field.name}" the filename field until it is saved. ` +
+    'Save the content type first (after a save with { wait: false }, read it again with contentTypes.get()), ' +
+    'then set useAsFilename: true on it.',
+  );
+}
+
 /** Returns the friendly name of a raw element (alias wins, decoded). */
 function rawElementName(el: ApiContentTypeElement): string {
   return decodeHtmlEntities(el.alias || el.name);
@@ -1281,6 +1304,8 @@ export class ContentType implements ContentTypeData {
    * - Removing or renaming an element of a system content type throws before anything is sent.
    * - A field `editor` of `null` removes the element's HTML editor configuration.
    * - When several fields are marked `useAsFilename`, the last one wins and the others are cleared.
+   * - The filename field can be moved to another field but not unmarked, as in the Terminalfour UI.
+   *   Removing it makes the `Name` field the filename field unless another field is marked.
    * - After the PUT, all caches are invalidated because cached definitions and type maps are now stale.
    *   The settle wait runs after that, so it reads fresh data.
    */
@@ -1288,6 +1313,7 @@ export class ContentType implements ContentTypeData {
     assertRequired(this.name, 'Content type name');
     assertGroupsValid(this.primaryGroup, this.sharedGroups);
     assertFieldOptionsMatchFieldTypes(this.fields);
+    const filenameField = this._filenameFieldToSave();
     await this._validationRules.assertContentType(this, Object.values(this.fields));
 
     const settlePredicate = this._buildSettlePredicate();
@@ -1373,15 +1399,13 @@ export class ContentType implements ContentTypeData {
       updated.conditionals = conditionalsWrite.raw;
     }
 
-    const filenameFields = Object.values(this.fields).filter((f) => f.useAsFilename);
-    if (filenameFields.length > 0) {
-      const chosen = filenameFields[filenameFields.length - 1];
-      const elementId = (chosen as unknown as { _elementId?: number })._elementId;
+    if (filenameField) {
+      const elementId = elementIdOf(filenameField);
       if (elementId !== undefined) {
         updated.elementIdforFilename = elementId;
       }
       for (const f of Object.values(this.fields)) {
-        f.useAsFilename = f === chosen;
+        f.useAsFilename = f === filenameField;
       }
     }
 
@@ -1415,6 +1439,37 @@ export class ContentType implements ContentTypeData {
     if (settled) this._adoptStoredElementIds(settled, storedElementIdsBeforeSave, retiredUnconfirmedNames);
   }
 
+  /**
+   * The field to save as the filename field, or `undefined` to send the stored filename element
+   * unchanged. Follows the UI's single-choice control and runs before any request:
+   * - A field marked `useAsFilename` becomes the filename field; the last marked one wins. It must
+   *   already be stored.
+   * - The stored filename field can't be unmarked without marking another field.
+   * - When the stored filename field is removed, the `Name` field takes over.
+   * - A content type with no filename field (stored as `0`) keeps none.
+   */
+  private _filenameFieldToSave(): ContentTypeFieldDef | undefined {
+    const fields = Object.values(this.fields);
+    const marked = fields.filter((field) => field.useAsFilename);
+    if (marked.length > 0) return assertStoredFilenameField(marked[marked.length - 1]);
+    const storedId = this._rawData.elementIdforFilename;
+    if (storedId === undefined) return undefined;
+    const stored = fields.find((field) => elementIdOf(field) === storedId);
+    if (stored) {
+      throw new Error(
+        `"${stored.name}" is the filename field and can't be unmarked. ` +
+        'Set useAsFilename: true on another Plain Text field to move it.',
+      );
+    }
+    const removedName = this._removedElementNames.get(storedId);
+    if (removedName === undefined) return undefined;
+    const nameField = this.fields[NAME_ELEMENT];
+    if (nameField) return nameField;
+    throw new Error(
+      `Cannot remove "${removedName}": it is the filename field and this content type has no Name field to take over. ` +
+      'Set useAsFilename: true on another Plain Text field in the same save.',
+    );
+  }
   /**
    * The names of elements removed in this save that an earlier write sent and whose stored ID was
    * never confirmed. A draft discarded before its first write was never sent, so it can't match.

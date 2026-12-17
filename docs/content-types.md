@@ -54,7 +54,7 @@ Each entry in `news.fields` can include:
 | `shown` | Whether the field is shown |
 | `listId` | List ID; `0` for non-list fields |
 | `listName` | Resolved list name when `listId > 0`; otherwise `''` |
-| `useAsFilename` | Whether the field supplies the filename |
+| `useAsFilename` | Whether the field is the filename field (see [Filename field](#filename-field)) |
 | `config` | Repeater settings, including `contentTypeName`, `minRepeats`, and `maxRepeats` |
 | `editor` | HTML editor, such as `'TinyMCE'` or `'Standard Textarea'` |
 
@@ -306,6 +306,24 @@ await contentType.save();
 
 Set an HTML field's `editor` to `null` when you want to use the instance default.
 The same type rules apply as for `updateFields`: `editor` is only valid on HTML fields, `useAsFilename` only on Plain Text fields, and `minRepeats` / `maxRepeats` only on Repeater fields. `save()` throws an error naming the field, and nothing is sent to T4.
+
+### Filename field
+
+A content type has at most one filename field: a Plain Text field whose value Terminalfour uses for the filenames of fulltext pages. When no field is the filename field, Terminalfour uses the content ID instead. `contentTypes.create()` makes `Name` the filename field unless you set `useAsFilename: true` on another element.
+
+As in the Terminalfour UI, you can move the filename field to another field, but you can't unmark it:
+
+```typescript
+await t4.contentTypes.update(44, { updateFields: [{ name: 'Slug', useAsFilename: true }] });   // Slug is now the filename field
+await t4.contentTypes.update(44, { updateFields: [{ name: 'Slug', useAsFilename: false }] });  // throws
+```
+
+- Marking a field unmarks the previous filename field. If one save marks several fields, the last one wins.
+- `useAsFilename: false` on the filename field throws unless the same save marks another field.
+- Removing the filename field makes `Name` the filename field, unless the same save marks another field. On a content type without a `Name` field, removing it throws unless another field is marked.
+- A field you've just added can't be the filename field until the content type is saved. Save it first, then mark the field. After a save with `{ wait: false }`, read the content type again with `contentTypes.get()` before marking it.
+
+When one of these throws, nothing is sent to Terminalfour.
 
 ## Waiting for writes to be readable
 
