@@ -420,7 +420,7 @@ describe('HttpClient', () => {
   });
 });
 
-describe('HttpClient retry (issue #40)', () => {
+describe('HttpClient retry', () => {
   const baseUrl = 'https://api.example.com';
   const apiToken = 'tok';
 
@@ -456,6 +456,9 @@ describe('HttpClient retry (issue #40)', () => {
     }
   };
   const fetchCalls = () => (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length;
+  const INITIAL_ATTEMPT = 1;
+  const ONE_RETRY = 1;
+  const MAX_RETRIES = 2;
 
   it('retries a GET on 503 and succeeds on the second attempt', async () => {
     const client = new HttpClient(baseUrl, apiToken, undefined, undefined, undefined, hooks);
@@ -463,7 +466,7 @@ describe('HttpClient retry (issue #40)', () => {
 
     const result = await client.request<{ hi: number }>({ method: 'GET', path: '/x' });
     expect(result).toEqual({ hi: 1 });
-    expect(fetchCalls()).toBe(2);
+    expect(fetchCalls()).toBe(INITIAL_ATTEMPT + ONE_RETRY);
   });
 
   it('retries each configured transient status (429/502/503/504)', async () => {
@@ -473,7 +476,7 @@ describe('HttpClient retry (issue #40)', () => {
       const client = new HttpClient(baseUrl, apiToken, undefined, undefined, undefined, hooks);
       queueFetch([{ value: errResponse(status) }, { value: okResponse() }]);
       await client.request({ method: 'GET', path: '/x' });
-      expect(fetchCalls()).toBe(2);
+      expect(fetchCalls()).toBe(INITIAL_ATTEMPT + ONE_RETRY);
     }
   });
 
@@ -481,43 +484,43 @@ describe('HttpClient retry (issue #40)', () => {
     const client = new HttpClient(baseUrl, apiToken, undefined, undefined, undefined, hooks);
     queueFetch([{ reject: new Error('ECONNRESET') }, { value: okResponse() }]);
     await client.request({ method: 'GET', path: '/x' });
-    expect(fetchCalls()).toBe(2);
+    expect(fetchCalls()).toBe(INITIAL_ATTEMPT + ONE_RETRY);
   });
 
   it('gives up after maxRetries and throws the last error', async () => {
-    const client = new HttpClient(baseUrl, apiToken, undefined, undefined, { maxRetries: 2 }, hooks);
-    queueFetch([{ value: errResponse(503) }, { value: errResponse(503) }, { value: errResponse(503) }]);
+    const client = new HttpClient(baseUrl, apiToken, undefined, undefined, { maxRetries: MAX_RETRIES }, hooks);
+    queueFetch(Array.from({ length: INITIAL_ATTEMPT + MAX_RETRIES }, () => ({ value: errResponse(503) })));
 
     await expect(client.request({ method: 'GET', path: '/x' })).rejects.toMatchObject({ statusCode: 503 });
-    expect(fetchCalls()).toBe(3);
+    expect(fetchCalls()).toBe(INITIAL_ATTEMPT + MAX_RETRIES);
   });
 
   it('does not retry a non-transient status (500)', async () => {
     const client = new HttpClient(baseUrl, apiToken, undefined, undefined, undefined, hooks);
     queueFetch([{ value: errResponse(500) }]);
     await expect(client.request({ method: 'GET', path: '/x' })).rejects.toMatchObject({ statusCode: 500 });
-    expect(fetchCalls()).toBe(1);
+    expect(fetchCalls()).toBe(INITIAL_ATTEMPT);
   });
 
   it('does not retry a non-GET method even on 503', async () => {
     const client = new HttpClient(baseUrl, apiToken, undefined, undefined, undefined, hooks);
     queueFetch([{ value: errResponse(503) }]);
     await expect(client.request({ method: 'POST', path: '/x', body: {} })).rejects.toMatchObject({ statusCode: 503 });
-    expect(fetchCalls()).toBe(1);
+    expect(fetchCalls()).toBe(INITIAL_ATTEMPT);
   });
 
   it('does not retry when disabled via retry: false', async () => {
     const client = new HttpClient(baseUrl, apiToken, undefined, undefined, false, hooks);
     queueFetch([{ value: errResponse(503) }]);
     await expect(client.request({ method: 'GET', path: '/x' })).rejects.toMatchObject({ statusCode: 503 });
-    expect(fetchCalls()).toBe(1);
+    expect(fetchCalls()).toBe(INITIAL_ATTEMPT);
   });
 
   it('does not retry a body-read failure (ambiguous: server may have acted)', async () => {
     const client = new HttpClient(baseUrl, apiToken, undefined, undefined, undefined, hooks);
     queueFetch([{ value: { ok: true, status: 200, text: () => Promise.reject(new Error('stream dropped')) } }]);
     await expect(client.request({ method: 'GET', path: '/x' })).rejects.toMatchObject({ bodyReadFailed: true });
-    expect(fetchCalls()).toBe(1);
+    expect(fetchCalls()).toBe(INITIAL_ATTEMPT);
   });
 
   it('honours Retry-After: uses it as the delay, overriding computed backoff', async () => {

@@ -22,11 +22,27 @@ export const ELEMENT_TYPES = [
   { id: 19, name: 'Repeater', listType: false },
 ];
 
+/** The id of the element type with this name in {@link ELEMENT_TYPES}. Throws for a name that isn't there. */
+export function elementTypeId(name: string): number {
+  const elementType = ELEMENT_TYPES.find((type) => type.name === name);
+  if (!elementType) {
+    throw new Error(`ELEMENT_TYPES has no element type named "${name}"`);
+  }
+  return elementType.id;
+}
+
 /** Standard HTML editor definitions matching the T4 API GET /htmlEditor response */
 export const HTML_EDITORS = [
   { id: 2, name: 'Standard Textarea', minimumAccessLevel: 2 },
   { id: 5, name: 'TinyMCE', minimumAccessLevel: 2 },
 ];
+
+/**
+ * The numeric status codes Terminalfour expects on the wire. Kept separate from
+ * `STATUS_CODES` in `src/utils.ts` so a wrong value there fails the tests instead
+ * of moving the expectation with it.
+ */
+export const WIRE_STATUS = { approved: 0, pending: 1, inactive: 2, draft: 3 } as const;
 
 /** A request captured from a mocked `HttpClient.request`. */
 export type RecordedCall = { method: string; path: string; body?: Record<string, unknown> };
