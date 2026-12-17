@@ -615,7 +615,21 @@ export class ContentItem {
   name: string;
   readonly contentTypeID: number;
   readonly language: string;
-  readonly version: number;
+  /**
+   * The `major.minor` version string, e.g. `'1.0'` or `'2.2'`. Kept as a string because
+   * the minor part is a counter (`'1.10'` follows `'1.9'`). `null` when the content has
+   * no version in this language.
+   */
+  readonly version: string | null;
+  /**
+   * `false` when the content has no version in this language yet. Terminalfour then
+   * returns a stand-in with an empty name and `'draft'` status. Fill it in and call
+   * `save()` to create the version in this language; the other languages stay
+   * unchanged. Worked out from `version` on every read, so it always matches
+   * `version !== null`. An own enumerable accessor, so spreads and `JSON.stringify()`
+   * keep it.
+   */
+  declare readonly existsInLanguage: boolean;
   readonly lastModified: Date | null;
   /**
    * Content owner's user ID. Written back by `save()`; assign a new ID to
@@ -690,7 +704,8 @@ export class ContentItem {
     this.contentTypeID = data.contentTypeID;
     this.language = data.language;
     this._status = mapStatus(data.status);
-    this.version = data.version;
+    this.version = data.version ?? null;
+    Object.defineProperty(this, 'existsInLanguage', { enumerable: true, get: () => this.version !== null });
     this.lastModified = data.lastModified ? new Date(data.lastModified) : null;
     this._publishDate = data.publishDate ? new Date(data.publishDate) : null;
     this._expiryDate = data.expiryDate ? new Date(data.expiryDate) : null;
@@ -803,7 +818,7 @@ export class ContentItem {
         this._httpClient,
         this._sectionId,
         this.id,
-        String(data.version),
+        data.version,
       )
       : { fields: {}, keyMap: buildKeyMap(data.elements ?? {}, this._templateElements) };
     this._keyMap = completeKeyMap(parsed.keyMap, this._templateElements);
@@ -942,7 +957,7 @@ export class ContentItem {
     (this as { language: string }).language = response.language;
     this._status = mapStatus(response.status);
     this._statusDirty = false;
-    (this as { version: number }).version = response.version;
+    (this as { version: string | null }).version = response.version ?? null;
     (this as { lastModified: Date | null }).lastModified = response.lastModified ? new Date(response.lastModified) : null;
     this._publishDate = response.publishDate ? new Date(response.publishDate) : null;
     this._expiryDate = response.expiryDate ? new Date(response.expiryDate) : null;
@@ -960,7 +975,7 @@ export class ContentItem {
       this._httpClient,
       this._sectionId,
       response.id,
-      String(response.version),
+      response.version,
     );
     this._keyMap = completeKeyMap(parsed.keyMap, this._templateElements);
     this._dirtyFields = new Set();

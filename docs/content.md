@@ -21,7 +21,14 @@ Content operations are scoped to a section through `t4.section(id).content`.
 const items = await t4.section(482).content.list();
 ```
 
-Each summary contains `id`, `name`, `status`, `contentTypeID`, `version`, `lastModified`, `publishDate`, `expiryDate`, `reviewDate`, and `archiveSection`. Summaries do not contain `fields`; call `content.get(id)` to retrieve a full item with resolved fields.
+Each summary contains `id`, `name`, `status`, `contentTypeID`, `version`, `existsInLanguage`, `lastModified`, `publishDate`, `expiryDate`, `reviewDate`, and `archiveSection`. Summaries do not contain `fields`; call `content.get(id)` to retrieve a full item with resolved fields.
+
+A listing in another language includes every item in the section, translated or not. Items with no version in that language have `existsInLanguage: false`, an empty name, `'draft'` status and a `version` of `null`, the same as `get()` returns for them:
+
+```typescript
+const items = await t4.section(482).content.list({ language: 'es' });
+const untranslated = items.filter((item) => !item.existsInLanguage);
+```
 
 `list()` returns a `ContentList` — an array of content items that also carries `setOrder()` and `reorder()` for changing the display order of content in the section (see [Reorder content](#reorder-content)). It behaves like a normal array everywhere else (`.map()`, `.length`, indexing, `for…of`).
 
@@ -44,7 +51,8 @@ console.log(item.publishDate); // Date object or null
 | `contentTypeID` | `number` | no | Content type ID |
 | `language` | `string` | no | Language code |
 | `status` | `string` | yes | `'approved'`, `'pending'`, `'draft'`, or `'inactive'` |
-| `version` | `number` | no | Version number |
+| `version` | `string \| null` | no | Version, such as `'1.0'` or `'2.2'`. The part after the dot is a count, so `'1.10'` is a later version than `'1.9'`. Don't compare versions as numbers or as plain strings. `null` when the content has no version in the requested language |
+| `existsInLanguage` | `boolean` | no | `false` when the content has no version in the requested language yet. See [Translate an item](#translate-an-item) |
 | `lastModified` | `Date \| null` | no | Last modification date |
 | `publishDate` | `Date \| null` | yes | Publish date. Assign a `Date`, a timestamp (ms), a date string, or `null` to clear |
 | `expiryDate` | `Date \| null` | yes | Expiry date. Accepts the same values as `publishDate` |
@@ -194,6 +202,24 @@ await deck.save();
 ```
 
 Each repeater item's sub-fields are resolved into the API's element format automatically, so the mutable `get()` → modify → `save()` path and `content.update()` produce identical results.
+
+### Translate an item
+
+`get()` with a language the item has no version in returns a stand-in instead of throwing. The stand-in has `existsInLanguage: false`, an empty name, `'draft'` status and empty fields. Fill it in and save it to create the version in that language, as you would in the Terminalfour editor. The item's other languages stay unchanged:
+
+```typescript
+const item = await t4.section(482).content.get(9132, { language: 'es' });
+
+if (!item.existsInLanguage) {
+  item.name = 'Título';
+  item.fields['Title'] = 'Hola';
+  await item.save(); // creates the Spanish version, status 'pending'
+}
+
+item.existsInLanguage; // true
+```
+
+`content.update(9132, { name: 'Título', fields: { Title: 'Hola' } }, { language: 'es' })` creates the version the same way.
 
 ## Reorder content
 

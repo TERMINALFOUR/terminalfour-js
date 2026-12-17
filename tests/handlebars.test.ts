@@ -3,7 +3,7 @@ import { Handlebars, HandlebarsItem, HandlebarsContentResource } from '../src/ha
 import { HttpClient } from '../src/http-client.js';
 import { ContentDTO } from '../src/types.js';
 import { invalidateAllCaches } from '../src/utils.js';
-import { RecordedCall, nth, fetchesOf, delay } from './helpers.js';
+import { RecordedCall, nth, fetchesOf, delay, WIRE_STATUS } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -59,7 +59,7 @@ const helperDTO: ContentDTO = {
     'Name#1:1': 'formatDate',
     'Function Code#5:3': 'module.exports = function(date) { return date; }',
   },
-  version: 1,
+  version: '1.0',
   owner: { id: 0, type: 'USER' },
   channels: [1],
   lastModified: 1700000000000,
@@ -75,7 +75,7 @@ const partialDTO: ContentDTO = {
     'Name#1:1': 'header',
     'Code#6:3': '<header><h1>{{title}}</h1></header>',
   },
-  version: 1,
+  version: '1.0',
   owner: { id: 0, type: 'USER' },
   channels: [1],
   lastModified: 1700000001000,
@@ -98,7 +98,7 @@ function setupMocks(http: HttpClient) {
     if (opts.method === 'POST' && opts.path === `/content/${HELPERS_SECTION_ID}/en`) return helperDTO;
     if (opts.method === 'POST' && opts.path === `/content/${HELPERS_SECTION_ID}/100/en`) {
       const body = opts.body as Record<string, unknown>;
-      return { ...helperDTO, name: body.name, elements: body.elements, version: 2, lastModified: 1700000002000 };
+      return { ...helperDTO, name: body.name, elements: body.elements, version: '2.0', lastModified: 1700000002000 };
     }
 
     if (opts.method === 'GET' && opts.path.includes(`/hierarchy/${PARTIALS_SECTION_ID}/en/contents`)) {
@@ -108,7 +108,7 @@ function setupMocks(http: HttpClient) {
     if (opts.method === 'POST' && opts.path === `/content/${PARTIALS_SECTION_ID}/en`) return partialDTO;
     if (opts.method === 'POST' && opts.path === `/content/${PARTIALS_SECTION_ID}/200/en`) {
       const body = opts.body as Record<string, unknown>;
-      return { ...partialDTO, name: body.name, elements: body.elements, version: 2, lastModified: 1700000003000 };
+      return { ...partialDTO, name: body.name, elements: body.elements, version: '2.0', lastModified: 1700000003000 };
     }
 
     if (opts.method === 'DELETE') return undefined;
@@ -212,7 +212,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (createCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(0);
+        expect(body.status).toBe(WIRE_STATUS.approved);
         expect(body.canPublishNow).toBe(true);
         expect(body.canSaveAndApprove).toBe(true);
       });
@@ -285,7 +285,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (saveCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(0);
+        expect(body.status).toBe(WIRE_STATUS.approved);
       });
 
       it('accepts a name string to resolve the item', async () => {
@@ -455,7 +455,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (createCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(0);
+        expect(body.status).toBe(WIRE_STATUS.approved);
       });
 
       it('resolves element keys from the partials template', async () => {
@@ -499,7 +499,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (saveCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(0);
+        expect(body.status).toBe(WIRE_STATUS.approved);
       });
 
       it('accepts a name string to resolve the item', async () => {
@@ -612,7 +612,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (saveCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(0);
+        expect(body.status).toBe(WIRE_STATUS.approved);
         expect(body.name).toBe('updatedName');
         expect((body.elements as Record<string, unknown>)['Function Code#5:3']).toBe('updated code');
         expect((body.elements as Record<string, unknown>)['Name#1:1']).toBe('updatedName');
@@ -659,7 +659,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (saveCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(0);
+        expect(body.status).toBe(WIRE_STATUS.approved);
         expect((body.elements as Record<string, unknown>)['Code#6:3']).toBe('<header>updated</header>');
         expect((body.elements as Record<string, unknown>)['Name#1:1']).toBe('updatedHeader');
       });
