@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ContentResource } from '../src/resources/content-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { ContentDTO } from '../src/types.js';
-import { ELEMENT_TYPES, RequestMock } from './helpers.js';
-import { cacheSectionMirrorStatus, STATUS_CODES } from '../src/utils.js';
+import { ELEMENT_TYPES, RequestMock, WIRE_STATUS } from './helpers.js';
+import { cacheSectionMirrorStatus } from '../src/utils.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -138,7 +138,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (createCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(3);
+      expect(body.status).toBe(WIRE_STATUS.draft);
     });
 
     it('maps status pending → 1', async () => {
@@ -151,7 +151,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (createCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(1);
+      expect(body.status).toBe(WIRE_STATUS.pending);
     });
 
     it('maps status approved → 0', async () => {
@@ -164,7 +164,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (createCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(0);
+      expect(body.status).toBe(WIRE_STATUS.approved);
     });
 
     it('maps status inactive → 2', async () => {
@@ -177,7 +177,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (createCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(2);
+      expect(body.status).toBe(WIRE_STATUS.inactive);
     });
 
     it('defaults to pending (status 1) when no status provided', async () => {
@@ -190,7 +190,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (createCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(1);
+      expect(body.status).toBe(WIRE_STATUS.pending);
     });
 
     it('sends full body with channels, owner, excludedMirrorSectionIds', async () => {
@@ -408,7 +408,7 @@ describe('ContentResource', () => {
       contentTypeID: createdDTO.contentTypeID,
       name: '',
       language: 'es',
-      status: STATUS_CODES.draft,
+      status: WIRE_STATUS.draft,
       elements: { 'Name#1:1': '', 'Title#2:1': '', 'Select Box#10:7': '' },
       owner: { id: 0, type: 'USER' },
       channels: [1, 3],
@@ -682,7 +682,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (postCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(0);
+      expect(body.status).toBe(WIRE_STATUS.approved);
     });
 
     it('defaults to pending (status 1) when no status provided', async () => {
@@ -695,7 +695,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (postCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(1);
+      expect(body.status).toBe(WIRE_STATUS.pending);
     });
 
     it('defaults to pending even when existing content is approved', async () => {
@@ -719,7 +719,7 @@ describe('ContentResource', () => {
         },
       );
       const body = (postCall![0] as { body: { status: number } }).body;
-      expect(body.status).toBe(1);
+      expect(body.status).toBe(WIRE_STATUS.pending);
     });
 
     it('resolves list values in updated fields', async () => {
