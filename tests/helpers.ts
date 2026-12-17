@@ -37,6 +37,13 @@ export const HTML_EDITORS = [
   { id: 5, name: 'TinyMCE', minimumAccessLevel: 2 },
 ];
 
+/**
+ * The numeric status codes Terminalfour expects on the wire. Kept separate from
+ * `STATUS_CODES` in `src/utils.ts` so a wrong value there fails the tests instead
+ * of moving the expectation with it.
+ */
+export const WIRE_STATUS = { approved: 0, pending: 1, inactive: 2, draft: 3 } as const;
+
 /** A request captured from a mocked `HttpClient.request`. */
 export type RecordedCall = { method: string; path: string; body?: Record<string, unknown> };
 /** A mocked `HttpClient.request` with a call signature, so its current implementation can be read back and called. */

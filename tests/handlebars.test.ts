@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Handlebars, HandlebarsItem, HandlebarsContentResource } from '../src/handlebars.js';
 import { HttpClient } from '../src/http-client.js';
 import { ContentDTO } from '../src/types.js';
-import { invalidateAllCaches, STATUS_CODES } from '../src/utils.js';
-import { RecordedCall, nth, fetchesOf, delay } from './helpers.js';
+import { invalidateAllCaches } from '../src/utils.js';
+import { RecordedCall, nth, fetchesOf, delay, WIRE_STATUS } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -212,7 +212,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (createCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(STATUS_CODES.approved);
+        expect(body.status).toBe(WIRE_STATUS.approved);
         expect(body.canPublishNow).toBe(true);
         expect(body.canSaveAndApprove).toBe(true);
       });
@@ -285,7 +285,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (saveCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(STATUS_CODES.approved);
+        expect(body.status).toBe(WIRE_STATUS.approved);
       });
 
       it('accepts a name string to resolve the item', async () => {
@@ -455,7 +455,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (createCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(STATUS_CODES.approved);
+        expect(body.status).toBe(WIRE_STATUS.approved);
       });
 
       it('resolves element keys from the partials template', async () => {
@@ -499,7 +499,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (saveCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(STATUS_CODES.approved);
+        expect(body.status).toBe(WIRE_STATUS.approved);
       });
 
       it('accepts a name string to resolve the item', async () => {
@@ -612,7 +612,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (saveCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(STATUS_CODES.approved);
+        expect(body.status).toBe(WIRE_STATUS.approved);
         expect(body.name).toBe('updatedName');
         expect((body.elements as Record<string, unknown>)['Function Code#5:3']).toBe('updated code');
         expect((body.elements as Record<string, unknown>)['Name#1:1']).toBe('updatedName');
@@ -659,7 +659,7 @@ describe('Handlebars', () => {
           },
         );
         const body = (saveCall![0] as { body: Record<string, unknown> }).body;
-        expect(body.status).toBe(STATUS_CODES.approved);
+        expect(body.status).toBe(WIRE_STATUS.approved);
         expect((body.elements as Record<string, unknown>)['Code#6:3']).toBe('<header>updated</header>');
         expect((body.elements as Record<string, unknown>)['Name#1:1']).toBe('updatedHeader');
       });
