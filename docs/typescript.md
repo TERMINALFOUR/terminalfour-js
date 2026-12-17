@@ -28,6 +28,8 @@ import {
   NavigationObject,
   Channel,
   ChannelResource,
+  Language,
+  LanguageResource,
   Handlebars,
   HandlebarsItem,
   HandlebarsContentResource,
@@ -117,6 +119,10 @@ import type {
   CreateMicrositeData,
   UpdateChannelData,
   Microsite,
+  // Languages
+  LanguageData,
+  CreateLanguageData,
+  UpdateLanguageData,
 
   // Lists
   ListSummary,

@@ -51,7 +51,7 @@ A page layout the instance doesn't recognise reads as `unknown (<id>)`. A channe
 
 ## Create a channel
 
-A channel publishes an existing section, so create the section first. Languages are given as codes and the page layout by name.
+A channel publishes an existing section, so create the section first. Languages are given as codes (list them with [`t4.languages.list()`](./languages.md)) and the page layout by name.
 
 ```typescript
 const channel = await t4.channels.create({

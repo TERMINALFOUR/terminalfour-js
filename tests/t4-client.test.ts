@@ -5,6 +5,7 @@ import { MediaCategoryRef } from '../src/media-category-ref.js';
 import { ContentTypeResource } from '../src/resources/content-type-resource.js';
 import { MediaResource } from '../src/resources/media-resource.js';
 import { ChannelResource } from '../src/resources/channel-resource.js';
+import { LanguageResource } from '../src/resources/language-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { ELEMENT_TYPES } from './helpers.js';
 
@@ -100,6 +101,10 @@ describe('T4Client', () => {
   it('channels is a ChannelResource', () => {
     const client = new T4Client(validConfig);
     expect(client.channels).toBeInstanceOf(ChannelResource);
+  });
+  it('languages is a LanguageResource', () => {
+    const client = new T4Client(validConfig);
+    expect(client.languages).toBeInstanceOf(LanguageResource);
   });
 
   it('mediaCategory() returns a MediaCategoryRef', () => {
