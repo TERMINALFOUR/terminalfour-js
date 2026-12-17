@@ -85,6 +85,16 @@ function mapFromListItem(raw: RawMediaTypeListItem): MediaTypeData {
   };
 }
 
+/**
+ * Throws unless the media type permits at least one file extension and has at
+ * least one layout. `create()` and `save()` (and so `update()`) share this rule,
+ * so a type can't be emptied after it is created.
+ */
+function assertHasExtensionsAndLayouts(data: { extensions?: string[]; layouts?: MediaTypeLayout[] }): void {
+  if (!data.extensions?.length) throw new Error('At least one file extension is required');
+  if (!data.layouts?.length) throw new Error('At least one layout is required');
+}
+
 function validateMediaType(data: { binary?: boolean; parseForTags?: boolean; layouts?: MediaTypeLayout[] }): void {
   if (data.binary && data.parseForTags) {
     throw new Error('parseForTags cannot be true when binary is true. Tag parsing is only applicable to non-binary (text) media types.');
@@ -127,9 +137,11 @@ export class MediaType implements MediaTypeData {
   /**
    * Persists current property values to the server via PUT.
    * When `defaultLayout` is set, the matching entry in `layouts` is marked as the default and all others are cleared.
+   * Throws before the PUT when the name is blank or there are no extensions or layouts, the same rules as `create()`.
    */
   async save(): Promise<void> {
     assertRequired(this.name, 'Media type name');
+    assertHasExtensionsAndLayouts(this);
 
     if (this.defaultLayout) {
       for (const layout of this.layouts) {
@@ -237,8 +249,7 @@ export class MediaTypeResource {
     defaultLayout?: string;
   }): Promise<MediaType> {
     if (!data.name?.trim()) throw new Error('Media type name is required');
-    if (!data.extensions?.length) throw new Error('At least one file extension is required');
-    if (!data.layouts?.length) throw new Error('At least one layout is required');
+    assertHasExtensionsAndLayouts(data);
 
     if (data.defaultLayout) {
       for (const layout of data.layouts) {
