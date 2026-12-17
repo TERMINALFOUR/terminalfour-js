@@ -38,7 +38,7 @@ const contentDTO: ContentDTO = {
     'Name#1:1': 'Test',
     'Radio#12:9': '1:1',
   },
-  version: 1,
+  version: '1.0',
   owner: { id: 0, type: 'USER' },
   channels: [1],
 };
@@ -48,6 +48,23 @@ const templateElements: TemplateElement[] = [
   { id: 2, name: 'Title', alias: 'Title', type: 1, sequence: 2, listId: 0 },
   { id: 12, name: 'Radio', alias: 'Radio', type: 9, sequence: 3, listId: 1 },
 ];
+
+/** A version whose minor part would be lost if it were read as a number (`1.10` → `1.1`). */
+const TENTH_MINOR_VERSION = '1.10';
+
+/** The DTO Terminalfour returns for content with no version in the requested language. */
+function withoutVersion(dto: ContentDTO): ContentDTO {
+  const copy = { ...dto };
+  delete copy.version;
+  return copy;
+}
+
+function savedContentBody(http: HttpClient): Record<string, unknown> {
+  const saveCall = (http.request as RequestMock).mock.calls.find(
+    ([opts]) => opts.method === 'POST' && opts.path.includes('/content/'),
+  );
+  return saveCall![0].body!;
+}
 
 describe('ContentItem', () => {
   let http: HttpClient;
@@ -74,7 +91,7 @@ describe('ContentItem', () => {
       expect(item.contentTypeID).toBe(44);
       expect(item.language).toBe('en');
       expect(item.status).toBe('pending');
-      expect(item.version).toBe(1);
+      expect(item.version).toBe('1.0');
       expect(item.archiveSection).toBeNull();
     });
 
@@ -82,6 +99,16 @@ describe('ContentItem', () => {
       const dto: ContentDTO = { ...contentDTO, archiveSection: 236 };
       const item = new ContentItem(dto, http, 10);
       expect(item.archiveSection).toBe(236);
+    });
+
+    it('keeps the version string exactly as Terminalfour returns it', () => {
+      const item = new ContentItem({ ...contentDTO, version: TENTH_MINOR_VERSION }, http, 10);
+      expect(item.version).toBe(TENTH_MINOR_VERSION);
+    });
+
+    it('sets version to null when the response has no version', () => {
+      const item = new ContentItem(withoutVersion(contentDTO), http, 10);
+      expect(item.version).toBeNull();
     });
   });
 
@@ -297,7 +324,7 @@ describe('ContentItem', () => {
       const updatedDTO: ContentDTO = {
         ...contentDTO,
         elements: { 'Title#2:1': 'Updated', 'Name#1:1': 'Test', 'Radio#12:9': '1:1' },
-        version: 2,
+        version: '2.0',
       };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
@@ -318,7 +345,7 @@ describe('ContentItem', () => {
     it('sends POST with full body and raw element keys', async () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
 
-      const updatedDTO: ContentDTO = { ...contentDTO, version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.save();
@@ -345,7 +372,7 @@ describe('ContentItem', () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
       item.name = 'Renamed Content';
 
-      const updatedDTO: ContentDTO = { ...contentDTO, name: 'Renamed Content', version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, name: 'Renamed Content', version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.save();
@@ -365,7 +392,7 @@ describe('ContentItem', () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
       item.status = 'approved';
 
-      const updatedDTO: ContentDTO = { ...contentDTO, status: 0, version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, status: 0, version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.save();
@@ -384,7 +411,7 @@ describe('ContentItem', () => {
       const approvedDTO: ContentDTO = { ...contentDTO, status: 0 };
       const item = await createContentItem(approvedDTO, http, 10, resolver, templateElements, typeRegistry);
 
-      const updatedDTO: ContentDTO = { ...contentDTO, version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.save();
@@ -405,7 +432,7 @@ describe('ContentItem', () => {
       const updatedDTO: ContentDTO = {
         ...contentDTO,
         name: 'Updated Name',
-        version: 2,
+        version: '2.0',
         status: 0,
       };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
@@ -413,14 +440,30 @@ describe('ContentItem', () => {
       await item.save();
 
       expect(item.name).toBe('Updated Name');
-      expect(item.version).toBe(2);
+      expect(item.version).toBe('2.0');
       expect(item.status).toBe('approved');
+    });
+
+    it('sends the version string back unchanged', async () => {
+      const item = await createContentItem({ ...contentDTO, version: TENTH_MINOR_VERSION }, http, 10, resolver, templateElements, typeRegistry);
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...contentDTO, version: '1.11' });
+      await item.save();
+      expect(savedContentBody(http).version).toBe(TENTH_MINOR_VERSION);
+      expect(item.version).toBe('1.11');
+    });
+
+    it('sends no version for content with no version in its language', async () => {
+      const item = await createContentItem(withoutVersion(contentDTO), http, 10, resolver, templateElements, typeRegistry);
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...contentDTO, version: '0.1' });
+      await item.save();
+      expect(savedContentBody(http).version).toBeUndefined();
+      expect(item.version).toBe('0.1');
     });
 
     it('preserves field order after save', async () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
 
-      const updatedDTO: ContentDTO = { ...contentDTO, version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.save();
@@ -433,7 +476,7 @@ describe('ContentItem', () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
       item.archiveSection = 236;
 
-      const updatedDTO: ContentDTO = { ...contentDTO, version: 2, archiveSection: 236 };
+      const updatedDTO: ContentDTO = { ...contentDTO, version: '2.0', archiveSection: 236 };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.save();
@@ -450,7 +493,7 @@ describe('ContentItem', () => {
       const dtoWithMultipleSections: ContentDTO = { ...contentDTO, sectionIDs: [10, 20, 30] };
       const item = await createContentItem(dtoWithMultipleSections, http, 10, resolver, templateElements, typeRegistry);
 
-      const updatedDTO: ContentDTO = { ...contentDTO, version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.save();
@@ -467,7 +510,7 @@ describe('ContentItem', () => {
       expect(item.fields.Radio).toBe('Large');
       item.fields.Radio = 'Small';
 
-      const updatedDTO: ContentDTO = { ...contentDTO, elements: { ...contentDTO.elements, 'Radio#12:9': '1:2' }, version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, elements: { ...contentDTO.elements, 'Radio#12:9': '1:2' }, version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.save();
@@ -486,7 +529,7 @@ describe('ContentItem', () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
       item.fields.Title = 'New Title';
 
-      const updatedDTO: ContentDTO = { ...contentDTO, elements: { ...contentDTO.elements, 'Title#2:1': 'New Title' }, version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, elements: { ...contentDTO.elements, 'Title#2:1': 'New Title' }, version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.save();
@@ -543,7 +586,7 @@ describe('ContentItem', () => {
           },
         ],
       },
-      version: 1,
+      version: '1.0',
       owner: { id: 0, type: 'USER' },
       channels: [1],
     };
@@ -573,7 +616,7 @@ describe('ContentItem', () => {
         { name: 'Slide 2', fields: { Heading: 'Second' } },
       ];
 
-      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...repeaterDTO, version: 2 });
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...repeaterDTO, version: '2.0' });
       await item.save();
 
       const body = findSaveBody();
@@ -610,7 +653,7 @@ describe('ContentItem', () => {
 
       const item = await createContentItem(repeaterDTO, http, 10, resolver, repeaterTemplate, typeRegistry);
       item.fields.Slides = [{ name: 'Slide A', fields: { Heading: 'HA' } }];
-      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...repeaterDTO, version: 2 });
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...repeaterDTO, version: '2.0' });
       await item.save();
 
       const body = findSaveBody();
@@ -626,7 +669,7 @@ describe('ContentItem', () => {
     it('saves with approved status (code 0)', async () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
 
-      const updatedDTO: ContentDTO = { ...contentDTO, status: 0, version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, status: 0, version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.approve();
@@ -646,7 +689,7 @@ describe('ContentItem', () => {
       const item = await createContentItem(contentDTO, http, 10, resolver, templateElements, typeRegistry);
       expect(item.status).toBe('pending');
 
-      const updatedDTO: ContentDTO = { ...contentDTO, status: 0, version: 2 };
+      const updatedDTO: ContentDTO = { ...contentDTO, status: 0, version: '2.0' };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
       await item.approve();
@@ -669,7 +712,7 @@ describe('ContentItem', () => {
       const updatedDTO: ContentDTO = {
         ...contentDTO,
         status: 0,
-        version: 2,
+        version: '2.0',
         elements: { ...contentDTO.elements, 'Title#2:1': 'Updated Title' },
       };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
@@ -718,7 +761,7 @@ describe('ContentItem – additional coverage', () => {
     it('removes fields property when no template elements (list/summary view)', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Title#2:1': 'Hello' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Title#2:1': 'Hello' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const item = await createContentItem(dto, http, 10, resolver, null, typeRegistry);
       expect(item.fields).toBeUndefined();
@@ -728,7 +771,7 @@ describe('ContentItem – additional coverage', () => {
     it('includes status in JSON output for summary items', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 0, elements: {}, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const item = await createContentItem(dto, http, 10, resolver, null, typeRegistry);
       const json = JSON.parse(JSON.stringify(item));
@@ -743,7 +786,7 @@ describe('ContentItem – additional coverage', () => {
     it('skips list resolution (radio value stays as raw)', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Radio#12:9': '1:1' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Radio#12:9': '1:1' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 12, name: 'Radio', alias: 'Radio', type: 9, sequence: 1, listId: 1 },
@@ -757,7 +800,7 @@ describe('ContentItem – additional coverage', () => {
     it('"1:1, 2" (with space) → ["Large", "Small"]', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Check#5:6': '1:1, 2' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Check#5:6': '1:1, 2' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 5, name: 'Check', alias: 'Check', type: 6, sequence: 1, listId: 1 },
@@ -771,7 +814,7 @@ describe('ContentItem – additional coverage', () => {
     it('"1:1;1:2" → ["Large", "Small"]', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Multi#6:15': '1:1;1:2' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Multi#6:15': '1:1;1:2' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 6, name: 'Multi', alias: 'Multi', type: 15, sequence: 1, listId: 1 },
@@ -785,7 +828,7 @@ describe('ContentItem – additional coverage', () => {
     it('"75:311, 74:309" → ["Soccer", "Liverpool"]', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Cascade#7:10': '75:311, 74:309' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Cascade#7:10': '75:311, 74:309' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 7, name: 'Cascade', alias: 'Cascade', type: 10, sequence: 1, listId: 75 },
@@ -799,7 +842,7 @@ describe('ContentItem – additional coverage', () => {
     it('"1:1,Custom,1:1&&1:2" → { or: ["Large", "Custom", { and: ["Large", "Small"] }] }', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'KW#8:18': '1:1,Custom,1:1&&1:2' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'KW#8:18': '1:1,Custom,1:1&&1:2' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 8, name: 'KW', alias: 'KW', type: 18, sequence: 1, listId: 1 },
@@ -827,7 +870,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'Link#17:14': '<t4 sslink_id="1" type="sslink" />' },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 17, name: 'Link', alias: 'Link', type: 14, sequence: 1, listId: 0 },
@@ -856,7 +899,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'Link#17:14': '<t4 sslink_id="2" type="sslink" />' },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 17, name: 'Link', alias: 'Link', type: 14, sequence: 1, listId: 0 },
@@ -882,7 +925,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'Link#17:14': '<t4 sslink_id="99" type="sslink" />' },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 17, name: 'Link', alias: 'Link', type: 14, sequence: 1, listId: 0 },
@@ -909,7 +952,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'Body#3:3': '<p>These <t4 type="sslink" sslink_id="39"/> a range of subjects.</p>' },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 3, name: 'Body', alias: 'Body', type: 3, sequence: 1, listId: 0 },
@@ -939,7 +982,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'Body#3:3': '<p>See <t4 type="sslink" sslink_id="10"/> and <t4 sslink_id="20" type="sslink" /></p>' },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 3, name: 'Body', alias: 'Body', type: 3, sequence: 1, listId: 0 },
@@ -964,7 +1007,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'Body#3:3': '<p><t4 type="sslink" sslink_id="5"/></p>' },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 3, name: 'Body', alias: 'Body', type: 3, sequence: 1, listId: 0 },
@@ -984,7 +1027,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'Body#3:3': '<p>Just plain HTML</p>' },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 3, name: 'Body', alias: 'Body', type: 3, sequence: 1, listId: 0 },
@@ -1005,7 +1048,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'Body#3:3': '<p>Link: <t4 type="sslink" sslink_id="999"/></p>' },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 3, name: 'Body', alias: 'Body', type: 3, sequence: 1, listId: 0 },
@@ -1028,7 +1071,7 @@ describe('ContentItem – additional coverage', () => {
 
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Owner#18:16': '38' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Owner#18:16': '38' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 18, name: 'Owner', alias: 'Content Owner', type: 16, sequence: 1, listId: 0 },
@@ -1054,7 +1097,7 @@ describe('ContentItem – additional coverage', () => {
 
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Owner#18:16': '999' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Owner#18:16': '999' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 18, name: 'Owner', alias: 'Content Owner', type: 16, sequence: 1, listId: 0 },
@@ -1067,7 +1110,7 @@ describe('ContentItem – additional coverage', () => {
     it('returns raw value for zero/empty owner', async () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Owner#18:16': '0' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Owner#18:16': '0' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 18, name: 'Owner', alias: 'Content Owner', type: 16, sequence: 1, listId: 0 },
@@ -1098,7 +1141,7 @@ describe('ContentItem – additional coverage', () => {
 
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Groups#19:17': '41,34,40' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Groups#19:17': '41,34,40' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 19, name: 'Groups', alias: 'Group Select', type: 17, sequence: 1, listId: 0 },
@@ -1121,7 +1164,7 @@ describe('ContentItem – additional coverage', () => {
 
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Groups#19:17': '40' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Groups#19:17': '40' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 19, name: 'Groups', alias: 'Group Select', type: 17, sequence: 1, listId: 0 },
@@ -1165,7 +1208,7 @@ describe('ContentItem – additional coverage', () => {
         language: 'en',
         status: 1,
         elements: { 'Groups#19:17': '41' },
-        version: 1,
+        version: '1.0',
         owner: { id: 0, type: 'USER' },
         channels: [],
       };
@@ -1242,7 +1285,7 @@ describe('ContentItem – additional coverage', () => {
         'Cover#7:11': '10928',
         'Slides#5:19': [],
       },
-      version: 1,
+      version: '1.0',
       owner: { id: 0, type: 'USER' },
       channels: [1],
     };
@@ -1258,7 +1301,7 @@ describe('ContentItem – additional coverage', () => {
       item.fields.Published = null;
       item.fields.Hero = null;
       item.fields.Cover = null;
-      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...clearableDTO, version: 2 });
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...clearableDTO, version: '2.0' });
       await item.save();
       const { elements } = savedBody();
       expect(elements['Published#4:5']).toBeNull();
@@ -1278,7 +1321,7 @@ describe('ContentItem – additional coverage', () => {
       const template = clearableTemplate.map((el) => (el.name === 'Hero' ? { ...el, maxSize: SMALL_MAX_SIZE } : el));
       const item = await createContentItem(clearableDTO, http, 10, resolver, template, typeRegistry);
       item.fields.Hero = null;
-      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...clearableDTO, version: 2 });
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...clearableDTO, version: '2.0' });
       await item.save();
       expect(savedBody().elements['Hero#9:2']).toEqual({ existingFile: false, code: '' });
     });
@@ -1287,7 +1330,7 @@ describe('ContentItem – additional coverage', () => {
       const item = await createContentItem(clearableDTO, http, 10, resolver, clearableTemplate, typeRegistry);
       item.fields.Cover = undefined;
       item.fields.Published = null;
-      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...clearableDTO, version: 2 });
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...clearableDTO, version: '2.0' });
       await item.save();
       expect(savedBody().elements['Cover#7:11']).toBe('10928');
     });
@@ -1303,7 +1346,7 @@ describe('ContentItem – additional coverage', () => {
     it('fields remain unchanged when save rejects', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Title#2:1': 'Original' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Title#2:1': 'Original' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 2, name: 'Title', alias: 'Title', type: 1, sequence: 1, listId: 0 },
@@ -1320,7 +1363,7 @@ describe('ContentItem – additional coverage', () => {
     it('throws descriptive error when saving with an unknown field name', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Title#2:1': 'Hello' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Title#2:1': 'Hello' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 2, name: 'Title', alias: 'Title', type: 1, sequence: 1, listId: 0 },
@@ -1336,7 +1379,7 @@ describe('ContentItem – additional coverage', () => {
     it('throws when saving a field value that exceeds maxSize', async () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Title#2:1': 'Hello' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Title#2:1': 'Hello' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 2, name: 'Title', alias: 'Title', type: 1, sequence: 1, listId: 0, maxSize: 10 },
@@ -1368,7 +1411,7 @@ describe('ContentItem – additional coverage', () => {
       const updatedDTO: ContentDTO = {
         ...contentDTO,
         elements: { ...contentDTO.elements, 'Title#2:1': 'Wholesale Title' },
-        version: 2,
+        version: '2.0',
       };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
@@ -1393,7 +1436,7 @@ describe('ContentItem – additional coverage', () => {
       const updatedDTO: ContentDTO = {
         ...contentDTO,
         elements: { ...contentDTO.elements, 'Radio#12:9': '1:2' },
-        version: 2,
+        version: '2.0',
       };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
@@ -1418,7 +1461,7 @@ describe('ContentItem – additional coverage', () => {
       const updatedDTO: ContentDTO = {
         ...contentDTO,
         elements: { ...contentDTO.elements, 'Title#2:1': 'From wholesale', 'Radio#12:9': '1:2' },
-        version: 2,
+        version: '2.0',
       };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
@@ -1443,7 +1486,7 @@ describe('ContentItem – additional coverage', () => {
       const updatedDTO: ContentDTO = {
         ...contentDTO,
         elements: { ...contentDTO.elements, 'Title#2:1': 'Must Persist' },
-        version: 2,
+        version: '2.0',
       };
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(updatedDTO);
 
@@ -1466,7 +1509,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'File#8:4': { code: 'abc', preferredFilename: 'test.txt', fileSize: 512, existingFile: false } },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 8, name: 'File', alias: 'File', type: 4, sequence: 1, listId: 0 },
@@ -1479,7 +1522,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'Image#9:2': { code: 'abc', preferredFilename: 'photo.jpg', fileSize: 15360, existingFile: false } },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 9, name: 'Image', alias: 'Image', type: 2, sequence: 1, listId: 0 },
@@ -1492,7 +1535,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'File#8:4': { code: 'abc', preferredFilename: 'video.mp4', fileSize: 5242880, existingFile: false } },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 8, name: 'File', alias: 'File', type: 4, sequence: 1, listId: 0 },
@@ -1505,7 +1548,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 1, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'File#8:4': { code: '', preferredFilename: null, fileSize: 0, existingFile: false } },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 8, name: 'File', alias: 'File', type: 4, sequence: 1, listId: 0 },
@@ -1519,7 +1562,7 @@ describe('ContentItem – additional coverage', () => {
     it('adds downloadLink from download endpoint', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
-        if (opts.path === '/download/file/100/en/1/8') return {
+        if (opts.path === '/download/file/100/en/1.0/8') return {
           name: 'test.txt',
           fileLocation: 'https://example.com/download/file/abc/100/en/1.0/8',
         };
@@ -1529,7 +1572,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'File#8:4': { code: 'abc', preferredFilename: 'test.txt', fileSize: 1024, existingFile: false } },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 8, name: 'File', alias: 'File', type: 4, sequence: 1, listId: 0 },
@@ -1545,7 +1588,7 @@ describe('ContentItem – additional coverage', () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
         status: 1, elements: { 'File#8:4': { code: '', preferredFilename: null, fileSize: 0, existingFile: false } },
-        version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 8, name: 'File', alias: 'File', type: 4, sequence: 1, listId: 0 },
@@ -1554,6 +1597,21 @@ describe('ContentItem – additional coverage', () => {
 
       const file = item.fields.File as Record<string, unknown>;
       expect(file.downloadLink).toBeUndefined();
+    });
+
+    it('skips the download request when the item has no version', async () => {
+      const dto: ContentDTO = withoutVersion({
+        id: 100, contentTypeID: 44, name: '', language: 'es',
+        status: 3, elements: { 'File#8:4': { code: 'abc', preferredFilename: 'test.txt', fileSize: 1024, existingFile: false } },
+        owner: { id: 0, type: 'USER' }, channels: [],
+      });
+      const elems: TemplateElement[] = [
+        { id: 8, name: 'File', alias: 'File', type: 4, sequence: 1, listId: 0 },
+      ];
+      const item = await createContentItem(dto, http, 10, null, elems, typeRegistry);
+      const downloadRequests = (http.request as RequestMock).mock.calls.filter(([opts]) => opts.path.startsWith('/download/'));
+      expect(downloadRequests).toEqual([]);
+      expect((item.fields.File as Record<string, unknown>).downloadLink).toBeUndefined();
     });
   });
 
@@ -1581,7 +1639,7 @@ describe('ContentItem – additional coverage', () => {
 
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Media#7:11': '10928' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Media#7:11': '10928' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 7, name: 'Media', alias: 'Media', type: 11, sequence: 1, listId: 0 },
@@ -1608,7 +1666,7 @@ describe('ContentItem – additional coverage', () => {
 
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Media#7:11': '10928' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Media#7:11': '10928' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 7, name: 'Media', alias: 'Media', type: 11, sequence: 1, listId: 0 },
@@ -1629,7 +1687,7 @@ describe('ContentItem – additional coverage', () => {
 
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Media#7:11': '10928' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Media#7:11': '10928' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 7, name: 'Media', alias: 'Media', type: 11, sequence: 1, listId: 0 },
@@ -1642,7 +1700,7 @@ describe('ContentItem – additional coverage', () => {
     it('returns raw value for empty media string', async () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 1, elements: { 'Media#7:11': '' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 1, elements: { 'Media#7:11': '' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       const elems: TemplateElement[] = [
         { id: 7, name: 'Media', alias: 'Media', type: 11, sequence: 1, listId: 0 },
@@ -1659,7 +1717,7 @@ describe('ContentItem – additional coverage', () => {
     const SOURCE_NAME = 'Test Content Item';
     const sourceDto: ContentDTO = {
       id: 100, contentTypeID: 44, name: SOURCE_NAME, language: 'en',
-      status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+      status: 0, elements: {}, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
     };
     type Entry = { id: number; name: string };
     const asChildren = (entries: Entry[]) => ({
@@ -1755,7 +1813,7 @@ describe('ContentItem – additional coverage', () => {
       mockSection(OTHER_SECTION, [], [copy]);
       const result = await (await sourceItem()).duplicate(OTHER_SECTION);
       (http.request as ReturnType<typeof vi.fn>).mockClear();
-      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue({ ...copyDto(copy), version: 2 });
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValue({ ...copyDto(copy), version: '2.0' });
       result.name = 'Renamed copy';
       await result.save();
       const putCall = (http.request as ReturnType<typeof vi.fn>).mock.calls
@@ -1905,7 +1963,7 @@ describe('ContentItem – additional coverage', () => {
     it('sends MOVE /content/{language} with source, destination, and contents', async () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'en',
-        status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 0, elements: {}, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string }) => {
         if (opts.method === 'MOVE') return undefined;
@@ -1929,7 +1987,7 @@ describe('ContentItem – additional coverage', () => {
     it('uses the item language in the MOVE request', async () => {
       const dto: ContentDTO = {
         id: 100, contentTypeID: 44, name: 'Test', language: 'fr',
-        status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 0, elements: {}, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string }) => {
         if (opts.method === 'MOVE') return undefined;
@@ -1950,7 +2008,7 @@ describe('ContentItem – additional coverage', () => {
     function mirrorDto(language = 'en'): ContentDTO {
       return {
         id: 100, contentTypeID: 44, name: 'Test', language,
-        status: 0, elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+        status: 0, elements: {}, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
       };
     }
 
@@ -2131,7 +2189,7 @@ describe('ContentItem – reading and saving edge cases', () => {
   /** Builds a content DTO holding only the given raw elements. */
   const dtoWith = (elements: Record<string, unknown>, overrides: Partial<ContentDTO> = {}): ContentDTO => ({
     id: CONTENT_ID, contentTypeID: 44, name: 'Test', language: 'en', status: 1,
-    elements, version: 1, owner: { id: 0, type: 'USER' }, channels: [], ...overrides,
+    elements, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [], ...overrides,
   });
 
   /**
