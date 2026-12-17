@@ -22,7 +22,7 @@ const items = await t4.section(482).content.list();
 
 Each summary contains `id`, `name`, `status`, `contentTypeID`, `version`, `existsInLanguage`, `lastModified`, `publishDate`, `expiryDate`, `reviewDate`, and `archiveSection`. Summaries do not contain `fields`; call `content.get(id)` to retrieve a full item with resolved fields.
 
-A listing in another language includes every item in the section, translated or not. Items with no version in that language have `existsInLanguage: false` and no name or version:
+A listing in another language includes every item in the section, translated or not. Items with no version in that language have `existsInLanguage: false`, an empty name, `'draft'` status and a `version` of `null`, the same as `get()` returns for them:
 
 ```typescript
 const items = await t4.section(482).content.list({ language: 'es' });
