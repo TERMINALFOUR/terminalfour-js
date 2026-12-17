@@ -54,15 +54,26 @@ describe('resolveRetryConfig', () => {
 });
 
 describe('computeBackoff (full jitter)', () => {
+  const BASE_DELAY_MS = 500;
+  const MAX_DELAY_MS = 10_000;
+  const FIRST_WINDOW_MS = BASE_DELAY_MS;
+  const SECOND_WINDOW_MS = BASE_DELAY_MS * 2;
+  const THIRD_WINDOW_MS = BASE_DELAY_MS * 4;
+  const ATTEMPT_PAST_THE_CAP = 5;
+  const bottomOfWindow = () => 0;
+  const nearTopOfWindow = () => 0.9995;
+  const middleOfWindow = () => 0.5;
+
   it('returns a value in [0, base*2^attempt] below the cap', () => {
-    expect(computeBackoff(0, 500, 10_000, () => 0)).toBe(0);
-    expect(computeBackoff(0, 500, 10_000, () => 0.998)).toBe(499);
-    expect(computeBackoff(1, 500, 10_000, () => 0.999)).toBe(999);
-    expect(computeBackoff(2, 500, 10_000, () => 0.999)).toBe(1998);
+    expect(computeBackoff(0, BASE_DELAY_MS, MAX_DELAY_MS, bottomOfWindow)).toBe(0);
+    expect(computeBackoff(0, BASE_DELAY_MS, MAX_DELAY_MS, nearTopOfWindow)).toBe(FIRST_WINDOW_MS - 1);
+    expect(computeBackoff(1, BASE_DELAY_MS, MAX_DELAY_MS, nearTopOfWindow)).toBe(SECOND_WINDOW_MS - 1);
+    expect(computeBackoff(2, BASE_DELAY_MS, MAX_DELAY_MS, nearTopOfWindow)).toBe(THIRD_WINDOW_MS - 1);
   });
 
   it('clamps the window to maxDelayMs', () => {
-    expect(computeBackoff(5, 500, 10_000, () => 0.5)).toBe(5000);
+    expect(BASE_DELAY_MS * 2 ** ATTEMPT_PAST_THE_CAP).toBeGreaterThan(MAX_DELAY_MS);
+    expect(computeBackoff(ATTEMPT_PAST_THE_CAP, BASE_DELAY_MS, MAX_DELAY_MS, middleOfWindow)).toBe(MAX_DELAY_MS / 2);
   });
 });
 
