@@ -115,7 +115,12 @@ export interface ContentDTO {
   language: string;
   status: number;
   elements: Record<string, unknown>;
-  version: number;
+  /**
+   * The `major.minor` version string, e.g. `"1.0"` or `"2.2"`. The minor part is a
+   * counter, so `"1.10"` follows `"1.9"`. Missing when the content has no version in
+   * the requested language.
+   */
+  version?: string;
   owner: { id: number; type: string };
   channels: number[];
   sectionIDs?: number[];
