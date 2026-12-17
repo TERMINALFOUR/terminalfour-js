@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
+import { elementTypeId } from './helpers.js';
 import { Readable } from 'node:stream';
 import { resolveLanguage, toTimestamp, decodeHtmlEntities, escapeHtml, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput, getCacheEpoch, createTemporaryId, parseElementKey, deriveFilename, resolveFileToBlob, cacheSectionMirrorStatus, assertSectionNotMirroredCached } from '../src/utils.js';
 describe('resolveLanguage', () => {
@@ -629,7 +630,7 @@ describe('parseDuplicatedSectionId', () => {
     expect(() => parseDuplicatedSectionId(8822)).toThrow(/Server detail: 8822$/);
   });
 
-  it('requires the marker on the LAST non-empty line, not just anywhere (issue 11)', () => {
+  it('requires the marker on the LAST non-empty line, not just anywhere', () => {
     const body = [
       'Home>>A section named DUPLICATE_BRANCH_SUCCESS',
       'ERROR: destination is invalid',
@@ -638,7 +639,7 @@ describe('parseDuplicatedSectionId', () => {
     expect(() => parseDuplicatedSectionId(body)).toThrow(/did not report success/);
   });
 
-  it('surfaces the ERROR: line (end of response) in the failure message (issue 5)', () => {
+  it('surfaces the ERROR: line (end of response) in the failure message', () => {
     const body = [
       'Home>>samplesite>>Doc',
       'Home>>samplesite>>Doc>>Child',
@@ -671,32 +672,34 @@ describe('cacheSectionMirrorStatus', () => {
 });
 
 describe('defaultMaxSizeForType', () => {
-  it('returns 240 for Plain Text (type 1)', () => {
-    expect(defaultMaxSizeForType(1)).toBe(240);
+  const UNKNOWN_ELEMENT_TYPE_ID = 999;
+  const NO_ELEMENT_TYPE_ID = 0;
+  it('returns 240 for Plain Text', () => {
+    expect(defaultMaxSizeForType(elementTypeId('Plain Text'))).toBe(240);
   });
 
-  it('returns 10000 for Image (type 2)', () => {
-    expect(defaultMaxSizeForType(2)).toBe(10000);
+  it('returns 10000 for Image', () => {
+    expect(defaultMaxSizeForType(elementTypeId('Image'))).toBe(10000);
   });
 
-  it('returns 5000 for HTML (type 3)', () => {
-    expect(defaultMaxSizeForType(3)).toBe(5000);
+  it('returns 5000 for HTML', () => {
+    expect(defaultMaxSizeForType(elementTypeId('HTML'))).toBe(5000);
   });
 
-  it('returns 10000 for File (type 4)', () => {
-    expect(defaultMaxSizeForType(4)).toBe(10000);
+  it('returns 10000 for File', () => {
+    expect(defaultMaxSizeForType(elementTypeId('File'))).toBe(10000);
   });
 
   it('falls back to 80 for every other type', () => {
-    expect(defaultMaxSizeForType(5)).toBe(80);
-    expect(defaultMaxSizeForType(7)).toBe(80);
-    expect(defaultMaxSizeForType(13)).toBe(80);
-    expect(defaultMaxSizeForType(19)).toBe(80);
+    expect(defaultMaxSizeForType(elementTypeId('Date'))).toBe(80);
+    expect(defaultMaxSizeForType(elementTypeId('Select Box'))).toBe(80);
+    expect(defaultMaxSizeForType(elementTypeId('Whole Number'))).toBe(80);
+    expect(defaultMaxSizeForType(elementTypeId('Repeater'))).toBe(80);
   });
 
   it('falls back to 80 for an unknown type id', () => {
-    expect(defaultMaxSizeForType(999)).toBe(80);
-    expect(defaultMaxSizeForType(0)).toBe(80);
+    expect(defaultMaxSizeForType(UNKNOWN_ELEMENT_TYPE_ID)).toBe(80);
+    expect(defaultMaxSizeForType(NO_ELEMENT_TYPE_ID)).toBe(80);
   });
 
   it('exposes the fallback default as DEFAULT_MAX_SIZE (80)', () => {
