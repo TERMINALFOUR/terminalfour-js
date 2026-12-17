@@ -43,11 +43,12 @@ interface NewContentTemplate {
  * Fills in a listed summary so it reads the way `get()` reads the same item. Every summary
  * gets the language it was listed in. A summary with no version in that language also
  * arrives without a name and with a status of its own, so it gets an empty name and
- * `'draft'` status, matching the stand-in `get()` returns.
+ * `'draft'` status, matching the stand-in `get()` returns. A `null` version counts as
+ * missing, the same check `ContentItem.existsInLanguage` uses.
  */
 function toListedSummary(content: ContentDTO, language: string): ContentDTO {
   const summary = { ...content, language: content.language ?? language };
-  if (summary.version !== undefined) return summary;
+  if ((summary.version ?? null) !== null) return summary;
   return { ...summary, name: summary.name ?? '', status: STATUS_CODES.draft };
 }
 

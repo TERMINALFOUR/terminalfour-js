@@ -453,6 +453,19 @@ describe('ContentResource', () => {
         .toEqual({ language: 'es', name: 'Contenido', status: 'pending' });
     });
 
+    it('fills in a listed summary whose version is null the same way as one with no version', async () => {
+      mockSpanishSection();
+      const spanishSectionMock = (http.request as RequestMock).getMockImplementation()!;
+      const spanishListingPath = '/hierarchy/233/es/contents?showAll=false&removeNonTranslated=false';
+      const summaryWithNullVersion = { ...untranslatedSummary, version: null } as unknown as ContentDTO;
+      (http.request as RequestMock).mockImplementation(async (opts) => (opts.path === spanishListingPath
+        ? { children: [{ id: summaryWithNullVersion.id, content: summaryWithNullVersion }], sortType: 0 }
+        : spanishSectionMock(opts)));
+      const [listed] = await resource.list({ language: 'es' });
+      expect({ name: listed.name, status: listed.status, existsInLanguage: listed.existsInLanguage })
+        .toEqual({ name: '', status: 'draft', existsInLanguage: false });
+    });
+
     it('moves a listed untranslated item in the listed language', async () => {
       mockSpanishSection();
       const DESTINATION_SECTION = 500;
