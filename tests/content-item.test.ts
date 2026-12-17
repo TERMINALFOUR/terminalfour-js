@@ -125,6 +125,12 @@ describe('ContentItem', () => {
       const item = new ContentItem(withoutVersion(contentDTO), http, 10);
       expect(item.toJSON().existsInLanguage).toBe(false);
     });
+
+    it('keeps existsInLanguage in a spread and in JSON.stringify output', () => {
+      const item = new ContentItem(withoutVersion(contentDTO), http, 10);
+      expect({ ...item }.existsInLanguage).toBe(false);
+      expect(JSON.parse(JSON.stringify(item)).existsInLanguage).toBe(false);
+    });
   });
 
   describe('owner', () => {
