@@ -4,6 +4,7 @@ import { ApiSectionDTO } from '../types.js';
 import { ContentResource } from '../resources/content-resource.js';
 import { MediaCreateFn } from '../element-resolver.js';
 import { validateSectionFieldLengths } from '../section-ref.js';
+import { toSectionWriteBody } from '../section-write-body.js';
 
 /**
  * Deep-copies customFields so later in-place edits to lists, dates and repeater
@@ -96,15 +97,14 @@ export class SectionItem {
 
     const statusCode = STATUS_CODES[this.status] ?? (Number(this._rawData.status) || 0);
 
-    const updated = {
-      ...this._rawData,
+    const updated = toSectionWriteBody(this._rawData, {
       name: this.name,
       show: this.show,
       status: String(statusCode),
       'output-uri': this.outputUri,
       'file-name': this.filename,
       archive: this.archive,
-    };
+    });
 
     await this._httpClient.request<void>({
       method: 'PUT',

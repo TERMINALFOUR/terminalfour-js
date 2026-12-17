@@ -45,6 +45,7 @@ export type { HandlebarsItemSummary, HelperSummary, PartialSummary, Helper, Part
 
 export { SectionRef } from './section-ref.js';
 export type { SectionTreeNode, SectionMirrorType, DuplicateOptions } from './section-ref.js';
+export type { SectionContentType } from './section-ref.js';
 export { SiteStructure } from './site-structure.js';
 
 export { MediaCategoryRef } from './media-category-ref.js';

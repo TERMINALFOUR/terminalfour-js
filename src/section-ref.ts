@@ -12,6 +12,7 @@ import { SectionItem } from './models/section-item.js';
 import { SubsectionList } from './models/subsection-list.js';
 import { MediaCreateFn } from './element-resolver.js';
 import { ContentCache } from './content-cache.js';
+import { toSectionWriteBody, ownContentTypeScopes, SectionContentTypeScope } from './section-write-body.js';
 
 /** Options for {@link SectionRef.duplicate}. */
 export interface DuplicateOptions extends LanguageOption {
@@ -282,6 +283,28 @@ function applySectionUpdate(section: SectionItem, data: UpdateSectionData): void
   if (data.customFields !== undefined) section.customFields = { ...data.customFields };
 }
 
+/** A content type enabled in a section, as returned by `section(id).contentTypes()`. */
+export interface SectionContentType {
+  id: number;
+  name: string;
+  description: string;
+  scope: 'branch' | 'section';
+  /** `true` when the type comes from an ancestor section, `false` when it is set on this section. */
+  inherited: boolean;
+}
+
+/** Throws when any of `ids` is a content type the section inherits rather than sets itself. */
+function assertNoInheritedContentTypes(sectionId: number, scopes: SectionContentTypeScope[], ids: number[]): void {
+  const requested = new Set(ids);
+  const inheritedIds = scopes.filter((s) => s.inherited && requested.has(s.id)).map((s) => s.id);
+  if (inheritedIds.length === 0) return;
+  const single = inheritedIds.length === 1;
+  throw new Error(
+    `Content type${single ? '' : 's'} ${inheritedIds.join(', ')} ${single ? 'is' : 'are'} inherited from a parent of section ${sectionId}. ` +
+    `Remove ${single ? 'it' : 'them'} from the section ${single ? 'it is' : 'they are'} inherited from.`,
+  );
+}
+
 export class SectionRef {
   readonly content: ContentResource;
 
@@ -497,10 +520,7 @@ export class SectionRef {
     await this.httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.sectionId}/${language}`,
-      body: {
-        ...section,
-        channels: Array.from(channelMap.values()),
-      },
+      body: toSectionWriteBody(section, { channels: Array.from(channelMap.values()) }),
     });
   }
 
@@ -611,10 +631,7 @@ export class SectionRef {
     await this.httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.sectionId}/${language}`,
-      body: {
-        ...section,
-        metaDatas: existingMetas,
-      },
+      body: toSectionWriteBody(section, { metaDatas: existingMetas }),
     });
   }
 
@@ -801,16 +818,10 @@ export class SectionRef {
       ? [...new Set([...(section.groupIDs ?? []), ...data.groups])]
       : (section.groupIDs ?? []);
 
-    const updated = {
-      ...section,
-      userIDs: mergedUsers,
-      groupIDs: mergedGroups,
-    };
-
     await this.httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.sectionId}/${language}`,
-      body: updated,
+      body: toSectionWriteBody(section, { userIDs: mergedUsers, groupIDs: mergedGroups }),
     });
   }
 
@@ -836,26 +847,22 @@ export class SectionRef {
     const removeUsers = new Set(data.users ?? []);
     const removeGroups = new Set(data.groups ?? []);
 
-    const updated = {
-      ...section,
-      userIDs: (section.userIDs ?? []).filter((id) => !removeUsers.has(id)),
-      groupIDs: (section.groupIDs ?? []).filter((id) => !removeGroups.has(id)),
-    };
-
     await this.httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.sectionId}/${language}`,
-      body: updated,
+      body: toSectionWriteBody(section, {
+        userIDs: (section.userIDs ?? []).filter((id) => !removeUsers.has(id)),
+        groupIDs: (section.groupIDs ?? []).filter((id) => !removeGroups.has(id)),
+      }),
     });
   }
 
-  /** Lists content types enabled in this section, with name, description, and scope. */
-  async contentTypes(options?: LanguageOption): Promise<Array<{
-    id: number;
-    name: string;
-    description: string;
-    scope: 'branch' | 'section';
-  }>> {
+  /**
+   * Lists content types enabled in this section, with name, description and
+   * scope. `inherited` is `true` for a type that comes from an ancestor and
+   * `false` for one set on this section.
+   */
+  async contentTypes(options?: LanguageOption): Promise<SectionContentType[]> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     const section = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
@@ -878,11 +885,16 @@ export class SectionRef {
         name: ct?.name ?? `Content Type ${s.id}`,
         description: ct?.description ?? '',
         scope: s.scope === 1 ? 'branch' as const : 'section' as const,
+        inherited: s.inherited === true,
       };
     });
   }
 
-  /** Adds or updates content types on this section. Merges with existing content type scopes. */
+  /**
+   * Adds or updates content types on this section. Merges with the content
+   * types set on the section. A type the section inherits becomes the section's
+   * own, so it stays when the ancestor later removes it.
+   */
   async setContentTypes(
     types: Array<{ id: number; scope: 'branch' | 'section' }>,
     options?: LanguageOption,
@@ -901,26 +913,24 @@ export class SectionRef {
 
     assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
-    const existing = section.contentTypeScopes ?? [];
-
-    const scopeMap = new Map(existing.map((s) => [s.id, s]));
+    const scopeMap = new Map(ownContentTypeScopes(section.contentTypeScopes ?? []).map((s) => [s.id, s]));
     for (const t of types) {
       scopeMap.set(t.id, { id: t.id, scope: t.scope === 'branch' ? 1 : 0, inherited: false });
     }
 
-    const updated = {
-      ...section,
-      contentTypeScopes: Array.from(scopeMap.values()),
-    };
-
     await this.httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.sectionId}/${language}`,
-      body: updated,
+      body: toSectionWriteBody(section, { contentTypeScopes: Array.from(scopeMap.values()) }),
     });
   }
 
-  /** Removes content types from this section by ID. */
+  /**
+   * Removes content types set on this section, by ID. Throws before writing
+   * when any of them is inherited from an ancestor, because it can only be
+   * removed from the section it is inherited from. IDs not on the section are
+   * ignored.
+   */
   async removeContentTypes(ids: number[], options?: LanguageOption): Promise<void> {
     if (!ids.length) {
       throw new Error('removeContentTypes requires at least one content type ID');
@@ -936,16 +946,14 @@ export class SectionRef {
 
     assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
 
-    const removeSet = new Set(ids);
-    const updated = {
-      ...section,
-      contentTypeScopes: (section.contentTypeScopes ?? []).filter((s) => !removeSet.has(s.id)),
-    };
+    const scopes = section.contentTypeScopes ?? [];
+    assertNoInheritedContentTypes(this.sectionId, scopes, ids);
 
+    const removeSet = new Set(ids);
     await this.httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.sectionId}/${language}`,
-      body: updated,
+      body: toSectionWriteBody(section, { contentTypeScopes: scopes.filter((s) => !removeSet.has(s.id)) }),
     });
   }
 

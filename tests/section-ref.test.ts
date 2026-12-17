@@ -2288,8 +2288,8 @@ describe('SectionRef', () => {
 
       const types = await ref.contentTypes();
       expect(types).toHaveLength(2);
-      expect(types[0]).toEqual({ id: 44, name: 'Article', description: 'A news article', scope: 'branch' });
-      expect(types[1]).toEqual({ id: 343, name: 'All Elements', description: 'Content type with all element types', scope: 'section' });
+      expect(types[0]).toEqual({ id: 44, name: 'Article', description: 'A news article', scope: 'branch', inherited: true });
+      expect(types[1]).toEqual({ id: 343, name: 'All Elements', description: 'Content type with all element types', scope: 'section', inherited: false });
     });
 
     it('returns empty array when no content type scopes', async () => {
@@ -2320,7 +2320,7 @@ describe('SectionRef', () => {
   });
 
   describe('setContentTypes()', () => {
-    it('merges new content types into existing scopes and PUTs', async () => {
+    it('adds new content types to the section\'s own and leaves inherited ones out of the PUT', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return {
           ...parentSection,
@@ -2337,9 +2337,7 @@ describe('SectionRef', () => {
       );
       expect(putCall).toBeDefined();
       const body = (putCall![0] as { body: { contentTypeScopes: Array<{ id: number; scope: number }> } }).body;
-      expect(body.contentTypeScopes).toHaveLength(2);
-      expect(body.contentTypeScopes).toContainEqual({ id: 44, scope: 1, inherited: true });
-      expect(body.contentTypeScopes).toContainEqual({ id: 343, scope: 0, inherited: false });
+      expect(body.contentTypeScopes).toEqual([{ id: 343, scope: 0, inherited: false }]);
     });
 
     it('updates scope of existing content type', async () => {
@@ -2373,9 +2371,9 @@ describe('SectionRef', () => {
         if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return {
           ...parentSection,
           contentTypeScopes: [
-            { id: 44, scope: 1, inherited: true },
+            { id: 44, scope: 1, inherited: false },
             { id: 343, scope: 0, inherited: false },
-            { id: 43, scope: 1, inherited: true },
+            { id: 43, scope: 1, inherited: false },
           ],
         };
         if (opts.method === 'PUT' && opts.path === '/hierarchy/233/en') return undefined;
