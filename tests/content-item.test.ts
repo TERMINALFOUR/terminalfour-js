@@ -1057,7 +1057,7 @@ describe('ContentItem – additional coverage', () => {
         const dto: ContentDTO = {
           id: 100, contentTypeID: 44, name: 'Test', language: 'en',
           status: 1, elements: { 'Body#3:3': STORED_BODY },
-          version: 1, owner: { id: 0, type: 'USER' }, channels: [],
+          version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
         };
         const elems: TemplateElement[] = [{ id: 3, name: 'Body', alias: 'Body', type: 3, sequence: 1, listId: 0 }];
         const item = await createContentItem(dto, http, 10, resolver, elems, typeRegistry);

@@ -54,7 +54,7 @@ async function readField(instance: FakeInstance, element: TemplateElement, store
   const dto = {
     id: CONTENT_ID, contentTypeID: 44, name: 'Item', language: 'en', status: 1,
     elements: { [`Field#${FIELD_ELEMENT_ID}:${element.type}`]: storedValue },
-    version: 1, owner: { id: 0, type: 'USER' }, channels: [1],
+    version: '1.0', owner: { id: 0, type: 'USER' }, channels: [1],
   } as ContentDTO;
   const item = await createContentItem(dto, http, SECTION_ID, resolver, [element], typeRegistry);
   return { value: (item.fields as Record<string, unknown>).Field, resolver };
