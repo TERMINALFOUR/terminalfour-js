@@ -402,7 +402,7 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
       if (opts.path === '/htmlEditor') return HTML_EDITORS;
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
-      if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
+      if (opts.path === '/config/contentType.layoutContentType') return { name: 'contentType.layoutContentType', type: 'contentType', value: '2' };
       if (opts.path === '/contenttype/2') return layoutContentType;
       if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
       if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
@@ -474,7 +474,7 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
       if (opts.path === '/htmlEditor') return HTML_EDITORS;
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
-      if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
+      if (opts.path === '/config/contentType.layoutContentType') return { name: 'contentType.layoutContentType', type: 'contentType', value: '2' };
       if (opts.path === '/contenttype/2') return layoutContentType;
       if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
       if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
@@ -510,7 +510,7 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
       if (opts.path === '/htmlEditor') return HTML_EDITORS;
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
-      if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
+      if (opts.path === '/config/contentType.layoutContentType') return { name: 'contentType.layoutContentType', type: 'contentType', value: '2' };
       if (opts.path === '/contenttype/2') return layoutContentType;
       if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
       if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
@@ -542,7 +542,7 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
       if (opts.path === '/htmlEditor') return HTML_EDITORS;
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
-      if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
+      if (opts.path === '/config/contentType.layoutContentType') return { name: 'contentType.layoutContentType', type: 'contentType', value: '2' };
       if (opts.path === '/contenttype/2') return layoutContentType;
       if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
       if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
@@ -566,7 +566,7 @@ describe('ContentTypeResource', () => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
       if (opts.path === '/htmlEditor') return HTML_EDITORS;
       if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
-      if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
+      if (opts.path === '/config/contentType.layoutContentType') return { name: 'contentType.layoutContentType', type: 'contentType', value: '2' };
       if (opts.path === '/contenttype/2') return layoutContentType;
       if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
       if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
@@ -2043,7 +2043,7 @@ describe('ContentTypeResource', () => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
         if (opts.path === '/htmlEditor') return HTML_EDITORS;
         if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
-        if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
+        if (opts.path === '/config/contentType.layoutContentType') return { name: 'contentType.layoutContentType', type: 'contentType', value: '2' };
         if (opts.path === '/contenttype/2') return layoutContentType;
         if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
         if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
@@ -2066,7 +2066,7 @@ describe('ContentTypeResource', () => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
         if (opts.path === '/htmlEditor') return HTML_EDITORS;
         if (opts.path === '/contenttype/343') return { id: 343, name: 'All', alias: 'all', contentTypeElements: [] };
-        if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
+        if (opts.path === '/config/contentType.layoutContentType') return { name: 'contentType.layoutContentType', type: 'contentType', value: '2' };
         if (opts.path === '/contenttype/2') return layoutContentType;
         if (opts.path === '/syntaxType') return LAYOUT_SYNTAX_TYPES;
         if (opts.path === '/publishProcessor/20') return LAYOUT_PROCESSORS;
@@ -3668,19 +3668,59 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
   });
 
   describe('layouts', () => {
-    it('get() throws when the instance has no Content Layout system content type', async () => {
+    const LAYOUT_TYPE_CONFIG_PATH = '/config/contentType.layoutContentType';
+    const RENAMED_LAYOUT_TYPE_ID = 7;
+    const LAYOUT_TYPE_ELEMENTS = [
+      { id: 1, name: 'name', type: 1 },
+      { id: 2, name: 'formatcode', type: 1 },
+      { id: 4, name: 'extension', type: 1 },
+      { id: 5, name: 'Format Processor', type: 13 },
+      { id: 6, name: 'syntax', type: 13 },
+    ];
+    const layoutTypeConfig = (value?: string) => () => ({ name: 'contentType.layoutContentType', type: 'contentType', value });
+
+    function serveLayout(configRoute: () => unknown) {
       serve({
         [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType(),
         [`GET /layout/contenttype/${CONTENT_TYPE_ID}/en`]: () => [{ id: 100, name: 'text/html', lastModified: 0 }],
         'GET /layout/100/en': () => ({ id: 100, name: 'text/html', lastModified: 0, elements: {} }),
-        'GET /contenttype/?excludeElements=true': () => [{ id: 2, name: 'Content Layout', type: 10 }],
+        [`GET ${LAYOUT_TYPE_CONFIG_PATH}`]: configRoute,
+        [`GET /contenttype/${RENAMED_LAYOUT_TYPE_ID}`]: () => ({ id: RENAMED_LAYOUT_TYPE_ID, name: 'TemplateFormat', alias: 'Renamed layouts', type: 30, contentTypeElements: LAYOUT_TYPE_ELEMENTS }),
+        'GET /syntaxType': () => [],
+        'GET /publishProcessor/20': () => [],
       });
-      const ct = await resource.get(CONTENT_TYPE_ID);
+    }
 
-      await expect(ct.layouts.get('text/html')).rejects.toThrow('Could not find "Content Layout" system content type');
+    it('reads the Content Layout content type from the instance configuration, not by name', async () => {
+      serveLayout(layoutTypeConfig(String(RENAMED_LAYOUT_TYPE_ID)));
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      const layout = await ct.layouts.get('text/html');
+      expect(layout.name).toBe('text/html');
+      expect(callsTo('GET', `/contenttype/${RENAMED_LAYOUT_TYPE_ID}`)).toHaveLength(1);
+      expect(request.mock.calls.filter(([call]) => call.path.startsWith('/contenttype?') || call.path.startsWith('/contenttype/?'))).toHaveLength(0);
+    });
+
+    it.each([
+      ['0', '0'],
+      ['not a number', 'abc'],
+      ['missing', undefined],
+    ])('get() throws when the configured Content Layout content type is %s', async (_label, value) => {
+      serveLayout(layoutTypeConfig(value));
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      await expect(ct.layouts.get('text/html')).rejects.toThrow(
+        `The instance configuration doesn't name a Content Layout content type (contentType.layoutContentType is "${value ?? ''}").`,
+      );
+    });
+
+    it('get() keeps a failed configuration read as the cause', async () => {
+      const configFailure = new Error('config unavailable');
+      serveLayout(() => { throw configFailure; });
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      const error = await rejectionOf(ct.layouts.get('text/html'));
+      expect(error.message).toBe('Could not read the Content Layout content type from the instance configuration');
+      expect(error.cause).toBe(configFailure);
     });
   });
-
   describe('validation rules', () => {
     it('skips length validation and keeps the empty rule set when the rules endpoint returns an empty body', async () => {
       request.mockResolvedValue(undefined);

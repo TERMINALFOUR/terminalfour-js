@@ -419,6 +419,40 @@ interface RepeaterLayoutCheck {
   repeater: RepeaterConfig;
 }
 
+/** Instance configuration option that holds the ID of the Content Layout system content type. */
+const LAYOUT_CONTENT_TYPE_CONFIG = 'contentType.layoutContentType';
+
+/** A scalar option as returned by `GET /config/{name}`. */
+interface ConfigOptionResponse {
+  name: string;
+  type: string;
+  value?: string;
+}
+
+/**
+ * Reads the ID of the Content Layout system content type from the instance configuration. The
+ * type's display name can be renamed and differs between instances, so it is never looked up by
+ * name. A failed read is surfaced with the original error as `cause`, because layouts can't be
+ * read or written without the type.
+ */
+async function readLayoutContentTypeId(httpClient: HttpClient): Promise<number> {
+  let option: ConfigOptionResponse;
+  try {
+    option = await httpClient.request<ConfigOptionResponse>({
+      method: 'GET',
+      path: `/config/${LAYOUT_CONTENT_TYPE_CONFIG}`,
+    });
+  } catch (cause) {
+    throw new Error('Could not read the Content Layout content type from the instance configuration', { cause });
+  }
+  const value = option?.value ?? '';
+  const id = Number(value);
+  if (Number.isInteger(id) && id > 0) return id;
+  throw new Error(
+    `The instance configuration doesn't name a Content Layout content type (${LAYOUT_CONTENT_TYPE_CONFIG} is "${value}").`,
+  );
+}
+
 /** Lists the raw content layouts of a content type. */
 function fetchContentTypeLayouts(httpClient: HttpClient, contentTypeId: number): Promise<RawLayout[]> {
   return httpClient.request<RawLayout[]>({
@@ -863,17 +897,10 @@ export class ContentType implements ContentTypeData {
 
     const fetchLayouts = (): Promise<RawLayout[]> => fetchContentTypeLayouts(httpClient, contentTypeId);
 
-    /** Resolves the layout content type ID by looking up "Content Layout" (type 30). */
+    /** Resolves the Content Layout content type ID from the instance configuration, once per content type object. */
     const getLayoutContentTypeId = async (): Promise<number> => {
-      if (layoutContentTypeIdCache !== null) return layoutContentTypeIdCache;
-      const types = await httpClient.request<Array<{ id: number; name: string; alias?: string; type: number }>>({
-        method: 'GET',
-        path: '/contenttype/?excludeElements=true',
-      });
-      const match = types.find((t) => (t.name === 'Content Layout' || t.alias === 'Content Layout') && t.type === 30);
-      if (!match) throw new Error('Could not find "Content Layout" system content type');
-      layoutContentTypeIdCache = match.id;
-      return match.id;
+      layoutContentTypeIdCache ??= await readLayoutContentTypeId(httpClient);
+      return layoutContentTypeIdCache;
     };
 
     /** Fetches and caches the layout content type elements. */
