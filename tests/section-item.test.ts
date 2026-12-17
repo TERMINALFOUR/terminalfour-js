@@ -689,7 +689,7 @@ describe('SectionItem — read-only guard', () => {
   });
 });
 
-describe('SectionItem — length validation (#49)', () => {
+describe('SectionItem — length validation', () => {
   const SECTION_RULES = {
     name: [{ msgTemplate: 'notBlank', required: true }, { msgTemplate: 'maxLength', maxLength: 50 }],
     'file-name': [{ msgTemplate: 'maxLength', maxLength: 50, required: false }],
