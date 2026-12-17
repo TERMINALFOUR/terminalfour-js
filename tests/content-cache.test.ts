@@ -39,7 +39,7 @@ describe('content cache sharing across sections', () => {
     language: 'en',
     status: 1,
     elements: { 'Name#1:1': `Item ${id}`, 'Title#2:1': 'Hello' },
-    version: 1,
+    version: '1.0',
     owner: { id: 0, type: 'USER' },
     channels: [1],
     sectionIDs: [sectionId],
