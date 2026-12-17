@@ -100,10 +100,12 @@ describe('ContentItem', () => {
       const item = new ContentItem(dto, http, 10);
       expect(item.archiveSection).toBe(236);
     });
+
     it('keeps the version string exactly as Terminalfour returns it', () => {
       const item = new ContentItem({ ...contentDTO, version: TENTH_MINOR_VERSION }, http, 10);
       expect(item.version).toBe(TENTH_MINOR_VERSION);
     });
+
     it('sets version to null when the response has no version', () => {
       const item = new ContentItem(withoutVersion(contentDTO), http, 10);
       expect(item.version).toBeNull();
@@ -441,6 +443,7 @@ describe('ContentItem', () => {
       expect(item.version).toBe('2.0');
       expect(item.status).toBe('approved');
     });
+
     it('sends the version string back unchanged', async () => {
       const item = await createContentItem({ ...contentDTO, version: TENTH_MINOR_VERSION }, http, 10, resolver, templateElements, typeRegistry);
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...contentDTO, version: '1.11' });
@@ -448,6 +451,7 @@ describe('ContentItem', () => {
       expect(savedContentBody(http).version).toBe(TENTH_MINOR_VERSION);
       expect(item.version).toBe('1.11');
     });
+
     it('sends no version for content with no version in its language', async () => {
       const item = await createContentItem(withoutVersion(contentDTO), http, 10, resolver, templateElements, typeRegistry);
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...contentDTO, version: '0.1' });
