@@ -2308,6 +2308,33 @@ describe('ContentItem – reading and saving edge cases', () => {
       expect(await readField(checkbox, '1:1,9')).toEqual(['Large', '9']);
     });
 
+    const multipleSelect: TemplateElement = { id: 9, name: 'Sizes', alias: 'Sizes', type: 8, sequence: 1, listId: 1 };
+    const multiSelectList: TemplateElement = { id: 6, name: 'Multi', alias: 'Multi', type: 15, sequence: 1, listId: 1 };
+    const multipleChoiceElements: Array<[string, TemplateElement]> = [
+      ['Check Box', checkbox],
+      ['Multiple Select', multipleSelect],
+      ['Multi-select List', multiSelectList],
+    ];
+
+    it.each(multipleChoiceElements)('reads an empty %s as an empty list without fetching the list', async (_label, element) => {
+      expect(await readField(element, '')).toEqual([]);
+      expect(listRequests()).toHaveLength(0);
+    });
+
+    it.each(multipleChoiceElements)('reads a whitespace-only %s as an empty list', async (_label, element) => {
+      expect(await readField(element, '  ')).toEqual([]);
+    });
+
+    it.each(multipleChoiceElements)('writes an empty %s back as it was read', async (_label, element) => {
+      const rawKey = `${element.name}#${element.id}:${element.type}`;
+      const emptyDto = dtoWith({ [rawKey]: '' }, { name: 'Empty choices' });
+      mockRoutes({ [SAVE_PATH]: () => emptyDto });
+      const item = await createContentItem(emptyDto, http, SECTION_ID, resolver, [element], typeRegistry);
+      item.fields[element.alias] = item.fields[element.alias];
+      await item.save();
+      expect((savedBody().elements as Record<string, unknown>)[rawKey]).toBe('');
+    });
+
     it('keeps the raw part of a Cascading List value whose item no longer exists', async () => {
       expect(await readField(cascade, '75:311, 74:999')).toEqual(['Soccer', '74:999']);
     });

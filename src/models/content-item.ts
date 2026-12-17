@@ -29,7 +29,16 @@ async function reverseListValue(
 }
 
 /**
+ * `true` for the stored value of a multiple-choice element with nothing selected.
+ * Terminalfour stores that as `""`; whitespace-only counts as empty too.
+ */
+function hasNoChoices(value: string): boolean {
+  return value.trim() === '';
+}
+
+/**
  * Reverse-resolves checkbox/multiple-select "listId:id1,id2" to array of names.
+ * An empty value reads as `[]`, which writes back as empty.
  */
 async function reverseCheckboxValue(
   value: string,
@@ -37,6 +46,7 @@ async function reverseCheckboxValue(
   resolver: ElementResolver,
   language: string,
 ): Promise<string[]> {
+  if (hasNoChoices(value)) return [];
   const match = value.match(/^(\d+):(.+)$/);
   if (!match || !listId) return [value];
 
@@ -50,6 +60,7 @@ async function reverseCheckboxValue(
 
 /**
  * Reverse-resolves multi-select "listId:id1;listId:id2" to array of names.
+ * An empty value reads as `[]`, which writes back as empty.
  */
 async function reverseMultiSelectValue(
   value: string,
@@ -57,6 +68,7 @@ async function reverseMultiSelectValue(
   resolver: ElementResolver,
   language: string,
 ): Promise<string[]> {
+  if (hasNoChoices(value)) return [];
   const parts = value.split(';');
   const names: string[] = [];
   for (const part of parts) {
