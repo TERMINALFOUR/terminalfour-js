@@ -298,6 +298,25 @@ describe('HttpClient', () => {
       await expect(client.request({ method: 'COPY', path: '/hierarchy/1/en' }))
         .resolves.toBe('Duplicated section id: 8822\nDUPLICATE_BRANCH_SUCCESS');
     });
+
+    it('returns a JSON body as text when the request asks for text', async () => {
+      const jsonChannelOutput = '{ "sectionId": "233" }';
+      mockFetchOkText(jsonChannelOutput);
+      await expect(client.request({ method: 'GET', path: '/preview/7/en/233', responseType: 'text' }))
+        .resolves.toBe(jsonChannelOutput);
+    });
+
+    it('returns an empty string for an empty body when the request asks for text', async () => {
+      mockFetchOkText('');
+      await expect(client.request({ method: 'GET', path: '/preview/1/en/233', responseType: 'text' })).resolves.toBe('');
+    });
+
+    it('lets a request replace the Accept header', async () => {
+      mockFetchOkText('<html></html>');
+      await client.request({ method: 'GET', path: '/preview/1/en/233', headers: { Accept: 'text/html' }, responseType: 'text' });
+      const [, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string, { headers: Record<string, string> }];
+      expect(init.headers.Accept).toBe('text/html');
+    });
   });
 
   describe('T4_DEBUG logging', () => {

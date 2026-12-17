@@ -10,6 +10,7 @@
 - [Manage section configuration](#manage-section-configuration)
 - [Publish](#publish)
 - [Published URL](#published-url)
+- [Preview](#preview)
 
 ## Read and update a section
 
@@ -428,6 +429,27 @@ URLs belong to a channel and a language, so the same section can have a differen
 `language` follows the usual resolution: the `language` option, then the client's `defaultLanguage`, then `en`. The language isn't checked. A language the section has no name in, or that the channel doesn't publish, returns a URL with `exists: false`.
 
 A section in a microsite returns the microsite's URL whether you pass the microsite's channel or its parent channel. A mirror section has its own URL. A link section's URL isn't usable as a link.
+
+## Preview
+
+```typescript
+const { html } = await t4.section(233).preview({ channel: 1 });
+// { html: '<!doctype html>…', isFulltext: false }
+
+await t4.section(233).preview({ channel: 'Sample Site', language: 'es' });
+```
+
+`preview()` renders the section's page as Terminalfour's preview shows it and returns it as a string in `html`. Nothing is published. A channel that doesn't output HTML (a JSON channel, for example) returns its own output in `html`. `isFulltext` is always `false` for a section. See [content previews](./content.md#preview).
+
+`channel` and `language` work as they do for [`url()`](#published-url): the channel is an ID or exact name, and can be left out when the section belongs to only one. The SDK throws, without rendering, when:
+
+- the section belongs to several channels and you didn't pass one, or the channel isn't one of the section's channels
+- the section has no channels or doesn't exist
+- the channel doesn't publish the language (the error lists the languages it does publish)
+
+A section in a microsite is rendered through the microsite's parent channel, so you can pass either channel.
+
+The page is the HTML only. Its links to other pages, and its CSS, JavaScript, images and other media, point to Terminalfour addresses that need a signed-in browser session, so fetching them with the API token returns the sign-in page.
 
 ---
 

@@ -262,7 +262,7 @@ describe('fetchPublishedUrl()', () => {
 
       const error = await rejectionOf(fetchPublishedUrl(api.http, { sectionId: SECTION_ID, language: 'en', channel: 1 }));
 
-      expect(error.message).toBe(`Section ${SECTION_ID} has no channels, or does not exist, so it has no published URL.`);
+      expect(error.message).toBe(`Section ${SECTION_ID} has no channels, or does not exist.`);
       expect(urlRequestsOf(api.calls)).toHaveLength(0);
     });
 

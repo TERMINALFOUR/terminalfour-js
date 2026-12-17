@@ -312,4 +312,11 @@ export interface HttpRequestOptions {
    * omitted, no SDK-level timeout is applied (the runtime's defaults apply).
    */
   timeoutMs?: number;
+  /**
+   * `'text'` returns the body as a string, unparsed (an empty body is `''`),
+   * for endpoints such as preview whose output may itself be JSON. Defaults
+   * to `'json'`: parsed JSON, the raw text when it isn't JSON, and `undefined`
+   * for an empty body.
+   */
+  responseType?: 'json' | 'text';
 }
