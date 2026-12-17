@@ -57,10 +57,16 @@ const rawMediaResponse = {
   },
 };
 
+const IMAGE_MEDIA_TYPE_ID = 1;
+const OFFICE_DOCUMENT_MEDIA_TYPE_ID = 2;
+const CSS_MEDIA_TYPE_ID = 4;
+/** Syntax type ids as the media save form sends them. */
+const SYNTAX_TYPE_ID = { none: '0', javascript: '1', css: '2', html: '3' } as const;
+
 const mediaTypes = [
-  { id: 1, name: 'Image', permittedExtensions: 'gif,jpg,jpeg', permittedExtensionsFormatted: ['gif', 'jpg', 'jpeg'], binary: true },
-  { id: 2, name: 'Microsoft Office Document', permittedExtensions: 'doc,xls', permittedExtensionsFormatted: ['doc', 'xls'], binary: true },
-  { id: 4, name: 'CSS Stylesheet File', permittedExtensions: 'css', permittedExtensionsFormatted: ['css'], binary: false },
+  { id: IMAGE_MEDIA_TYPE_ID, name: 'Image', permittedExtensions: 'gif,jpg,jpeg', permittedExtensionsFormatted: ['gif', 'jpg', 'jpeg'], binary: true },
+  { id: OFFICE_DOCUMENT_MEDIA_TYPE_ID, name: 'Microsoft Office Document', permittedExtensions: 'doc,xls', permittedExtensionsFormatted: ['doc', 'xls'], binary: true },
+  { id: CSS_MEDIA_TYPE_ID, name: 'CSS Stylesheet File', permittedExtensions: 'css', permittedExtensionsFormatted: ['css'], binary: false },
 ];
 
 const rawCssMedia = {
@@ -140,7 +146,7 @@ describe('MediaResource', () => {
       expect(item.fileName).toBe('cat-image.jpg');
       expect(item.fileSize).toBe('28.7 KB');
       expect(item.mediaType).toBe('Image');
-      expect(item.mediaTypeId).toBe(1);
+      expect(item.mediaTypeId).toBe(IMAGE_MEDIA_TYPE_ID);
       expect(item.language).toBe('smxx');
       expect(item.version).toBe('1.0');
       expect(item.status).toBe('approved');
@@ -281,7 +287,7 @@ describe('MediaResource', () => {
       const fd = (postCall![0] as { formData: FormData }).formData;
       expect(fd.get('name')).toBe('Updated Cat');
       expect(fd.get('description')).toBe('Updated description');
-      expect(fd.get('type')).toBe('1');
+      expect(fd.get('type')).toBe(String(IMAGE_MEDIA_TYPE_ID));
       expect(fd.get('mediaID')).toBe('10928');
 
       const elements = JSON.parse(fd.get('elements') as string);
@@ -465,8 +471,8 @@ describe('MediaResource', () => {
         category: 391,
       });
 
-      expect(formData!.get('type')).toBe('1');
-      expect(formData!.get('syntaxType')).toBe('0');
+      expect(formData!.get('type')).toBe(String(IMAGE_MEDIA_TYPE_ID));
+      expect(formData!.get('syntaxType')).toBe(SYNTAX_TYPE_ID.none);
     });
 
     it('auto-detects syntax type for non-binary media', async () => {
@@ -484,8 +490,8 @@ describe('MediaResource', () => {
         category: 355,
       });
 
-      expect(formData!.get('type')).toBe('4');
-      expect(formData!.get('syntaxType')).toBe('2');
+      expect(formData!.get('type')).toBe(String(CSS_MEDIA_TYPE_ID));
+      expect(formData!.get('syntaxType')).toBe(SYNTAX_TYPE_ID.css);
       expect(formData!.get('file')).toBeInstanceOf(Blob);
       expect(formData!.get('fileName')).toBe('styles.css');
     });
@@ -510,6 +516,7 @@ describe('MediaResource', () => {
     });
 
     it('allows explicit mediaTypeId override', async () => {
+      const UNLISTED_MEDIA_TYPE_ID = 11;
       let formData: FormData | null = null;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; formData?: FormData }) => {
         if (opts.method === 'POST' && opts.path === '/media') { formData = opts.formData!; return 11793; }
@@ -522,10 +529,10 @@ describe('MediaResource', () => {
         file: { file: new Blob(['test']), filename: 'video.mp4' },
         name: 'Video',
         category: 391,
-        mediaTypeId: 11,
+        mediaTypeId: UNLISTED_MEDIA_TYPE_ID,
       });
 
-      expect(formData!.get('type')).toBe('11');
+      expect(formData!.get('type')).toBe(String(UNLISTED_MEDIA_TYPE_ID));
     });
 
     it('throws when extension does not match any media type', async () => {
@@ -761,7 +768,7 @@ describe('MediaResource', () => {
       );
       const fd = (postCall![0] as { formData: FormData }).formData;
       expect(fd.get('text')).toBe('* { color: red; }');
-      expect(fd.get('syntaxType')).toBe('2');
+      expect(fd.get('syntaxType')).toBe(SYNTAX_TYPE_ID.css);
     });
 
     it.each(['cobol', 'constructor'])('save() rejects the unknown syntax type "%s" and sends nothing', async (syntaxType) => {
@@ -820,7 +827,7 @@ describe('MediaResource', () => {
         (c: unknown[]) => (c[0] as { method: string }).method === 'POST' && (c[0] as { path: string }).path.includes('/media/category/'),
       );
       const fd = (postCall![0] as { formData: FormData }).formData;
-      expect(fd.get('syntaxType')).toBe('0');
+      expect(fd.get('syntaxType')).toBe(SYNTAX_TYPE_ID.none);
     });
   });
   describe('MediaItem.save() refresh', () => {
@@ -909,7 +916,7 @@ describe('MediaResource', () => {
       const item = await resource.get(4635);
       await item.save();
       expect(item.mediaType).toBe('Image');
-      expect(item.mediaTypeId).toBe(1);
+      expect(item.mediaTypeId).toBe(IMAGE_MEDIA_TYPE_ID);
       expect(item.syntaxType).toBe('html');
     });
 
@@ -1173,11 +1180,11 @@ describe('MediaResource', () => {
       const item = await resource.get(10928);
       const failure = await rejectionOf(item.save());
       expect(failure.message).toContain('saved but could not be re-read');
-      expect(item.mediaTypeId).toBe(1);
+      expect(item.mediaTypeId).toBe(IMAGE_MEDIA_TYPE_ID);
       expect(item.fields['Photo Credit']).toBe('Jane Smith');
       item.description = 'description only';
       await item.save().catch(() => undefined);
-      expect(savePosts(requests)[1].formData!.get('type')).toBe('1');
+      expect(savePosts(requests)[1].formData!.get('type')).toBe(String(IMAGE_MEDIA_TYPE_ID));
     });
     it('surfaces a failed re-read with the original error as cause', async () => {
       const rereadError = new Error('server unavailable');
@@ -1303,8 +1310,8 @@ describe('MediaResource field mapping and optional values', () => {
   describe('update() optional fields', () => {
     it('sends mediaTypeId as the form type', async () => {
       const requests = stubMediaServer({ before: rawMediaResponse });
-      await resource.update(MEDIA_ID, { mediaTypeId: 2 });
-      expect(savedForm(requests).get('type')).toBe('2');
+      await resource.update(MEDIA_ID, { mediaTypeId: OFFICE_DOCUMENT_MEDIA_TYPE_ID });
+      expect(savedForm(requests).get('type')).toBe(String(OFFICE_DOCUMENT_MEDIA_TYPE_ID));
     });
 
     it('sends content as the form text', async () => {
@@ -1316,7 +1323,7 @@ describe('MediaResource field mapping and optional values', () => {
     it('sends syntaxType resolved to its id', async () => {
       const requests = stubMediaServer({ before: rawCssMedia });
       await resource.update(CSS_MEDIA_ID, { syntaxType: 'javascript' });
-      expect(savedForm(requests).get('syntaxType')).toBe('1');
+      expect(savedForm(requests).get('syntaxType')).toBe(SYNTAX_TYPE_ID.javascript);
     });
   });
 
@@ -1348,11 +1355,11 @@ describe('MediaResource field mapping and optional values', () => {
 
     it('uploads a bare Blob under the default filename when mediaTypeId is given', async () => {
       const requests = stubCreate(11793, rawMediaResponse);
-      await resource.create({ file: new Blob(['jpg']), name: 'Cat', category: 391, mediaTypeId: 1 });
+      await resource.create({ file: new Blob(['jpg']), name: 'Cat', category: 391, mediaTypeId: IMAGE_MEDIA_TYPE_ID });
       const form = createForm(requests);
       expect(form.get('fileName')).toBe('file');
-      expect(form.get('type')).toBe('1');
-      expect(form.get('syntaxType')).toBe('0');
+      expect(form.get('type')).toBe(String(IMAGE_MEDIA_TYPE_ID));
+      expect(form.get('syntaxType')).toBe(SYNTAX_TYPE_ID.none);
     });
 
     it('throws listing the available types when the file has no extension and no mediaTypeId', async () => {
@@ -1363,8 +1370,8 @@ describe('MediaResource field mapping and optional values', () => {
 
     it('sends syntaxType 0 for a text media type when the extension has no syntax mapping', async () => {
       const requests = stubCreate(4700, rawCssMedia);
-      await resource.create({ file: { file: new Blob(['$x: 1;']), filename: 'theme.scss' }, name: 'Theme', category: 355, mediaTypeId: 4 });
-      expect(createForm(requests).get('syntaxType')).toBe('0');
+      await resource.create({ file: { file: new Blob(['$x: 1;']), filename: 'theme.scss' }, name: 'Theme', category: 355, mediaTypeId: CSS_MEDIA_TYPE_ID });
+      expect(createForm(requests).get('syntaxType')).toBe(SYNTAX_TYPE_ID.none);
     });
   });
 
@@ -1377,9 +1384,9 @@ describe('MediaResource field mapping and optional values', () => {
     });
 
     it('parses a MediaType element sent as a string', async () => {
-      stubMediaServer({ before: { ...rawMediaResponse, typeName: undefined, elements: { ...rawMediaResponse.elements, 'MediaType#3:13': '4' } } });
+      stubMediaServer({ before: { ...rawMediaResponse, typeName: undefined, elements: { ...rawMediaResponse.elements, 'MediaType#3:13': String(CSS_MEDIA_TYPE_ID) } } });
       const item = await resource.get(MEDIA_ID);
-      expect(item.mediaTypeId).toBe(4);
+      expect(item.mediaTypeId).toBe(CSS_MEDIA_TYPE_ID);
       expect(item.mediaType).toBe('CSS Stylesheet File');
     });
 
@@ -1432,7 +1439,7 @@ describe('MediaResource field mapping and optional values', () => {
       await item.save();
       const form = savedForm(requests);
       expect(form.get('type')).toBe(String(plainTextType.id));
-      expect(form.get('syntaxType')).toBe('0');
+      expect(form.get('syntaxType')).toBe(SYNTAX_TYPE_ID.none);
     });
 
     it('leaves out a field whose value is undefined', async () => {
@@ -1447,16 +1454,16 @@ describe('MediaResource field mapping and optional values', () => {
       let item!: MediaItem;
       const requests = stubMediaServer({
         before: rawCssMedia,
-        duringReread: () => { item.syntaxType = 'html'; item.mediaTypeId = 7; },
+        duringReread: () => { item.syntaxType = 'html'; item.mediaTypeId = plainTextType.id; },
       });
       item = await resource.get(CSS_MEDIA_ID);
       await item.save();
       expect(item.syntaxType).toBe('html');
-      expect(item.mediaTypeId).toBe(7);
+      expect(item.mediaTypeId).toBe(plainTextType.id);
       await item.save();
       const secondForm = savedForm(requests, 1);
-      expect(secondForm.get('syntaxType')).toBe('3');
-      expect(secondForm.get('type')).toBe('7');
+      expect(secondForm.get('syntaxType')).toBe(SYNTAX_TYPE_ID.html);
+      expect(secondForm.get('type')).toBe(String(plainTextType.id));
     });
 
     it('reports Unknown when the re-read media type is not in the media type list', async () => {

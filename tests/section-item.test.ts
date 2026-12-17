@@ -336,7 +336,7 @@ describe('SectionItem', () => {
         calls.push(opts);
         if (opts.method === 'PUT' && opts.path === '/hierarchy/233/en') return undefined;
         if (opts.method === 'GET' && opts.path === '/content/233/42/en') {
-          return { id: 42, contentTypeID: 75, name: '', elements: { 'Title#2:1': 'Old' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+          return { id: 42, contentTypeID: 75, name: '', elements: { 'Title#2:1': 'Old' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [] };
         }
         if (opts.method === 'GET' && opts.path === '/content/type/75/233') {
           return { contentType: { id: 75, contentTypeElements: [{ id: 1, name: 'Name', type: 1, sequence: 0 }, { id: 2, name: 'Title', type: 1, sequence: 1 }] }, channels: [], canPublishNow: true, canSaveAndApprove: true };
@@ -345,7 +345,7 @@ describe('SectionItem', () => {
           return { id: 75, contentTypeElements: [{ id: 1, name: 'Name', type: 1, sequence: 0 }, { id: 2, name: 'Title', type: 1, sequence: 1 }] };
         }
         if (opts.method === 'POST' && opts.path === '/content/233/42/en') {
-          return { id: 42, contentTypeID: 75, name: '', elements: { 'Title#2:1': 'Updated' }, version: 2, owner: { id: 0, type: 'USER' }, channels: [] };
+          return { id: 42, contentTypeID: 75, name: '', elements: { 'Title#2:1': 'Updated' }, version: '2.0', owner: { id: 0, type: 'USER' }, channels: [] };
         }
         if (opts.path === '/type/') return [];
         return undefined;
@@ -372,14 +372,14 @@ describe('SectionItem', () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedRequest) => {
         calls.push(opts);
         if (opts.method === 'GET' && opts.path === '/content/233/42/en') {
-          return { id: 42, contentTypeID: 75, name: '', elements: storedElements, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+          return { id: 42, contentTypeID: 75, name: '', elements: storedElements, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [] };
         }
         if (opts.method === 'GET' && opts.path === '/content/type/75/233') {
           return { contentType: { id: 75, contentTypeElements: metaElements }, channels: [], canPublishNow: true, canSaveAndApprove: true };
         }
         if (opts.method === 'GET' && opts.path === '/contenttype/75') return { id: 75, contentTypeElements: metaElements };
         if (opts.method === 'POST' && opts.path === '/content/233/42/en') {
-          return { id: 42, contentTypeID: 75, name: '', elements: { ...storedElements, 'Title#2:1': 'Changed' }, version: 2, owner: { id: 0, type: 'USER' }, channels: [] };
+          return { id: 42, contentTypeID: 75, name: '', elements: { ...storedElements, 'Title#2:1': 'Changed' }, version: '2.0', owner: { id: 0, type: 'USER' }, channels: [] };
         }
         if (opts.path === '/type/') return ELEMENT_TYPES;
         return undefined;
@@ -401,7 +401,7 @@ describe('SectionItem', () => {
       function mockMetaContent(http: HttpClient, calls: Array<{ method: string; path: string; body?: { elements: Record<string, unknown> } }>) {
         (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: { elements: Record<string, unknown> } }) => {
           calls.push(opts);
-          const content = { id: 42, contentTypeID: 75, name: '', elements: {}, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+          const content = { id: 42, contentTypeID: 75, name: '', elements: {}, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [] };
           if (opts.method === 'GET' && opts.path === '/content/233/42/en') return content;
           if (opts.method === 'GET' && opts.path === '/content/type/75/233') {
             return { contentType: { id: 75, contentTypeElements: listElements }, channels: [], canPublishNow: true, canSaveAndApprove: true };
@@ -503,7 +503,7 @@ describe('SectionItem', () => {
           return { id: 75, contentTypeElements: [{ id: 1, name: 'Name', type: 1, sequence: 0 }, { id: 2, name: 'Title', type: 1, sequence: 1 }] };
         }
         if (opts.method === 'POST' && opts.path === '/content/233/en') {
-          return { id: 999, contentTypeID: 75, name: '', elements: { 'Title#2:1': 'New' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+          return { id: 999, contentTypeID: 75, name: '', elements: { 'Title#2:1': 'New' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [] };
         }
         if (opts.path === '/type/') return [];
         return undefined;
@@ -535,7 +535,7 @@ describe('SectionItem', () => {
         }
         if (opts.method === 'POST' && opts.path === '/content/233/en') {
           const body = opts.body as { name: string; elements: Record<string, unknown> };
-          return { id: 999, contentTypeID: 75, name: body.name, elements: body.elements, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+          return { id: 999, contentTypeID: 75, name: body.name, elements: body.elements, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [] };
         }
         if (opts.path === '/type/') return [];
         return undefined;
@@ -556,7 +556,7 @@ describe('SectionItem', () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.method === 'PUT' && opts.path === '/hierarchy/233/en') return undefined;
         if (opts.method === 'GET' && opts.path === '/content/233/42/en') {
-          return { id: 42, contentTypeID: 75, name: 'Home', elements: { 'Name#1:1': 'Home', 'Title#2:1': 'Old' }, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+          return { id: 42, contentTypeID: 75, name: 'Home', elements: { 'Name#1:1': 'Home', 'Title#2:1': 'Old' }, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [] };
         }
         if (opts.method === 'GET' && opts.path === '/content/type/75/233') {
           return { contentType: { id: 75, contentTypeElements: [{ id: 1, name: 'Name', type: 1, sequence: 0 }, { id: 2, name: 'Title', type: 1, sequence: 1 }] }, channels: [], canPublishNow: true, canSaveAndApprove: true };
@@ -565,7 +565,7 @@ describe('SectionItem', () => {
           return { id: 75, contentTypeElements: [{ id: 1, name: 'Name', type: 1, sequence: 0 }, { id: 2, name: 'Title', type: 1, sequence: 1 }] };
         }
         if (opts.method === 'POST' && opts.path === '/content/233/42/en') {
-          return { id: 42, contentTypeID: 75, name: 'Home', elements: { 'Name#1:1': 'Home', 'Title#2:1': 'Updated' }, version: 2, owner: { id: 0, type: 'USER' }, channels: [] };
+          return { id: 42, contentTypeID: 75, name: 'Home', elements: { 'Name#1:1': 'Home', 'Title#2:1': 'Updated' }, version: '2.0', owner: { id: 0, type: 'USER' }, channels: [] };
         }
         if (opts.path === '/type/') return [];
         return undefined;
@@ -629,7 +629,7 @@ describe('SectionItem', () => {
         }
         if (opts.method === 'POST' && opts.path === '/content/233/en') {
           const body = opts.body as { name: string; elements: Record<string, unknown> };
-          return { id: 555, contentTypeID: 75, name: body.name, elements: body.elements, version: 1, owner: { id: 0, type: 'USER' }, channels: [] };
+          return { id: 555, contentTypeID: 75, name: body.name, elements: body.elements, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [] };
         }
         if (opts.path === '/type/') return [];
         return undefined;
@@ -688,7 +688,7 @@ describe('SectionItem — read-only guard', () => {
   });
 });
 
-describe('SectionItem — length validation (#49)', () => {
+describe('SectionItem — length validation', () => {
   const SECTION_RULES = {
     name: [{ msgTemplate: 'notBlank', required: true }, { msgTemplate: 'maxLength', maxLength: 50 }],
     'file-name': [{ msgTemplate: 'maxLength', maxLength: 50, required: false }],
