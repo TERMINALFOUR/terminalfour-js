@@ -8,11 +8,11 @@ import {
 } from './types.js';
 import { resolveLanguage, mapSectionTreeNode, ApiSectionTreeNode, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions, isOlderThanEntry } from './utils.js';
 import { ContentResource } from './resources/content-resource.js';
+import { toSectionWriteBody, ownContentTypeScopes, SectionContentTypeScope } from './section-write-body.js';
 import { SectionItem } from './models/section-item.js';
 import { SubsectionList } from './models/subsection-list.js';
 import { MediaCreateFn } from './element-resolver.js';
 import { ContentCache } from './content-cache.js';
-import { toSectionWriteBody, ownContentTypeScopes, SectionContentTypeScope } from './section-write-body.js';
 
 /** Options for {@link SectionRef.duplicate}. */
 export interface DuplicateOptions extends LanguageOption {

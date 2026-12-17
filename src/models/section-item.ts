@@ -97,19 +97,20 @@ export class SectionItem {
 
     const statusCode = STATUS_CODES[this.status] ?? (Number(this._rawData.status) || 0);
 
-    const updated = toSectionWriteBody(this._rawData, {
+    const updated = {
+      ...this._rawData,
       name: this.name,
       show: this.show,
       status: String(statusCode),
       'output-uri': this.outputUri,
       'file-name': this.filename,
       archive: this.archive,
-    });
+    };
 
     await this._httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.id}/${this._language}`,
-      body: updated,
+      body: toSectionWriteBody(updated),
     });
 
     this._rawData = {

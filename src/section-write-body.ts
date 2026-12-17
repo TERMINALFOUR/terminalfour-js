@@ -29,7 +29,7 @@ export function ownContentTypeScopes(scopes: SectionContentTypeScope[]): Section
  * them can send inherited entries. A section read without a content type list
  * gets none added.
  */
-export function toSectionWriteBody(section: ApiSectionDTO, changes: SectionWriteBody = {}): SectionWriteBody {
+export function toSectionWriteBody(section: SectionWriteBody, changes: SectionWriteBody = {}): SectionWriteBody {
   const body: SectionWriteBody = { ...section, ...changes };
   if (body.contentTypeScopes) body.contentTypeScopes = ownContentTypeScopes(body.contentTypeScopes);
   return body;
