@@ -620,6 +620,15 @@ export class ContentItem {
    * no version in this language.
    */
   readonly version: string | null;
+  /**
+   * `false` when the content has no version in this language yet. Terminalfour then
+   * returns a stand-in with an empty name and `'draft'` status. Fill it in and call
+   * `save()` to create the version in this language; the other languages stay
+   * unchanged. Worked out from `version` on every read, so it always matches
+   * `version !== null`. An own enumerable accessor, so spreads and `JSON.stringify()`
+   * keep it.
+   */
+  declare readonly existsInLanguage: boolean;
   readonly lastModified: Date | null;
   /**
    * Content owner's user ID. Written back by `save()`; assign a new ID to
@@ -695,6 +704,7 @@ export class ContentItem {
     this.language = data.language;
     this._status = mapStatus(data.status);
     this.version = data.version ?? null;
+    Object.defineProperty(this, 'existsInLanguage', { enumerable: true, get: () => this.version !== null });
     this.lastModified = data.lastModified ? new Date(data.lastModified) : null;
     this._publishDate = data.publishDate ? new Date(data.publishDate) : null;
     this._expiryDate = data.expiryDate ? new Date(data.expiryDate) : null;

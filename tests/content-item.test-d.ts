@@ -7,6 +7,11 @@ describe('ContentItem types', () => {
     expectTypeOf<ContentItem['version']>().toEqualTypeOf<string | null>();
   });
 
+  it('types existsInLanguage as a read-only boolean', () => {
+    expectTypeOf<ContentItem['existsInLanguage']>().toEqualTypeOf<boolean>();
+    expectTypeOf<Readonly<Pick<ContentItem, 'existsInLanguage'>>>().toEqualTypeOf<Pick<ContentItem, 'existsInLanguage'>>();
+  });
+
   it('types the raw version as an optional string', () => {
     expectTypeOf<ContentDTO['version']>().toEqualTypeOf<string | undefined>();
   });

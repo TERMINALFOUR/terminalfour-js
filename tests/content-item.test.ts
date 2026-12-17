@@ -110,6 +110,27 @@ describe('ContentItem', () => {
       const item = new ContentItem(withoutVersion(contentDTO), http, 10);
       expect(item.version).toBeNull();
     });
+
+    it('reports that the item exists in its language when the response has a version', () => {
+      const item = new ContentItem(contentDTO, http, 10);
+      expect(item.existsInLanguage).toBe(true);
+    });
+
+    it('reports that the item does not exist in its language when the response has no version', () => {
+      const item = new ContentItem(withoutVersion(contentDTO), http, 10);
+      expect(item.existsInLanguage).toBe(false);
+    });
+
+    it('includes existsInLanguage in its JSON', () => {
+      const item = new ContentItem(withoutVersion(contentDTO), http, 10);
+      expect(item.toJSON().existsInLanguage).toBe(false);
+    });
+
+    it('keeps existsInLanguage in a spread and in JSON.stringify output', () => {
+      const item = new ContentItem(withoutVersion(contentDTO), http, 10);
+      expect({ ...item }.existsInLanguage).toBe(false);
+      expect(JSON.parse(JSON.stringify(item)).existsInLanguage).toBe(false);
+    });
   });
 
   describe('owner', () => {
@@ -458,6 +479,13 @@ describe('ContentItem', () => {
       await item.save();
       expect(savedContentBody(http).version).toBeUndefined();
       expect(item.version).toBe('0.1');
+    });
+
+    it('reports that the item exists in its language once saving creates the version', async () => {
+      const item = await createContentItem(withoutVersion(contentDTO), http, 10, resolver, templateElements, typeRegistry);
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...contentDTO, version: '0.1' });
+      await item.save();
+      expect(item.existsInLanguage).toBe(true);
     });
 
     it('preserves field order after save', async () => {
