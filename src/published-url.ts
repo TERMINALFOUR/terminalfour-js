@@ -44,22 +44,69 @@ interface ApiPublishedUrl {
   isFulltext?: boolean;
 }
 
+/** The part of `GET /channel/{id}` that says whether the channel is a microsite. */
+interface ApiChannelParent {
+  parentChannelID?: number;
+}
+
 /**
  * Reads the published URL of a section, or of a content item within it.
  *
  * The channel is checked against the section's channels first, because the
  * URL endpoint answers a channel or section that doesn't apply with a
- * plausible-looking result instead of an error. Neither the channels nor the
- * URL is cached: both change when sections move or are published.
+ * plausible-looking result instead of an error. A microsite channel is
+ * answered through its parent channel (see {@link requestUrlThroughParents}).
+ * Neither the channels nor the URL is cached: both change when sections move
+ * or are published.
  */
 export async function fetchPublishedUrl(httpClient: HttpClient, target: PublishedUrlTarget): Promise<PublishedUrl> {
   const channel = await resolveSectionChannel(httpClient, target.sectionId, target.channel);
+  return toPublishedUrl(await requestUrlThroughParents(httpClient, channel.id, target));
+}
+
+/**
+ * Requests the URL in a channel and, while none comes back, in that channel's
+ * parent. Terminalfour returns no URL for a microsite's own channel and the
+ * microsite's URL through its parent channel, so a caller can pass either.
+ * The channel is only read when its URL is empty, and a parent already tried
+ * ends the climb.
+ */
+async function requestUrlThroughParents(
+  httpClient: HttpClient,
+  channelId: number,
+  target: PublishedUrlTarget,
+  triedChannelIds: Set<number> = new Set(),
+): Promise<ApiPublishedUrl> {
+  const raw = await requestPublishedUrl(httpClient, channelId, target);
+  if (raw.publishURL) return raw;
+  triedChannelIds.add(channelId);
+  const parentId = await readParentChannelId(httpClient, channelId);
+  if (parentId === null || triedChannelIds.has(parentId)) return raw;
+  return requestUrlThroughParents(httpClient, parentId, target, triedChannelIds);
+}
+
+async function requestPublishedUrl(httpClient: HttpClient, channelId: number, target: PublishedUrlTarget): Promise<ApiPublishedUrl> {
   const contentSegment = target.contentId === undefined ? '' : `/${target.contentId}`;
-  const raw = await httpClient.request<ApiPublishedUrl>({
+  return httpClient.request<ApiPublishedUrl>({
     method: 'GET',
-    path: `/channel/publishUrl/${channel.id}/${target.sectionId}/${target.language}${contentSegment}`,
+    path: `/channel/publishUrl/${channelId}/${target.sectionId}/${target.language}${contentSegment}`,
   });
-  return toPublishedUrl(raw);
+}
+
+/**
+ * Returns the parent channel's ID for a microsite, or `null` for a top-level
+ * channel. A failed read is surfaced with the original error as `cause`,
+ * because returning no URL would hide that a microsite's URL may exist.
+ */
+async function readParentChannelId(httpClient: HttpClient, channelId: number): Promise<number | null> {
+  let channel: ApiChannelParent;
+  try {
+    channel = await httpClient.request<ApiChannelParent>({ method: 'GET', path: `/channel/${channelId}` });
+  } catch (cause) {
+    throw new Error(`Could not read channel ${channelId} to look for its parent channel`, { cause });
+  }
+  const parentId = channel.parentChannelID;
+  return parentId !== undefined && parentId > 0 ? parentId : null;
 }
 
 function toPublishedUrl(raw: ApiPublishedUrl): PublishedUrl {

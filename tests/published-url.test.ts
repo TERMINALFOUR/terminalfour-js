@@ -12,6 +12,8 @@ const CONTENT_ID = 171;
 const SAMPLE_SITE = { id: 1, name: 'Sample Site' };
 const JSON_SITE = { id: 7, name: 'Sample Site - JSON' };
 const DUPLICATE_NAMED_SITE = { id: 9, name: 'Sample Site' };
+const MICROSITE = { id: 6, name: 'Microsite Test' };
+const NESTED_MICROSITE = { id: 8, name: 'Nested Microsite' };
 const UNKNOWN_CHANNEL_ID = 5;
 
 const SECTION_URL_RESPONSE = {
@@ -35,12 +37,44 @@ const EMPTY_URL_RESPONSE = {
   isFulltext: false,
 };
 
+const MICROSITE_URL_RESPONSE = {
+  publishURL: 'https://microsite.example.org/',
+  publishURLExists: false,
+  name: 'Microsite',
+  isFulltext: false,
+};
+
+interface MicrositeSetup {
+  urlsByChannel: Record<number, unknown>;
+  parentByChannel: Record<number, number | undefined>;
+  failChannelRead?: Error;
+}
+
+function mockMicrositeApi(channels: Array<{ id: number; name: string }>, setup: MicrositeSetup) {
+  const calls: RecordedCall[] = [];
+  const request = vi.fn(async (options: RecordedCall) => {
+    calls.push(options);
+    if (options.path === `/section/${SECTION_ID}/channels`) return channels;
+    const urlMatch = /^\/channel\/publishUrl\/(\d+)\//.exec(options.path);
+    if (urlMatch) return setup.urlsByChannel[Number(urlMatch[1])] ?? EMPTY_URL_RESPONSE;
+    const channelMatch = /^\/channel\/(\d+)$/.exec(options.path);
+    if (channelMatch) {
+      if (setup.failChannelRead) throw setup.failChannelRead;
+      const id = Number(channelMatch[1]);
+      return { id, name: `Channel ${id}`, parentChannelID: setup.parentByChannel[id] };
+    }
+    throw new Error(`Unexpected request: ${options.method} ${options.path}`);
+  }) as RequestMock;
+  return { http: { request } as unknown as HttpClient, calls };
+}
+
 function mockApi(channels: Array<{ id: number; name: string }>, urlResponse: unknown = SECTION_URL_RESPONSE) {
   const calls: RecordedCall[] = [];
   const request = vi.fn(async (options: RecordedCall) => {
     calls.push(options);
     if (options.path === `/section/${SECTION_ID}/channels`) return channels;
     if (options.path.startsWith('/channel/publishUrl/')) return urlResponse;
+    if (/^\/channel\/\d+$/.test(options.path)) return { id: SAMPLE_SITE.id, name: SAMPLE_SITE.name };
     throw new Error(`Unexpected request: ${options.method} ${options.path}`);
   }) as RequestMock;
   return { http: { request } as unknown as HttpClient, calls };
@@ -104,6 +138,104 @@ describe('fetchPublishedUrl()', () => {
     const result = await fetchPublishedUrl(api.http, { sectionId: SECTION_ID, language: 'en' });
 
     expect(result).toEqual({ url: 'https://example.org/new-section/', exists: false, name: 'New section', isFulltext: false });
+  });
+
+  describe('microsite channels', () => {
+    it('reads a microsite URL through its parent channel', async () => {
+      const microsite = mockMicrositeApi([MICROSITE, SAMPLE_SITE], {
+        urlsByChannel: { [SAMPLE_SITE.id]: MICROSITE_URL_RESPONSE },
+        parentByChannel: { [MICROSITE.id]: SAMPLE_SITE.id },
+      });
+
+      const result = await fetchPublishedUrl(microsite.http, { sectionId: SECTION_ID, language: 'en', channel: 'Microsite Test' });
+
+      expect(result).toEqual({ url: 'https://microsite.example.org/', exists: false, name: 'Microsite', isFulltext: false });
+      expect(microsite.calls.map((call) => call.path)).toEqual([
+        `/section/${SECTION_ID}/channels`,
+        `/channel/publishUrl/${MICROSITE.id}/${SECTION_ID}/en`,
+        `/channel/${MICROSITE.id}`,
+        `/channel/publishUrl/${SAMPLE_SITE.id}/${SECTION_ID}/en`,
+      ]);
+    });
+
+    it('keeps the content ID and language when reading through the parent channel', async () => {
+      const microsite = mockMicrositeApi([MICROSITE, SAMPLE_SITE], {
+        urlsByChannel: { [SAMPLE_SITE.id]: FULLTEXT_URL_RESPONSE },
+        parentByChannel: { [MICROSITE.id]: SAMPLE_SITE.id },
+      });
+
+      await fetchPublishedUrl(microsite.http, { sectionId: SECTION_ID, language: 'es', channel: MICROSITE.id, contentId: CONTENT_ID });
+
+      expect(urlRequestsOf(microsite.calls).map((call) => call.path)).toEqual([
+        `/channel/publishUrl/${MICROSITE.id}/${SECTION_ID}/es/${CONTENT_ID}`,
+        `/channel/publishUrl/${SAMPLE_SITE.id}/${SECTION_ID}/es/${CONTENT_ID}`,
+      ]);
+    });
+
+    it('climbs through nested microsites to the first channel with a URL', async () => {
+      const microsite = mockMicrositeApi([NESTED_MICROSITE, MICROSITE, SAMPLE_SITE], {
+        urlsByChannel: { [SAMPLE_SITE.id]: MICROSITE_URL_RESPONSE },
+        parentByChannel: { [NESTED_MICROSITE.id]: MICROSITE.id, [MICROSITE.id]: SAMPLE_SITE.id },
+      });
+
+      const result = await fetchPublishedUrl(microsite.http, { sectionId: SECTION_ID, language: 'en', channel: NESTED_MICROSITE.id });
+
+      expect(result.url).toBe('https://microsite.example.org/');
+      expect(urlRequestsOf(microsite.calls).map((call) => call.path)).toEqual([
+        `/channel/publishUrl/${NESTED_MICROSITE.id}/${SECTION_ID}/en`,
+        `/channel/publishUrl/${MICROSITE.id}/${SECTION_ID}/en`,
+        `/channel/publishUrl/${SAMPLE_SITE.id}/${SECTION_ID}/en`,
+      ]);
+    });
+
+    it('returns no URL when a top-level channel has none', async () => {
+      const topLevel = mockMicrositeApi([SAMPLE_SITE], { urlsByChannel: {}, parentByChannel: {} });
+
+      const result = await fetchPublishedUrl(topLevel.http, { sectionId: SECTION_ID, language: 'en' });
+
+      expect(result).toEqual({ url: null, exists: false, name: null, isFulltext: false });
+      expect(urlRequestsOf(topLevel.calls)).toHaveLength(1);
+    });
+
+    it('returns no URL when no channel up to the top level has one', async () => {
+      const microsite = mockMicrositeApi([MICROSITE, SAMPLE_SITE], {
+        urlsByChannel: {},
+        parentByChannel: { [MICROSITE.id]: SAMPLE_SITE.id },
+      });
+
+      const result = await fetchPublishedUrl(microsite.http, { sectionId: SECTION_ID, language: 'en', channel: MICROSITE.id });
+
+      expect(result.url).toBeNull();
+      expect(urlRequestsOf(microsite.calls)).toHaveLength(2);
+    });
+
+    it('stops when the parent channels loop back on themselves', async () => {
+      const looping = mockMicrositeApi([MICROSITE, NESTED_MICROSITE], {
+        urlsByChannel: {},
+        parentByChannel: { [MICROSITE.id]: NESTED_MICROSITE.id, [NESTED_MICROSITE.id]: MICROSITE.id },
+      });
+
+      const result = await fetchPublishedUrl(looping.http, { sectionId: SECTION_ID, language: 'en', channel: MICROSITE.id });
+
+      expect(result.url).toBeNull();
+      expect(urlRequestsOf(looping.calls)).toHaveLength(2);
+    });
+
+    it('does not read the channel when the URL comes back', async () => {
+      await fetchPublishedUrl(api.http, { sectionId: SECTION_ID, language: 'en', channel: 1 });
+
+      expect(api.calls.map((call) => call.path)).not.toContain('/channel/1');
+    });
+
+    it('throws with the cause when the channel cannot be read', async () => {
+      const failure = new Error('Network down');
+      const microsite = mockMicrositeApi([MICROSITE], { urlsByChannel: {}, parentByChannel: {}, failChannelRead: failure });
+
+      const error = await rejectionOf(fetchPublishedUrl(microsite.http, { sectionId: SECTION_ID, language: 'en' }));
+
+      expect(error.message).toBe(`Could not read channel ${MICROSITE.id} to look for its parent channel`);
+      expect(error.cause).toBe(failure);
+    });
   });
 
   describe('choosing the channel', () => {

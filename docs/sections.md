@@ -427,7 +427,7 @@ URLs belong to a channel and a language, so the same section can have a differen
 
 `language` follows the usual resolution: the `language` option, then the client's `defaultLanguage`, then `en`. The language isn't checked. A language the section has no name in, or that the channel doesn't publish, returns a URL with `exists: false`.
 
-A mirror section has its own URL. A link section's URL isn't usable as a link. A microsite channel returns `url: null`; pass the parent channel instead.
+A section in a microsite returns the microsite's URL whether you pass the microsite's channel or its parent channel. A mirror section has its own URL. A link section's URL isn't usable as a link.
 
 ---
 
