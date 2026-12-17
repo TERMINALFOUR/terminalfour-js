@@ -21,7 +21,7 @@ function dto(id: number, name: string): ContentDTO {
     language: 'en',
     status: 1,
     elements: {},
-    version: 1,
+    version: '1.0',
     owner: { id: 0, type: 'USER' },
     channels: [1],
   };

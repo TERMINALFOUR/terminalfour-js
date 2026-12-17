@@ -59,7 +59,7 @@ const helperDTO: ContentDTO = {
     'Name#1:1': 'formatDate',
     'Function Code#5:3': 'module.exports = function(date) { return date; }',
   },
-  version: 1,
+  version: '1.0',
   owner: { id: 0, type: 'USER' },
   channels: [1],
   lastModified: 1700000000000,
@@ -75,7 +75,7 @@ const partialDTO: ContentDTO = {
     'Name#1:1': 'header',
     'Code#6:3': '<header><h1>{{title}}</h1></header>',
   },
-  version: 1,
+  version: '1.0',
   owner: { id: 0, type: 'USER' },
   channels: [1],
   lastModified: 1700000001000,
@@ -98,7 +98,7 @@ function setupMocks(http: HttpClient) {
     if (opts.method === 'POST' && opts.path === `/content/${HELPERS_SECTION_ID}/en`) return helperDTO;
     if (opts.method === 'POST' && opts.path === `/content/${HELPERS_SECTION_ID}/100/en`) {
       const body = opts.body as Record<string, unknown>;
-      return { ...helperDTO, name: body.name, elements: body.elements, version: 2, lastModified: 1700000002000 };
+      return { ...helperDTO, name: body.name, elements: body.elements, version: '2.0', lastModified: 1700000002000 };
     }
 
     if (opts.method === 'GET' && opts.path.includes(`/hierarchy/${PARTIALS_SECTION_ID}/en/contents`)) {
@@ -108,7 +108,7 @@ function setupMocks(http: HttpClient) {
     if (opts.method === 'POST' && opts.path === `/content/${PARTIALS_SECTION_ID}/en`) return partialDTO;
     if (opts.method === 'POST' && opts.path === `/content/${PARTIALS_SECTION_ID}/200/en`) {
       const body = opts.body as Record<string, unknown>;
-      return { ...partialDTO, name: body.name, elements: body.elements, version: 2, lastModified: 1700000003000 };
+      return { ...partialDTO, name: body.name, elements: body.elements, version: '2.0', lastModified: 1700000003000 };
     }
 
     if (opts.method === 'DELETE') return undefined;

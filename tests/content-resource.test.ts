@@ -3,7 +3,7 @@ import { ContentResource } from '../src/resources/content-resource.js';
 import { HttpClient } from '../src/http-client.js';
 import { ContentDTO } from '../src/types.js';
 import { ELEMENT_TYPES, RequestMock } from './helpers.js';
-import { cacheSectionMirrorStatus } from '../src/utils.js';
+import { cacheSectionMirrorStatus, STATUS_CODES } from '../src/utils.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -41,7 +41,7 @@ const createdDTO: ContentDTO = {
   language: 'en',
   status: 1,
   elements: { 'Name#1:1': 'New Item', 'Title#2:1': 'Hello', 'Select Box#10:7': '1:1' },
-  version: 1,
+  version: '1.0',
   owner: { id: 0, type: 'USER' },
   channels: [1, 3],
 };
@@ -387,6 +387,112 @@ describe('ContentResource', () => {
       expect(listCall).toBeDefined();
       const opts = listCall![0] as { path: string };
       expect(opts.path).toContain('/hierarchy/233/en/contents');
+    });
+  });
+
+  describe('content with no version in the requested language', () => {
+    const TRANSLATED_ID = 1001;
+    const UNTRANSLATED_STATUS = -1;
+    const translatedSummary: ContentDTO = { ...createdDTO, id: TRANSLATED_ID, language: 'es', name: 'Contenido' };
+    const untranslatedSummary = {
+      id: createdDTO.id,
+      contentTypeID: createdDTO.contentTypeID,
+      status: UNTRANSLATED_STATUS,
+      elements: {},
+      owner: { id: 0, type: 'USER' },
+      channels: [],
+      sectionIDs: [233],
+    } as unknown as ContentDTO;
+    const untranslatedStandIn: ContentDTO = {
+      id: createdDTO.id,
+      contentTypeID: createdDTO.contentTypeID,
+      name: '',
+      language: 'es',
+      status: STATUS_CODES.draft,
+      elements: { 'Name#1:1': '', 'Title#2:1': '', 'Select Box#10:7': '' },
+      owner: { id: 0, type: 'USER' },
+      channels: [1, 3],
+      sectionIDs: [],
+    };
+
+    function mockSpanishSection() {
+      const baseMock = (http.request as RequestMock).getMockImplementation()!;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.method === 'GET' && opts.path === '/hierarchy/233/es/contents?showAll=false&removeNonTranslated=false') {
+          return { children: [untranslatedSummary, translatedSummary].map((content) => ({ id: content.id, content })), sortType: 0 };
+        }
+        if (opts.method === 'GET' && opts.path === `/content/233/${createdDTO.id}/es`) return untranslatedStandIn;
+        if (opts.method === 'POST' && opts.path === `/content/233/${createdDTO.id}/es`) return { ...createdDTO, language: 'es', name: 'Título', version: '0.1' };
+        return baseMock(opts);
+      });
+    }
+
+    it('flags which listed items exist in the requested language', async () => {
+      mockSpanishSection();
+      const items = await resource.list({ language: 'es' });
+      expect(items.map((item) => [item.id, item.existsInLanguage])).toEqual([
+        [createdDTO.id, false],
+        [TRANSLATED_ID, true],
+      ]);
+    });
+
+    it('lists an untranslated item in the listed language with an empty name and draft status, as get() reads it', async () => {
+      mockSpanishSection();
+      const [listed] = await resource.list({ language: 'es' });
+      const fetched = await resource.get(createdDTO.id, { language: 'es' });
+      expect({ language: listed.language, name: listed.name, status: listed.status })
+        .toEqual({ language: 'es', name: '', status: 'draft' });
+      expect({ language: fetched.language, name: fetched.name, status: fetched.status })
+        .toEqual({ language: 'es', name: '', status: 'draft' });
+    });
+
+    it('leaves listed translated items as Terminalfour returns them', async () => {
+      mockSpanishSection();
+      const [, translated] = await resource.list({ language: 'es' });
+      expect({ language: translated.language, name: translated.name, status: translated.status })
+        .toEqual({ language: 'es', name: 'Contenido', status: 'pending' });
+    });
+
+    it('fills in a listed summary whose version is null the same way as one with no version', async () => {
+      mockSpanishSection();
+      const spanishSectionMock = (http.request as RequestMock).getMockImplementation()!;
+      const spanishListingPath = '/hierarchy/233/es/contents?showAll=false&removeNonTranslated=false';
+      const summaryWithNullVersion = { ...untranslatedSummary, version: null } as unknown as ContentDTO;
+      (http.request as RequestMock).mockImplementation(async (opts) => (opts.path === spanishListingPath
+        ? { children: [{ id: summaryWithNullVersion.id, content: summaryWithNullVersion }], sortType: 0 }
+        : spanishSectionMock(opts)));
+      const [listed] = await resource.list({ language: 'es' });
+      expect({ name: listed.name, status: listed.status, existsInLanguage: listed.existsInLanguage })
+        .toEqual({ name: '', status: 'draft', existsInLanguage: false });
+    });
+
+    it('moves a listed untranslated item in the listed language', async () => {
+      mockSpanishSection();
+      const DESTINATION_SECTION = 500;
+      cacheSectionMirrorStatus(http as unknown as object, DESTINATION_SECTION, {});
+      const [listed] = await resource.list({ language: 'es' });
+      (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+      await listed.move(DESTINATION_SECTION);
+      const moveCall = (http.request as RequestMock).mock.calls.find(([opts]) => opts.method === 'MOVE');
+      expect(moveCall![0].path).toBe('/content/es');
+    });
+
+    it('returns a stand-in from get() that saving turns into the translation', async () => {
+      mockSpanishSection();
+      const item = await resource.get(createdDTO.id, { language: 'es' });
+      expect(item.existsInLanguage).toBe(false);
+      item.name = 'Título';
+      await item.save();
+      expect(item.existsInLanguage).toBe(true);
+    });
+
+    it('creates the translation through update() with a language', async () => {
+      mockSpanishSection();
+      const translated = await resource.update(createdDTO.id, { name: 'Título', fields: { 'My Title': 'Hola' } }, { language: 'es' });
+      const saveCall = (http.request as RequestMock).mock.calls.find(([opts]) => opts.method === 'POST' && opts.path === `/content/233/${createdDTO.id}/es`);
+      expect(saveCall![0].body).toMatchObject({ name: 'Título', language: 'es', elements: { 'Name#1:1': 'Título', 'Title#2:1': 'Hola' } });
+      expect(saveCall![0].body).not.toHaveProperty('version', expect.anything());
+      expect(translated.existsInLanguage).toBe(true);
     });
   });
 
