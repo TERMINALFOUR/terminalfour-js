@@ -4,7 +4,7 @@
  * Packs the built `dist/` with `npm pack`, installs the tarball into a temporary
  * directory outside the repository, and checks that:
  * - `import` and `require()` both load it and expose the same export names,
- *   including the key runtime exports;
+ *   with the key runtime exports as functions under both;
  * - a small consumer type-checks against the installed declarations under
  *   `nodenext` (ESM and CommonJS files) and `bundler` module resolution.
  *
@@ -26,6 +26,8 @@ const REPO_TYPE_ROOTS = join(REPO_ROOT, 'node_modules', '@types');
 /**
  * Node 22.12+ lets `require()` load an ES module, which would hide a `require` condition pointing at
  * the ESM build. The package supports Node 18, where that fails, so CommonJS checks turn it off.
+ * Node 18 rejects the flag itself, which is one reason development needs Node 22.12 or later
+ * (see CONTRIBUTING.md).
  */
 const COMMONJS_ONLY_FLAGS = ['--input-type=commonjs', '--no-experimental-require-module'];
 
@@ -64,19 +66,38 @@ function installConsumer(directory, tarball) {
   npm(['install', tarball, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock'], directory);
 }
 
-/** Loads the installed package in a fresh Node process and returns its sorted export names. */
-function exportNames(consumerDir, moduleSystem) {
-  const [flags, script] = moduleSystem === 'esm'
-    ? [['--input-type=module'], `const sdk = await import(${JSON.stringify(PACKAGE_NAME)}); console.log(JSON.stringify(Object.keys(sdk)));`]
-    : [COMMONJS_ONLY_FLAGS, `const sdk = require(${JSON.stringify(PACKAGE_NAME)}); console.log(JSON.stringify(Object.keys(sdk)));`];
-  return JSON.parse(run(process.execPath, [...flags, '--eval', script], consumerDir)).sort();
+/** Labels used in error messages for each module system. */
+const MODULE_SYSTEM_LABELS = { esm: 'ESM', cjs: 'CommonJS' };
+
+/**
+ * Loads the installed package as `sdk` in a fresh Node process, with `import` for `'esm'` or
+ * `require()` for `'cjs'`, runs `body` (which must print one JSON value) and returns that value.
+ */
+function evaluateWithPackage(consumerDir, moduleSystem, body) {
+  const packageName = JSON.stringify(PACKAGE_NAME);
+  const [flags, load] = moduleSystem === 'esm'
+    ? [['--input-type=module'], `const sdk = await import(${packageName});`]
+    : [COMMONJS_ONLY_FLAGS, `const sdk = require(${packageName});`];
+  return JSON.parse(run(process.execPath, [...flags, '--eval', `${load}\n${body}`], consumerDir));
 }
 
-/** Loads the installed package in a fresh Node process and returns the `typeof` each required export. */
-function requiredExportTypes(consumerDir) {
-  const script = `const sdk = require(${JSON.stringify(PACKAGE_NAME)});
-console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(REQUIRED_EXPORTS)}.map((name) => [name, typeof sdk[name]]))));`;
-  return JSON.parse(run(process.execPath, [...COMMONJS_ONLY_FLAGS, '--eval', script], consumerDir));
+/** Returns the package's sorted export names under the given module system. */
+function exportNames(consumerDir, moduleSystem) {
+  return evaluateWithPackage(consumerDir, moduleSystem, 'console.log(JSON.stringify(Object.keys(sdk)));').sort();
+}
+
+/** Returns the `typeof` each required export under the given module system. */
+function requiredExportTypes(consumerDir, moduleSystem) {
+  const names = JSON.stringify(REQUIRED_EXPORTS);
+  return evaluateWithPackage(consumerDir, moduleSystem, `console.log(JSON.stringify(Object.fromEntries(${names}.map((name) => [name, typeof sdk[name]]))));`);
+}
+
+/** Throws when any required export isn't a function under the given module system. */
+function assertRequiredExportsAreFunctions(consumerDir, moduleSystem) {
+  const notFunctions = Object.entries(requiredExportTypes(consumerDir, moduleSystem)).filter(([, type]) => type !== 'function');
+  if (notFunctions.length === 0) return;
+  const listed = notFunctions.map(([name, type]) => `${name} (${type})`).join(', ');
+  throw new Error(`Expected these ${MODULE_SYSTEM_LABELS[moduleSystem]} exports to be functions: ${listed}`);
 }
 
 function checkRuntimeExports(consumerDir) {
@@ -88,10 +109,8 @@ function checkRuntimeExports(consumerDir) {
     const onlyCjs = cjsNames.filter((name) => !esmNames.includes(name));
     throw new Error(`ESM and CommonJS exports differ. Only in ESM: [${onlyEsm.join(', ')}]. Only in CommonJS: [${onlyCjs.join(', ')}]`);
   }
-  const notFunctions = Object.entries(requiredExportTypes(consumerDir)).filter(([, type]) => type !== 'function');
-  if (notFunctions.length > 0) {
-    throw new Error(`Expected these exports to be functions: ${notFunctions.map(([name, type]) => `${name} (${type})`).join(', ')}`);
-  }
+  assertRequiredExportsAreFunctions(consumerDir, 'esm');
+  assertRequiredExportsAreFunctions(consumerDir, 'cjs');
   return esmNames.length;
 }
 

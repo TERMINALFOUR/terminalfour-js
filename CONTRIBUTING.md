@@ -10,6 +10,7 @@ service. Read the licence before you start.
 All contributions require a signed [CLA](./CLA.md).
 
 ## Getting Set Up
+Development needs Node.js 22.12 or later. The test suite and `npm run check:package` don't run on older versions, although the published SDK supports Node.js 18 and later.
 
 ```bash
 npm ci          # install dependencies
