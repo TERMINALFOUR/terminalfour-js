@@ -11,6 +11,7 @@ import { ContentList } from '../models/content-list.js';
 import { ElementResolver, TemplateElement, ResolveContext, MediaCreateFn } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
 import { ContentCache } from '../content-cache.js';
+import { fetchPublishedUrl, PublishedUrl, PublishedUrlOptions } from '../published-url.js';
 
 /** Raw content type response from GET /contenttype/{id} */
 interface RawContentType {
@@ -210,6 +211,21 @@ export class ContentResource {
   async get(id: number, options?: LanguageOption): Promise<ContentItem> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     return this.load(id, language, { resolveFields: true });
+  }
+
+  /**
+   * Returns a content item's published URL in this section, in one channel
+   * and language.
+   *
+   * This is the item's fulltext page when it has one in that channel
+   * (`isFulltext: true`), and otherwise the section's URL. The item is not
+   * read first, so an ID that isn't in this section also gets the section's
+   * URL. `channel` is a channel ID or exact name, and can be left out when the
+   * section belongs to only one channel.
+   */
+  async url(id: number, options?: PublishedUrlOptions): Promise<PublishedUrl> {
+    const language = resolveLanguage(options?.language, this.defaultLanguage);
+    return fetchPublishedUrl(this.httpClient, { sectionId: this.sectionId, language, channel: options?.channel, contentId: id });
   }
 
   private async load(id: number, language: string, itemOptions: { resolveFields: boolean }): Promise<ContentItem> {

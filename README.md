@@ -74,8 +74,8 @@ Construct the client in server-side code and return only the data the browser ne
 
 | Resource | Operations |
 |---|---|
-| **Sections** | get, create, update, delete, purge, move, duplicate, mirror, mirrors, tree, subsections, reorder subsections, channels, owner, metadata, page layouts, edit rights, content types, publish |
-| **Content** | list, get, create, update, delete, purge, move, duplicate, mirror, reorder, approve, approveAll |
+| **Sections** | get, create, update, delete, purge, move, duplicate, mirror, mirrors, tree, subsections, reorder subsections, channels, owner, metadata, page layouts, edit rights, content types, publish, published URL |
+| **Content** | list, get, create, update, delete, purge, move, duplicate, mirror, reorder, approve, approveAll, published URL |
 | **Content Types** | list, get, create, update, delete, add/remove fields, conditional elements, content layouts (CRUD) |
 | **Lists** | list, get, create, update, delete, add/remove items |
 | **Groups** | list, get, create, update, delete, add/remove members |

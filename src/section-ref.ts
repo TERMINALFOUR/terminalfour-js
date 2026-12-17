@@ -12,6 +12,7 @@ import { SectionItem } from './models/section-item.js';
 import { SubsectionList } from './models/subsection-list.js';
 import { MediaCreateFn } from './element-resolver.js';
 import { ContentCache } from './content-cache.js';
+import { fetchPublishedUrl, PublishedUrl, PublishedUrlOptions } from './published-url.js';
 
 /** Options for {@link SectionRef.duplicate}. */
 export interface DuplicateOptions extends LanguageOption {
@@ -341,6 +342,19 @@ export class SectionRef {
       method: 'GET',
       path: `/section/${this.sectionId}/channels`,
     });
+  }
+
+  /**
+   * Returns the section's published URL in one channel and language.
+   *
+   * `channel` is a channel ID or exact name, and can be left out when the
+   * section belongs to only one channel. Otherwise the error lists the
+   * section's channels. `exists` is `false` when the URL can't be reached,
+   * usually because the section hasn't been published yet.
+   */
+  async url(options?: PublishedUrlOptions): Promise<PublishedUrl> {
+    const language = resolveLanguage(options?.language, this.defaultLanguage);
+    return fetchPublishedUrl(this.httpClient, { sectionId: this.sectionId, language, channel: options?.channel });
   }
 
   /**

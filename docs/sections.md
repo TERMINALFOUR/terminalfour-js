@@ -9,6 +9,7 @@
 - [Navigate the section tree](#navigate-the-section-tree)
 - [Manage section configuration](#manage-section-configuration)
 - [Publish](#publish)
+- [Published URL](#published-url)
 
 ## Read and update a section
 
@@ -402,6 +403,31 @@ await t4.section(237).publish({ channelId: 1, branch: true }); // selected chann
 ```
 
 When a section belongs to multiple channels, you must supply `channelId`. Otherwise, the SDK throws an error that lists the available channels.
+
+## Published URL
+
+```typescript
+const home = await t4.section(233).url({ channel: 1 });
+// { url: 'https://example.org/', exists: true, name: 'Home', isFulltext: false }
+
+await t4.section(233).url({ channel: 'Sample Site', language: 'es' }); // channel by name
+await t4.section(246).url(); // selects the channel if there is only one
+```
+
+URLs belong to a channel and a language, so the same section can have a different URL in each. `url()` returns:
+
+| Property | Value |
+|---|---|
+| `url` | The section's URL, or `null` when there is none in this channel and language |
+| `exists` | `false` when the URL can't be reached, usually because the section hasn't been published yet |
+| `name` | The section's name, or `null` when it has no name in this language |
+| `isFulltext` | Always `false` for a section. See [content URLs](./content.md#published-url) |
+
+`channel` takes a channel ID or the exact channel name. When the section belongs to multiple channels and you leave it out, the SDK throws an error that lists them. It also throws when the channel isn't one of the section's channels, when two of the section's channels share the name you passed (pass the ID instead), and when the section has no channels or doesn't exist.
+
+`language` follows the usual resolution: the `language` option, then the client's `defaultLanguage`, then `en`. The language isn't checked. A language the section has no name in, or that the channel doesn't publish, returns a URL with `exists: false`.
+
+A mirror section has its own URL. A link section's URL isn't usable as a link. A microsite channel returns `url: null`; pass the parent channel instead.
 
 ---
 
