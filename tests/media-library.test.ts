@@ -221,7 +221,7 @@ describe('MediaLibrary', () => {
   describe('root id cache', () => {
     const CONFIG_PATH = '/config/mediaLibrary.section';
     const RESPONSE_DELAY_MS = 20;
-    function mockRootConfig(rootIds: string[], delayMs = 0): RecordedCall[] {
+    function mockRootConfig(rootIds: Array<string | Error>, delayMs = 0): RecordedCall[] {
       const calls: RecordedCall[] = [];
       let configCount = 0;
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (req: RecordedCall) => {
@@ -229,6 +229,7 @@ describe('MediaLibrary', () => {
         if (req.path === CONFIG_PATH) {
           const value = nth(rootIds, configCount++);
           if (delayMs > 0) await delay(delayMs);
+          if (value instanceof Error) throw value;
           return { name: 'mediaLibrary.section', type: 'section', value };
         }
         if (/^\/hierarchy\/\d+\/en\/subsections/.test(req.path)) return { children: [] };
@@ -261,6 +262,14 @@ describe('MediaLibrary', () => {
       expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(1);
       expect(a.id).toBe(2);
       expect(b.id).toBe(2);
+    });
+
+    it('retries GET /config/mediaLibrary.section after a failed lookup', async () => {
+      const lookupFailure = new Error('503 Service Unavailable');
+      const calls = mockRootConfig([lookupFailure, '2']);
+      await expect(library.tree()).rejects.toBe(lookupFailure);
+      await expect(library.tree()).resolves.toEqual({ id: 2, name: 'Media Library' });
+      expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(2);
     });
 
     it('does not keep a root id whose request resolves after invalidateAllCaches()', async () => {

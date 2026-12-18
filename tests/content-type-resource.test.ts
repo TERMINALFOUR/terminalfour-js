@@ -3572,17 +3572,73 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
   });
 
   describe('reading element types and editors', () => {
-    it('reads an HTML editor as "Editor <id>" when the editor list cannot be read', async () => {
+    const htmlBodyContentType = () => rawContentType({
+      contentTypeElements: [rawElement(2, 'Body', { type: 3, contentTypeElementConfiguration: { editorID: TINYMCE_EDITOR_ID } })],
+    });
+
+    /** A route that fails its first request with `failure` and answers `answer()` after that. */
+    const failingOnceWith = (failure: Error, answer: () => unknown) => {
+      let requests = 0;
+      return () => {
+        requests += 1;
+        if (requests === 1) throw failure;
+        return answer();
+      };
+    };
+
+    it('reads an HTML editor missing from the editor list as "Editor <id>"', async () => {
+      serve({
+        'GET /htmlEditor': () => HTML_EDITORS.filter((editor) => editor.id !== TINYMCE_EDITOR_ID),
+        [`GET ${CONTENT_TYPE_PATH}`]: htmlBodyContentType,
+      });
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      expect(ct.fields.Body.editor).toBe(`Editor ${TINYMCE_EDITOR_ID}`);
+    });
+
+    it('rejects get() when the editor list cannot be read', async () => {
+      const lookupFailure = new Error('editors unavailable');
+      serve({
+        'GET /htmlEditor': () => { throw lookupFailure; },
+        [`GET ${CONTENT_TYPE_PATH}`]: htmlBodyContentType,
+      });
+      await expect(resource.get(CONTENT_TYPE_ID)).rejects.toBe(lookupFailure);
+    });
+
+    it('retries the editor list after a failed lookup', async () => {
+      serve({
+        'GET /htmlEditor': failingOnceWith(new Error('editors unavailable'), () => HTML_EDITORS),
+        [`GET ${CONTENT_TYPE_PATH}`]: htmlBodyContentType,
+      });
+      await rejectionOf(resource.get(CONTENT_TYPE_ID));
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      expect(ct.fields.Body.editor).toBe('TinyMCE');
+      expect(callsTo('GET', '/htmlEditor')).toHaveLength(2);
+    });
+
+    it.each([
+      ['no HTML element', rawElement(2, 'Title', { alias: 'Title' })],
+      ['an HTML element with no editor set', rawElement(2, 'Body', { type: 3 })],
+    ])('reads a content type with %s without the editor list', async (_label, element) => {
       serve({
         'GET /htmlEditor': rejectingWith('editors unavailable'),
-        [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType({
-          contentTypeElements: [rawElement(2, 'Body', { type: 3, contentTypeElementConfiguration: { editorID: TINYMCE_EDITOR_ID } })],
-        }),
+        [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType({ contentTypeElements: [element] }),
       });
-
       const ct = await resource.get(CONTENT_TYPE_ID);
+      expect(Object.keys(ct.fields)).toEqual([element.name]);
+      expect(ct.fields[element.name].editor).toBeUndefined();
+      expect(callsTo('GET', '/htmlEditor')).toHaveLength(0);
+    });
 
-      expect(ct.fields.Body.editor).toBe(`Editor ${TINYMCE_EDITOR_ID}`);
+    it('retries the element type list after a failed lookup', async () => {
+      const lookupFailure = new Error('types unavailable');
+      serve({
+        'GET /type/': failingOnceWith(lookupFailure, () => ELEMENT_TYPES),
+        [`GET ${CONTENT_TYPE_PATH}`]: htmlBodyContentType,
+      });
+      await expect(resource.get(CONTENT_TYPE_ID)).rejects.toBe(lookupFailure);
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      expect(ct.fields.Body.type).toBe('HTML');
+      expect(callsTo('GET', '/type/')).toHaveLength(2);
     });
 
     it('reads an element type ID missing from the type list as "Type <id>"', async () => {
@@ -3633,6 +3689,50 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
       expect(configurations).toEqual([{ editorID: TINYMCE_EDITOR_ID }, { editorID: STANDARD_TEXTAREA_EDITOR_ID }]);
     });
 
+    it('reads the created editor from the editor list read before the POST', async () => {
+      let editorReads = 0;
+      serve({
+        'GET /htmlEditor': () => {
+          editorReads += 1;
+          if (editorReads > 1) throw new Error('editors unavailable');
+          return HTML_EDITORS;
+        },
+        [`GET ${NAMES_PATH}`]: () => [],
+        [`POST ${CREATE_PATH}`]: () => ({
+          ...createdContentType(),
+          contentTypeElements: [
+            rawElement(1, 'Name', { alias: 'Name' }),
+            rawElement(2, 'Body', { alias: 'Body', type: 3, contentTypeElementConfiguration: { editorID: TINYMCE_EDITOR_ID } }),
+          ],
+        }),
+      });
+      const ct = await resource.create({ name: 'New CT', elements: [{ name: 'Body', type: 'HTML', editor: 'TinyMCE' }] }, NO_WAIT);
+      expect(ct.fields.Body.editor).toBe('TinyMCE');
+      expect(callsTo('GET', '/htmlEditor')).toHaveLength(1);
+    });
+
+    it('rejects and sends no POST when an HTML element is created and the editor list cannot be read', async () => {
+      serve({
+        'GET /htmlEditor': rejectingWith('editors unavailable'),
+        [`GET ${NAMES_PATH}`]: () => [],
+        [`POST ${CREATE_PATH}`]: createdContentType,
+      });
+      await expect(resource.create({ name: 'New CT', elements: [{ name: 'Body', type: 'HTML' }] }, NO_WAIT))
+        .rejects.toThrow('editors unavailable');
+      expect(callsTo('POST', CREATE_PATH)).toHaveLength(0);
+    });
+
+    it('creates a content type with no HTML element without the editor list', async () => {
+      serve({
+        'GET /htmlEditor': rejectingWith('editors unavailable'),
+        [`GET ${NAMES_PATH}`]: () => [],
+        [`POST ${CREATE_PATH}`]: createdContentType,
+      });
+      const ct = await resource.create({ name: 'New CT', elements: TITLE_ELEMENT }, NO_WAIT);
+      expect(ct.id).toBe(createdContentType().id);
+      expect(callsTo('GET', '/htmlEditor')).toHaveLength(0);
+    });
+
     it.each([
       ['the given workflow and user level as strings', { workflow: 7, minUserLevel: 'moderator' }, { workflow: '7', minAuthLevel: '1' }],
       ['an empty workflow and the contributor level by default', {}, { workflow: '', minAuthLevel: '2' }],
@@ -3664,6 +3764,28 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
 
       expect(callsTo('GET', NAMES_PATH)).toHaveLength(2);
       expect(sentBody('POST', CREATE_PATH).name).toBe('New CT (1)');
+    });
+
+    it('keeps a names read started after clearCache() when an earlier read fails', async () => {
+      let rejectStaleRead!: (error: Error) => void;
+      let resolveFreshRead!: (names: unknown[]) => void;
+      const namesReads = [
+        new Promise((_resolve, reject) => { rejectStaleRead = reject; }),
+        new Promise((resolve) => { resolveFreshRead = resolve; }),
+      ];
+      serveCreate(() => nth(namesReads, callsTo('GET', NAMES_PATH).length - 1));
+      const staleCreate = rejectionOf(resource.create({ name: 'Stale', elements: TITLE_ELEMENT }, NO_WAIT));
+      await delay(0);
+      invalidateAllCaches();
+      const firstCreate = resource.create({ name: 'First', elements: TITLE_ELEMENT }, NO_WAIT);
+      await delay(0);
+      rejectStaleRead(new Error('names unavailable'));
+      await staleCreate;
+      const secondCreate = resource.create({ name: 'Second', elements: TITLE_ELEMENT }, NO_WAIT);
+      await delay(0);
+      expect(callsTo('GET', NAMES_PATH)).toHaveLength(2);
+      resolveFreshRead([]);
+      await Promise.all([firstCreate, secondCreate]);
     });
   });
 

@@ -1,6 +1,7 @@
 import { HttpClient } from './http-client.js';
 import { ContentDTO } from './types.js';
-import { DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertKnownKeys, declareUpdateOptions } from './utils.js';
+import { TtlValue, assertRequired, assertKnownKeys, declareUpdateOptions } from './utils.js';
+import { cachedLookup } from './layout-lookups.js';
 
 /** Config endpoint response shape */
 interface ConfigResponse {
@@ -149,53 +150,38 @@ export class HandlebarsContentResource {
   private readonly httpClient: HttpClient;
   private readonly config: HandlebarsResourceConfig;
 
-  private sectionIdPromise: Promise<number> | null = null;
-  private sectionIdExpiresAt = 0;
-  private sectionIdEpoch = -1;
-
-  private contentTypeIdPromise: Promise<number> | null = null;
-  private contentTypeIdExpiresAt = 0;
-  private contentTypeIdEpoch = -1;
+  private readonly sectionIdCache = new TtlValue<Promise<number>>();
+  private readonly contentTypeIdCache = new TtlValue<Promise<number>>();
 
   constructor(httpClient: HttpClient, config: HandlebarsResourceConfig) {
     this.httpClient = httpClient;
     this.config = config;
   }
 
-  /** Fetches and caches the section ID */
+  /** Fetches and caches the section ID. A failed lookup is not cached. */
   private getSectionId(): Promise<number> {
-    if (!this.sectionIdPromise || Date.now() > this.sectionIdExpiresAt || this.sectionIdEpoch < getCacheEpoch()) {
-      this.sectionIdExpiresAt = Date.now() + DEFAULT_CACHE_TTL;
-      this.sectionIdEpoch = getCacheEpoch();
-      this.sectionIdPromise = this.httpClient.request<ConfigResponse>({
-        method: 'POST',
-        path: this.config.sectionIdConfigPath,
-        body: {},
-      }).then((res) => {
-        const opt = res.options.find((o) => o.name === this.config.sectionIdOptionName);
-        if (!opt) throw new Error(`Could not resolve ${this.config.displayName.toLowerCase()} section ID from config`);
-        return Number(opt.value);
-      });
-    }
-    return this.sectionIdPromise;
+    return cachedLookup(this.sectionIdCache, () =>
+      this.readConfigId(this.config.sectionIdConfigPath, this.config.sectionIdOptionName, 'section ID'),
+    );
   }
 
-  /** Fetches and caches the content type ID */
+  /** Fetches and caches the content type ID. A failed lookup is not cached. */
   private getContentTypeId(): Promise<number> {
-    if (!this.contentTypeIdPromise || Date.now() > this.contentTypeIdExpiresAt || this.contentTypeIdEpoch < getCacheEpoch()) {
-      this.contentTypeIdExpiresAt = Date.now() + DEFAULT_CACHE_TTL;
-      this.contentTypeIdEpoch = getCacheEpoch();
-      this.contentTypeIdPromise = this.httpClient.request<ConfigResponse>({
-        method: 'POST',
-        path: this.config.contentTypeIdConfigPath,
-        body: {},
-      }).then((res) => {
-        const opt = res.options.find((o) => o.name === this.config.contentTypeIdOptionName);
-        if (!opt) throw new Error(`Could not resolve ${this.config.displayName.toLowerCase()} content type ID from config`);
-        return Number(opt.value);
-      });
-    }
-    return this.contentTypeIdPromise;
+    return cachedLookup(this.contentTypeIdCache, () =>
+      this.readConfigId(this.config.contentTypeIdConfigPath, this.config.contentTypeIdOptionName, 'content type ID'),
+    );
+  }
+
+  /** Reads one numeric option from a config page. Throws when the page doesn't hold the option. */
+  private async readConfigId(configPath: string, optionName: string, label: string): Promise<number> {
+    const res = await this.httpClient.request<ConfigResponse>({
+      method: 'POST',
+      path: configPath,
+      body: {},
+    });
+    const opt = res.options.find((o) => o.name === optionName);
+    if (!opt) throw new Error(`Could not resolve ${this.config.displayName.toLowerCase()} ${label} from config`);
+    return Number(opt.value);
   }
 
   /**
