@@ -2,9 +2,9 @@ import { HttpClient } from '../http-client.js';
 import { mapStatus, STATUS_CODES, assertRequired, assertSectionNotMirrored, isDeepEqual } from '../utils.js';
 import { ApiSectionDTO } from '../types.js';
 import { ContentResource } from '../resources/content-resource.js';
+import { resolveMetaDataTypeId } from '../section-meta-data-type.js';
 import { MediaCreateFn } from '../element-resolver.js';
 import { validateSectionFieldLengths } from '../section-ref.js';
-import { resolveMetaDataTypeId } from '../section-meta-data-type.js';
 
 /**
  * Deep-copies customFields so later in-place edits to lists, dates and repeater
