@@ -4,6 +4,7 @@ import { ApiSectionDTO } from '../types.js';
 import { ContentResource } from '../resources/content-resource.js';
 import { MediaCreateFn } from '../element-resolver.js';
 import { validateSectionFieldLengths } from '../section-ref.js';
+import { resolveMetaDataTypeId } from '../section-meta-data-type.js';
 
 /**
  * Deep-copies customFields so later in-place edits to lists, dates and repeater
@@ -11,6 +12,20 @@ import { validateSectionFieldLengths } from '../section-ref.js';
  */
 function snapshotCustomFields(customFields: Record<string, unknown> | null): Record<string, unknown> | null {
   return customFields ? structuredClone(customFields) : null;
+}
+
+/** The section's `metaData` as the API returns it. */
+type SectionMetaData = { id?: number; type?: number; enabled?: boolean };
+
+/** The custom field values `save()` will write, and the content type they are written as. */
+interface PendingCustomFieldsWrite {
+  metaDataTypeId: number;
+  changedCustomFields: Record<string, unknown>;
+}
+
+function ownMetaDataTypeId(raw: ApiSectionDTO): number | null {
+  const type = raw.metaData?.type ?? 0;
+  return type > 0 ? type : null;
 }
 
 /**
@@ -35,6 +50,13 @@ export class SectionItem {
   archive: boolean;
   /** Custom fields from the section's metadata content. `null` when no metadata is configured. */
   customFields: Record<string, unknown> | null;
+  /**
+   * ID of the content type `customFields` come from (the instance's Section Meta
+   * Data content type), so its elements can be read with `contentTypes.get()`.
+   * The section's own metadata type, or the instance-level one when the section
+   * has none. `null` when no metadata content type is configured.
+   */
+  readonly metaDataTypeId: number | null;
 
   private readonly _httpClient!: HttpClient;
   private readonly _language!: string;
@@ -48,6 +70,7 @@ export class SectionItem {
     language: string,
     customFields?: Record<string, unknown> | null,
     mediaCreateFn?: MediaCreateFn | null,
+    metaDataTypeId?: number | null,
   ) {
     this.id = raw.id;
     this.parentId = raw.parent ?? null;
@@ -71,6 +94,7 @@ export class SectionItem {
     this.archive = raw.archive ?? false;
     this.customFields = customFields ?? null;
     this._initialCustomFields = snapshotCustomFields(customFields ?? null);
+    this.metaDataTypeId = metaDataTypeId === undefined ? ownMetaDataTypeId(raw) : metaDataTypeId;
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
     Object.defineProperty(this, '_language', { value: language, enumerable: false });
     Object.defineProperty(this, '_mediaCreateFn', { value: mediaCreateFn ?? null, enumerable: false });
@@ -85,6 +109,9 @@ export class SectionItem {
    * Only name, filename and outputUri values that changed since they were read
    * are length-checked, so unrelated edits still save a section that already
    * holds an over-length value and no rules request is made when none changed.
+   * When customFields changed, their metadata content type is resolved before
+   * the section is written, so a missing type or a failed configuration read
+   * leaves the section unchanged.
    */
   async save(): Promise<void> {
     assertRequired(this.name, 'Section name');
@@ -93,6 +120,7 @@ export class SectionItem {
     if (Object.keys(changedLengthFields).length > 0) {
       await validateSectionFieldLengths(this._httpClient, changedLengthFields);
     }
+    const pendingCustomFields = await this._pendingCustomFieldsWrite();
 
     const statusCode = STATUS_CODES[this.status] ?? (Number(this._rawData.status) || 0);
 
@@ -122,42 +150,46 @@ export class SectionItem {
       archive: this.archive,
     };
 
-    await this._saveCustomFields();
+    if (pendingCustomFields) await this._writeCustomFields(pendingCustomFields);
   }
 
   /**
-   * Creates or updates the section's metadata content when customFields changed.
-   * Compares current customFields to the snapshot taken at construction time.
+   * Works out which customFields `save()` has to write, and resolves their
+   * metadata content type. Returns `null` when there is nothing to write.
    *
    * - When the snapshot is null but `customFields` is now set, the user assigned
-   *   custom fields on a section that had none, so the change is always saved.
+   *   custom fields on a section that had none, so every field is written.
+   * - Throws when no metadata content type is configured anywhere on the
+   *   instance, or when the instance configuration can't be read.
+   */
+  private async _pendingCustomFieldsWrite(): Promise<PendingCustomFieldsWrite | null> {
+    if (this.customFields === null) return null;
+    const changedCustomFields = this._changedCustomFields();
+    if (this._initialCustomFields !== null && Object.keys(changedCustomFields).length === 0) return null;
+    const metaDataTypeId = await resolveMetaDataTypeId(this._httpClient, this._metaData()?.type);
+    if (metaDataTypeId === null) {
+      throw new Error(
+        'Cannot save customFields: no Section Meta Data content type is configured on this T4 instance',
+      );
+    }
+    return { metaDataTypeId, changedCustomFields };
+  }
+
+  /**
+   * Creates or updates the section's metadata content with the pending changes.
+   *
    * - When the section has no metadata content yet, it is created with its Name
    *   element set to the section name, and the new content ID is written back to
    *   the raw `metaData` so later saves update it instead of creating another.
    * - The snapshot is refreshed afterwards so the next save doesn't re-persist
    *   unchanged fields.
    */
-  private async _saveCustomFields(): Promise<void> {
-    if (this.customFields === null) return;
-
-    const changedCustomFields = this._changedCustomFields();
-    if (this._initialCustomFields !== null && Object.keys(changedCustomFields).length === 0) return;
-
-    const meta = this._rawData.metaData as { id?: number; type?: number; enabled?: boolean } | undefined;
-    const metaDataTypeId = await this._resolveMetaDataTypeId(meta?.type ?? 0);
-
-    if (!metaDataTypeId) {
-      throw new Error(
-        'Cannot save customFields: no Section Meta Data content type is configured on this T4 instance',
-      );
-    }
-
+  private async _writeCustomFields({ metaDataTypeId, changedCustomFields }: PendingCustomFieldsWrite): Promise<void> {
+    const meta = this._metaData();
     const contentResource = new ContentResource(
       this._httpClient, this.id, this._language, this._mediaCreateFn,
     );
-
     const metaContentId = meta?.id ?? 0;
-
     if (metaContentId > 0) {
       const item = await contentResource.update(metaContentId, {
         fields: changedCustomFields,
@@ -172,35 +204,14 @@ export class SectionItem {
       });
       this.customFields = this._stripName(item.fields) ?? this.customFields;
       if (meta) {
-        (meta as { id: number }).id = item.id;
+        meta.id = item.id;
       }
     }
-
     this._initialCustomFields = snapshotCustomFields(this.customFields);
   }
 
-  /**
-   * Resolves the Section Meta Data content type ID.
-   *
-   * Prefers the section's own `metaData.type`, but falls back to the
-   * instance-level configuration (`GET /config/hierarchy.metaDataContentType`)
-   * when the section has none. This covers sections created before a metadata
-   * content type existed, or created via the API without one, while a metadata
-   * content type is now configured on the instance. Returns `0` when no metadata
-   * content type is configured anywhere.
-   */
-  private async _resolveMetaDataTypeId(sectionMetaDataType: number): Promise<number> {
-    if (sectionMetaDataType > 0) return sectionMetaDataType;
-
-    try {
-      const config = await this._httpClient.request<{ name: string; type: string; value: string }>({
-        method: 'GET',
-        path: '/config/hierarchy.metaDataContentType',
-      });
-      return parseInt(config.value, 10) || 0;
-    } catch {
-      return 0;
-    }
+  private _metaData(): SectionMetaData | undefined {
+    return this._rawData.metaData as SectionMetaData | undefined;
   }
 
   /**

@@ -3,7 +3,8 @@ import { SectionRef, SectionValidationRules } from '../src/section-ref.js';
 import { SectionItem } from '../src/models/section-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { assertSectionNotMirroredCached, invalidateAllCaches } from '../src/utils.js';
-import { ELEMENT_TYPES, RecordedCall, RequestMock, nth, fetchesOf, delay } from './helpers.js';
+import { ELEMENT_TYPES, RecordedCall, RequestMock, nth, fetchesOf, delay, rejectionOf } from './helpers.js';
+import { T4ApiError } from '../src/errors.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -16,6 +17,10 @@ const SECTION_VALIDATION_RULES = {
   'output-uri': [{ msgTemplate: 'maxLength', maxLength: 50, required: false }],
   seo: [{ msgTemplate: 'maxLength', maxLength: 600, required: false }],
 };
+
+const META_DATA_CONFIG_PATH = '/config/hierarchy.metaDataContentType';
+/** The instance answer for sections without a metadata type of their own: none configured. */
+const NO_INSTANCE_META_DATA_TYPE = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '0' };
 
 const parentSection = {
   id: 233,
@@ -1219,6 +1224,180 @@ describe('SectionRef', () => {
     });
   });
 
+  describe('metaDataTypeId', () => {
+    const CONFIG_PATH = '/config/hierarchy.metaDataContentType';
+    const SECTION_META_DATA_TYPE_ID = 75;
+    const INSTANCE_META_DATA_TYPE_ID = 81;
+    const READ_FAILURE_MESSAGE = 'Could not read the Section Meta Data content type from the instance configuration';
+    const sectionWithType = { id: 233, name: 'Typed', parent: 100, metaData: { id: 0, type: SECTION_META_DATA_TYPE_ID, enabled: true, active: true } };
+    const sectionWithoutType = { id: 233, name: 'Untyped', parent: 100, metaData: { id: 0, type: 0, enabled: false, active: false } };
+    const configOption = (value: string) => ({ name: 'hierarchy.metaDataContentType', type: 'contentType', value });
+    const configOptionNotSet = () => new T4ApiError({
+      statusCode: 409,
+      statusText: 'Conflict',
+      responseBody: { errorText: 'Config option not set: hierarchy.metaDataContentType' },
+      requestUrl: CONFIG_PATH,
+      requestMethod: 'GET',
+    });
+
+    /** Answers each request from `routes` keyed by `"METHOD path"`, records it, and fails on anything else. */
+    function route(routes: Record<string, () => unknown>): RecordedCall[] {
+      const calls: RecordedCall[] = [];
+      (http.request as RequestMock).mockImplementation(async (opts: RecordedCall) => {
+        calls.push(opts);
+        const answer = routes[`${opts.method} ${opts.path}`];
+        if (!answer) throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+        return answer();
+      });
+      return calls;
+    }
+
+    const writesIn = (calls: RecordedCall[]) => calls.filter((c) => c.method !== 'GET');
+
+    describe('get()', () => {
+      it("is the section's own metadata type, without reading the instance configuration", async () => {
+        const calls = route({ 'GET /hierarchy/233/en': () => sectionWithType });
+        const section = await ref.get();
+        expect(section.metaDataTypeId).toBe(SECTION_META_DATA_TYPE_ID);
+        expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(0);
+      });
+
+      it('falls back to the instance configuration when the section has no metadata type', async () => {
+        route({
+          'GET /hierarchy/233/en': () => sectionWithoutType,
+          [`GET ${CONFIG_PATH}`]: () => configOption(String(INSTANCE_META_DATA_TYPE_ID)),
+        });
+        const section = await ref.get();
+        expect(section.metaDataTypeId).toBe(INSTANCE_META_DATA_TYPE_ID);
+      });
+
+      it('is null when no metadata content type is configured', async () => {
+        route({
+          'GET /hierarchy/233/en': () => sectionWithoutType,
+          [`GET ${CONFIG_PATH}`]: () => { throw configOptionNotSet(); },
+        });
+        const section = await ref.get();
+        expect(section.metaDataTypeId).toBeNull();
+      });
+
+      it('raises a failed configuration read with the original error as cause', async () => {
+        const configFailure = new Error('config unavailable');
+        route({
+          'GET /hierarchy/233/en': () => sectionWithoutType,
+          [`GET ${CONFIG_PATH}`]: () => { throw configFailure; },
+        });
+        const error = await rejectionOf(ref.get());
+        expect(error.message).toBe(READ_FAILURE_MESSAGE);
+        expect(error.cause).toBe(configFailure);
+      });
+
+      it('reads the instance configuration once across sections on the same client', async () => {
+        const calls = route({
+          'GET /hierarchy/233/en': () => sectionWithoutType,
+          'GET /hierarchy/234/en': () => ({ ...sectionWithoutType, id: 234 }),
+          [`GET ${CONFIG_PATH}`]: () => configOption(String(INSTANCE_META_DATA_TYPE_ID)),
+        });
+        await new SectionRef(http, 233, 'en').get();
+        await new SectionRef(http, 234, 'en').get();
+        expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(1);
+      });
+    });
+
+    describe('update()', () => {
+      it('returns the section with its metadata content type', async () => {
+        route({
+          'GET /hierarchy/233/en': () => sectionWithType,
+          'GET /validationrule/section': () => SECTION_VALIDATION_RULES,
+          'PUT /hierarchy/233/en': () => undefined,
+        });
+        const section = await ref.update({ show: false });
+        expect(section.metaDataTypeId).toBe(SECTION_META_DATA_TYPE_ID);
+      });
+    });
+
+    describe('addSection()', () => {
+      const parentWithoutType = { ...parentSection, metaData: { id: 0, type: 0, enabled: false, active: false } };
+      const childWithoutType = { ...createdSection, metaData: { id: 0, type: 0, enabled: false, active: false } };
+
+      it("is the metadata content type the child's custom fields were created with", async () => {
+        route({
+          'GET /validationrule/section': () => SECTION_VALIDATION_RULES,
+          'GET /hierarchy/233/en': () => parentWithoutType,
+          [`GET ${CONFIG_PATH}`]: () => { throw configOptionNotSet(); },
+          'POST /hierarchy/en': () => childWithoutType,
+          'GET /hierarchy/500/en': () => childWithoutType,
+        });
+        const child = await ref.addSection({ name: 'Child' });
+        expect(child.metaDataTypeId).toBeNull();
+      });
+
+      it('raises a failed configuration read before creating the section', async () => {
+        const configFailure = new Error('config unavailable');
+        const calls = route({
+          'GET /validationrule/section': () => SECTION_VALIDATION_RULES,
+          'GET /hierarchy/233/en': () => parentWithoutType,
+          [`GET ${CONFIG_PATH}`]: () => { throw configFailure; },
+        });
+        const error = await rejectionOf(ref.addSection({ name: 'Child' }));
+        expect(error.message).toBe(READ_FAILURE_MESSAGE);
+        expect(error.cause).toBe(configFailure);
+        expect(writesIn(calls)).toHaveLength(0);
+      });
+
+      it('rejects customFields before creating the section when no metadata content type is configured', async () => {
+        const calls = route({
+          'GET /validationrule/section': () => SECTION_VALIDATION_RULES,
+          'GET /hierarchy/233/en': () => parentWithoutType,
+          [`GET ${CONFIG_PATH}`]: () => { throw configOptionNotSet(); },
+        });
+        await expect(ref.addSection({ name: 'Child', customFields: { Title: 'X' } }))
+          .rejects.toThrow('Cannot set customFields: no Section Meta Data content type is configured on this T4 instance');
+        expect(writesIn(calls)).toHaveLength(0);
+      });
+    });
+
+    describe('duplicate()', () => {
+      const DUPLICATE_BODY = 'Duplicated section id: 795\nDUPLICATE_BRANCH_SUCCESS';
+      const destinationSection = { id: 794, name: 'Dest', parent: 1 };
+
+      it("is the copy's own metadata type", async () => {
+        route({
+          'GET /hierarchy/233/en': () => sectionWithType,
+          'GET /hierarchy/794/en': () => destinationSection,
+          'COPY /hierarchy/233/en': () => DUPLICATE_BODY,
+          'GET /hierarchy/795/en': () => ({ ...sectionWithType, id: 795 }),
+        });
+        const copy = await ref.duplicate(794);
+        expect(copy.metaDataTypeId).toBe(SECTION_META_DATA_TYPE_ID);
+      });
+
+      it('falls back to the instance configuration when the copy has no metadata type', async () => {
+        const calls = route({
+          'GET /hierarchy/233/en': () => sectionWithoutType,
+          'GET /hierarchy/794/en': () => destinationSection,
+          [`GET ${CONFIG_PATH}`]: () => configOption(String(INSTANCE_META_DATA_TYPE_ID)),
+          'COPY /hierarchy/233/en': () => DUPLICATE_BODY,
+          'GET /hierarchy/795/en': () => ({ ...sectionWithoutType, id: 795 }),
+        });
+        const copy = await ref.duplicate(794);
+        expect(copy.metaDataTypeId).toBe(INSTANCE_META_DATA_TYPE_ID);
+        expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(1);
+      });
+
+      it('raises a failed configuration read before copying the section', async () => {
+        const configFailure = new Error('config unavailable');
+        const calls = route({
+          'GET /hierarchy/233/en': () => sectionWithoutType,
+          'GET /hierarchy/794/en': () => destinationSection,
+          [`GET ${CONFIG_PATH}`]: () => { throw configFailure; },
+        });
+        const error = await rejectionOf(ref.duplicate(794));
+        expect(error.message).toBe(READ_FAILURE_MESSAGE);
+        expect(writesIn(calls)).toHaveLength(0);
+      });
+    });
+  });
+
   describe('update()', () => {
     const currentSection = {
       id: 233, name: 'Old Name', parent: 100, status: '0', show: true,
@@ -1260,6 +1439,7 @@ describe('SectionRef', () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
         if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return { ...currentSection, status: putBody ? '2' : '0' };
         if (opts.method === 'PUT' && opts.path === '/hierarchy/233/en') { putBody = opts.body; return undefined; }
+        if (opts.path === META_DATA_CONFIG_PATH) return NO_INSTANCE_META_DATA_TYPE;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
 
@@ -1274,6 +1454,7 @@ describe('SectionRef', () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
         if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return { ...currentSection, name: putBody ? 'New Name' : 'Old Name' };
         if (opts.method === 'PUT' && opts.path === '/hierarchy/233/en') { putBody = opts.body; return undefined; }
+        if (opts.path === META_DATA_CONFIG_PATH) return NO_INSTANCE_META_DATA_TYPE;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
 
@@ -1318,6 +1499,7 @@ describe('SectionRef', () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.method === 'GET' && opts.path === '/hierarchy/233/fr') return currentSection;
         if (opts.method === 'PUT' && opts.path === '/hierarchy/233/fr') return undefined;
+        if (opts.path === META_DATA_CONFIG_PATH) return NO_INSTANCE_META_DATA_TYPE;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
 
@@ -1716,6 +1898,7 @@ describe('SectionRef', () => {
           if (o.method === 'GET' && o.path === '/hierarchy/794/en') return opts?.dest ?? { id: 794, name: 'Dest', parent: 1 };
           if (o.method === 'COPY' && o.path === '/hierarchy/233/en') return opts?.body ?? SUCCESS_BODY;
           if (o.method === 'GET' && o.path === '/hierarchy/795/en') return newSection;
+          if (o.path === META_DATA_CONFIG_PATH) return NO_INSTANCE_META_DATA_TYPE;
           throw new Error(`Unexpected: ${o.method} ${o.path}`);
         },
       );
@@ -1817,6 +2000,7 @@ describe('SectionRef', () => {
             return 'Duplicated section id: 795\nDUPLICATE_BRANCH_SUCCESS';
           }
           if (o.method === 'GET' && o.path === '/hierarchy/795/fr') return { id: 795, name: 'Source', parent: 794 };
+          if (o.path === META_DATA_CONFIG_PATH) return NO_INSTANCE_META_DATA_TYPE;
           throw new Error(`Unexpected: ${o.method} ${o.path}`);
         },
       );
@@ -1878,6 +2062,7 @@ describe('SectionRef', () => {
           }
           if (o.method === 'GET' && o.path === '/hierarchy/233/mirrors/en') return mirrorDtos;
           if (o.method === 'GET' && o.path === '/hierarchy/1888/en') return { id: 1888, name: 'Program Outline', parent: 1408 };
+          if (o.path === META_DATA_CONFIG_PATH) return NO_INSTANCE_META_DATA_TYPE;
           throw new Error(`Unexpected: ${o.method} ${o.path}`);
         },
       );
@@ -2721,6 +2906,7 @@ describe('SectionRef — length validation', () => {
         calls.push(opts);
         if (opts.method === 'GET' && opts.path === '/hierarchy/233/en') return { ...currentSection };
         if (opts.method === 'PUT' && opts.path === '/hierarchy/233/en') return undefined;
+        if (opts.path === META_DATA_CONFIG_PATH) return NO_INSTANCE_META_DATA_TYPE;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
 
@@ -2753,6 +2939,7 @@ describe('SectionRef — length validation', () => {
           currentSection = { ...currentSection, ...opts.body };
           return undefined;
         }
+        if (opts.path === META_DATA_CONFIG_PATH) return NO_INSTANCE_META_DATA_TYPE;
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
     });
