@@ -133,6 +133,21 @@ function toChannelLanguageFromRaw(raw: RawChannelLanguage): ChannelLanguage {
 }
 
 /**
+ * Declares `Channel.languages`, whose setter accepts more than its getter returns, which a class
+ * field can't express. The constructor defines it on each instance as an enumerable own accessor,
+ * so spreads, `Object.keys()` and `JSON.stringify()` include it; a class accessor lives on the
+ * prototype, where all three skip it.
+ */
+export interface Channel {
+  /**
+   * Published languages. Assign language codes, or objects carrying a `code`; the name and
+   * charset are filled in from the instance when the channel is saved.
+   */
+  get languages(): ChannelLanguage[];
+  set languages(value: ChannelLanguageInput[]);
+}
+
+/**
  * A channel or microsite. A microsite is a channel with a `parentId`; it takes its layout and
  * languages from its parent, so those settings can't be set on it.
  *
@@ -166,7 +181,7 @@ export class Channel {
   pageLayout: string;
   readonly microSites?: Array<{ id: number; name: string }>;
   readonly fileExtensions: string[];
-  private _languages: ChannelLanguage[];
+  private _languages!: ChannelLanguage[];
   /** @internal */
   private readonly _httpClient!: HttpClient;
   private readonly _lookups!: ChannelLookups;
@@ -179,6 +194,7 @@ export class Channel {
     Object.defineProperty(this, '_lookups', { value: lookups, enumerable: false });
     Object.defineProperty(this, '_rawData', { value: raw, enumerable: false, writable: true });
     Object.defineProperty(this, '_baseline', { value: undefined, enumerable: false, writable: true });
+    Object.defineProperty(this, '_languages', { value: [], enumerable: false, writable: true });
     this.id = raw.id;
     this.parentId = raw.parentChannelID;
     this.name = raw.name;
@@ -196,6 +212,14 @@ export class Channel {
     this.fullTextExtension = raw.fullTextExtension ?? '';
     this.pageLayout = pageLayout;
     this._languages = (raw.languages ?? []).map(toChannelLanguageFromRaw);
+    Object.defineProperty(this, 'languages', {
+      enumerable: true,
+      configurable: true,
+      get: () => this._languages,
+      set: (value: ChannelLanguageInput[]) => {
+        this._languages = value.map(toChannelLanguage);
+      },
+    });
     this.microSites = (raw.microSites ?? []).length > 0
       ? raw.microSites.map((ms) => ({ id: ms.id, name: ms.name }))
       : undefined;
@@ -203,18 +227,6 @@ export class Channel {
       .sort((a, b) => a.priority - b.priority)
       .map((e) => e.extension);
     this._baseline = this.currentBaseline();
-  }
-
-  /**
-   * Published languages. Assign language codes, or objects carrying a `code`; the name and
-   * charset are filled in from the instance when the channel is saved.
-   */
-  get languages(): ChannelLanguage[] {
-    return this._languages;
-  }
-
-  set languages(value: ChannelLanguageInput[]) {
-    this._languages = value.map(toChannelLanguage);
   }
 
   private get isMicrosite(): boolean {

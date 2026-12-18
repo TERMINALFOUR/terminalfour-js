@@ -148,6 +148,41 @@ describe('ChannelResource', () => {
       ]);
     });
 
+    describe('languages in copies', () => {
+      const TWO_LANGUAGES = [
+        { code: 'en', name: 'English', charset: 'ISO-8859-15' },
+        { code: 'es', name: 'Spanish', charset: 'UTF-8' },
+      ];
+
+      async function getTwoLanguageChannel() {
+        (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ...rawDetail, languages: TWO_LANGUAGES });
+        return resource.get(1);
+      }
+
+      it('keeps languages in a spread copy', async () => {
+        const channel = await getTwoLanguageChannel();
+        expect({ ...channel }.languages).toEqual(TWO_LANGUAGES);
+      });
+
+      it('keeps languages in JSON.stringify output', async () => {
+        const channel = await getTwoLanguageChannel();
+        const serialised = JSON.parse(JSON.stringify(channel)) as { languages: unknown };
+        expect(serialised.languages).toEqual(TWO_LANGUAGES);
+      });
+
+      it('lists languages as an own key, without the internal backing field', async () => {
+        const channel = await getTwoLanguageChannel();
+        expect(Object.keys(channel)).toContain('languages');
+        expect(Object.keys(channel)).not.toContain('_languages');
+      });
+
+      it('copies languages assigned after the read', async () => {
+        const channel = await getTwoLanguageChannel();
+        channel.languages = ['fr'];
+        expect({ ...channel }.languages).toEqual([{ code: 'fr', name: '', charset: '' }]);
+      });
+    });
+
     it('sorts file extensions by priority', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce(rawDetail);
       const channel = await resource.get(1);
