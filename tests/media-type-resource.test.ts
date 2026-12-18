@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MediaTypeResource, MediaType } from '../src/resources/media-type-resource.js';
+import { MediaTypeResource, MediaType, MediaTypeLayout } from '../src/resources/media-type-resource.js';
 import { HttpClient } from '../src/http-client.js';
-import { rejectionOf } from './helpers.js';
+import { RecordedCall, rejectionOf } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -608,6 +608,143 @@ describe('MediaTypeResource', () => {
       mediaType.extensions = [];
       const saveError = await rejectionOf(mediaType.save());
       expect(saveError.message).toBe(createError.message);
+    });
+  });
+});
+
+describe('MediaType default layout', () => {
+  const CSS_TYPE_ID = 4;
+  const CSS_TYPE_PATH = `/mediaType/${CSS_TYPE_ID}`;
+  const STORED_DEFAULT = 'css/*';
+  const INLINE = 'css/inline';
+  const RECURSIVE = 'css/**';
+  const UNKNOWN_LAYOUT = 'css/missing';
+  const NEW_TYPE_NAME = 'Stylesheet';
+  const CREATED_TYPE_ID = 21;
+
+  let http: HttpClient;
+  let resource: MediaTypeResource;
+  let calls: RecordedCall[];
+
+  beforeEach(() => {
+    calls = [];
+    http = { request: vi.fn(async (opts: RecordedCall) => {
+      calls.push(opts);
+      if (opts.method === 'GET' && opts.path === CSS_TYPE_PATH) return structuredClone(rawGetCssResponse);
+      if (opts.method === 'PUT' && opts.path === CSS_TYPE_PATH) return undefined;
+      if (opts.method === 'POST' && opts.path === '/mediaType') return { id: 0, name: NEW_TYPE_NAME };
+      if (opts.method === 'GET' && opts.path === '/mediaType/') return [{ id: CREATED_TYPE_ID, name: NEW_TYPE_NAME }];
+      if (opts.method === 'GET' && opts.path === `/mediaType/${CREATED_TYPE_ID}`) return { ...rawGetCssResponse, id: CREATED_TYPE_ID, name: NEW_TYPE_NAME };
+      throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+    }) } as unknown as HttpClient;
+    resource = new MediaTypeResource(http);
+  });
+
+  const writesOf = (method: string) => calls.filter((call) => call.method === method);
+  const sentDefaults = (method: string) =>
+    (writesOf(method)[0].body as { formatters: Array<{ isDefault: boolean; mediaLayout: string }> }).formatters
+      .filter((formatter) => formatter.isDefault)
+      .map((formatter) => formatter.mediaLayout);
+  const layout = (name: string, isDefault: boolean): MediaTypeLayout => ({ name, default: isDefault });
+  const unknownLayoutError = (names: string[]) =>
+    `Default layout "${UNKNOWN_LAYOUT}" is not one of the layouts: ${names.map((name) => `"${name}"`).join(', ')}`;
+
+  describe('update()', () => {
+    it('uses the default flags in layouts when defaultLayout is not passed', async () => {
+      const updated = await resource.update(CSS_TYPE_ID, { layouts: [layout(STORED_DEFAULT, false), layout(INLINE, true)] });
+      expect(sentDefaults('PUT')).toEqual([INLINE]);
+      expect(updated.defaultLayout).toBe(INLINE);
+    });
+
+    it('accepts layouts that leave out the stored default', async () => {
+      await resource.update(CSS_TYPE_ID, { layouts: [layout(RECURSIVE, false), layout(INLINE, true)] });
+      expect(sentDefaults('PUT')).toEqual([INLINE]);
+    });
+
+    it('lets a passed defaultLayout override the flags, even when it is the stored default', async () => {
+      const updated = await resource.update(CSS_TYPE_ID, {
+        layouts: [layout(STORED_DEFAULT, false), layout(INLINE, true)],
+        defaultLayout: STORED_DEFAULT,
+      });
+      expect(sentDefaults('PUT')).toEqual([STORED_DEFAULT]);
+      expect(updated.layouts).toEqual([layout(STORED_DEFAULT, true), layout(INLINE, false)]);
+    });
+
+    it('throws and sends no PUT when defaultLayout is not one of the layouts', async () => {
+      await expect(resource.update(CSS_TYPE_ID, { defaultLayout: UNKNOWN_LAYOUT })).rejects.toThrow(unknownLayoutError([STORED_DEFAULT]));
+      expect(writesOf('PUT')).toHaveLength(0);
+    });
+
+    it('does not change the layouts it was given', async () => {
+      const layouts = [layout(STORED_DEFAULT, true), layout(INLINE, false)];
+      await resource.update(CSS_TYPE_ID, { layouts, defaultLayout: INLINE });
+      expect(layouts).toEqual([layout(STORED_DEFAULT, true), layout(INLINE, false)]);
+    });
+  });
+
+  describe('save()', () => {
+    it('uses the default flags in reassigned layouts when defaultLayout is unchanged', async () => {
+      const mediaType = await resource.get(CSS_TYPE_ID);
+      mediaType.layouts = [layout(RECURSIVE, false), layout(INLINE, true)];
+      await mediaType.save();
+      expect(sentDefaults('PUT')).toEqual([INLINE]);
+      expect(mediaType.defaultLayout).toBe(INLINE);
+    });
+
+    it('lets a changed defaultLayout override the flags', async () => {
+      const mediaType = await resource.get(CSS_TYPE_ID);
+      mediaType.layouts = [layout(STORED_DEFAULT, true), layout(INLINE, false)];
+      mediaType.defaultLayout = INLINE;
+      await mediaType.save();
+      expect(sentDefaults('PUT')).toEqual([INLINE]);
+      expect(mediaType.layouts).toEqual([layout(STORED_DEFAULT, false), layout(INLINE, true)]);
+    });
+
+    it('uses the flags after a save that changed defaultLayout', async () => {
+      const mediaType = await resource.get(CSS_TYPE_ID);
+      mediaType.layouts = [layout(STORED_DEFAULT, true), layout(INLINE, false)];
+      mediaType.defaultLayout = INLINE;
+      await mediaType.save();
+      mediaType.layouts = [layout(STORED_DEFAULT, true), layout(INLINE, false)];
+      await mediaType.save();
+      expect((writesOf('PUT')[1].body as { formatters: Array<{ isDefault: boolean; mediaLayout: string }> }).formatters
+        .filter((formatter) => formatter.isDefault).map((formatter) => formatter.mediaLayout)).toEqual([STORED_DEFAULT]);
+    });
+
+    it('throws, sends no PUT and keeps its layouts when defaultLayout is not one of the layouts', async () => {
+      const mediaType = await resource.get(CSS_TYPE_ID);
+      mediaType.defaultLayout = UNKNOWN_LAYOUT;
+      await expect(mediaType.save()).rejects.toThrow(unknownLayoutError([STORED_DEFAULT]));
+      expect(writesOf('PUT')).toHaveLength(0);
+      expect(mediaType.layouts).toEqual([layout(STORED_DEFAULT, true)]);
+    });
+
+    it('does not change the layout objects assigned to it', async () => {
+      const mediaType = await resource.get(CSS_TYPE_ID);
+      const layouts = [layout(STORED_DEFAULT, true), layout(INLINE, false)];
+      mediaType.layouts = layouts;
+      mediaType.defaultLayout = INLINE;
+      await mediaType.save();
+      expect(layouts).toEqual([layout(STORED_DEFAULT, true), layout(INLINE, false)]);
+    });
+  });
+
+  describe('create()', () => {
+    const createData = (layouts: MediaTypeLayout[], defaultLayout?: string) => ({
+      name: NEW_TYPE_NAME, extensions: ['css'], binary: false, layouts, defaultLayout,
+    });
+
+    it('throws and sends no POST when defaultLayout is not one of the layouts', async () => {
+      await expect(resource.create(createData([layout(STORED_DEFAULT, true), layout(INLINE, false)], UNKNOWN_LAYOUT)))
+        .rejects.toThrow(unknownLayoutError([STORED_DEFAULT, INLINE]));
+      expect(writesOf('POST')).toHaveLength(0);
+    });
+
+    it('does not change the layouts it was given', async () => {
+      const layouts = [layout(STORED_DEFAULT, true), layout(INLINE, false)];
+      await resource.create(createData(layouts, INLINE));
+      expect(sentDefaults('POST')).toEqual([INLINE]);
+      expect(layouts).toEqual([layout(STORED_DEFAULT, true), layout(INLINE, false)]);
     });
   });
 });

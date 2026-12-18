@@ -81,6 +81,28 @@ mediaType.defaultLayout = 'image/*';
 await mediaType.save();
 ```
 
+### Choose the default layout
+
+The `default` flags in `layouts` decide which layout is the default. To change the layouts, pass or assign them with the flags you want:
+
+```typescript
+await t4.mediaTypes.update(4, {
+  layouts: [
+    { name: 'css/*', default: false },
+    { name: 'css/inline', default: true },
+  ],
+});
+```
+
+`defaultLayout` overrides the flags. In `update()` and `create()` it applies whenever you pass it. On the mutable item it applies when you change it before `save()`. The layout it names becomes the only default, and it must be one of the layouts:
+
+```typescript
+await t4.mediaTypes.update(4, { defaultLayout: 'css/missing' });
+// Error: Default layout "css/missing" is not one of the layouts: "css/*", "css/inline"
+```
+
+The SDK copies the layouts you pass, so your own layout objects keep their `default` flags. After `save()` or `update()`, `layouts` and `defaultLayout` on the media type show what was saved.
+
 ## Set the maximum size
 
 `maxSize` accepts:
@@ -94,7 +116,7 @@ On read, `maxSize` is a formatted string or `null`.
 ## Validation rules
 
 1. `parseForTags` cannot be `true` when `binary` is `true`. Tag parsing applies only to text-based media such as CSS, JavaScript, and PHP.
-2. Every media type requires at least one default layout.
+2. Every media type requires at least one default layout, and `defaultLayout` must name one of its layouts.
 3. Every media type requires at least one file extension and at least one layout.
 
 These rules apply to `create()`, `update()` and `save()`. A broken rule throws before the media type is written.

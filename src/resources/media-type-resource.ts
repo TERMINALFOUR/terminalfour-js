@@ -43,13 +43,30 @@ export interface MediaTypeData {
   defaultLayout: string;
 }
 
+/** The name of the layout marked as the default, or `''` when none is. */
+function defaultLayoutName(layouts: MediaTypeLayout[]): string {
+  return layouts.find((l) => l.default)?.name ?? '';
+}
+
+/**
+ * Copies `layouts` with only the layout named `defaultLayout` marked as the
+ * default. The caller's layout objects are left unchanged. Throws, listing the
+ * layout names, when no layout has that name. An empty list is returned as is,
+ * so the "at least one layout" rule reports it.
+ */
+function markDefaultLayout(layouts: MediaTypeLayout[], defaultLayout: string): MediaTypeLayout[] {
+  if (layouts.length > 0 && !layouts.some((l) => l.name === defaultLayout)) {
+    const names = layouts.map((l) => `"${l.name}"`).join(', ');
+    throw new Error(`Default layout "${defaultLayout}" is not one of the layouts: ${names}`);
+  }
+  return layouts.map((l) => ({ ...l, default: l.name === defaultLayout }));
+}
+
 function mapFromDetail(raw: RawMediaType): MediaTypeData {
   const layouts: MediaTypeLayout[] = (raw.formatters ?? []).map((f) => ({
     name: f.mediaLayout,
     default: f.isDefault,
   }));
-  const defaultLayout = layouts.find((l) => l.default)?.name ?? '';
-
   return {
     id: raw.id,
     name: raw.name,
@@ -60,7 +77,7 @@ function mapFromDetail(raw: RawMediaType): MediaTypeData {
     parseForTags: raw.enableParseForTags,
     maxSize: raw.maxSize > 0 ? formatFileSize(raw.maxSize) : null,
     layouts,
-    defaultLayout,
+    defaultLayout: defaultLayoutName(layouts),
   };
 }
 
@@ -69,8 +86,6 @@ function mapFromListItem(raw: RawMediaTypeListItem): MediaTypeData {
     name: f.mediaLayout,
     default: f.default,
   }));
-  const defaultLayout = layouts.find((l) => l.default)?.name ?? '';
-
   return {
     id: raw.id,
     name: raw.name,
@@ -81,7 +96,7 @@ function mapFromListItem(raw: RawMediaTypeListItem): MediaTypeData {
     parseForTags: raw.parseForTagsEnabled,
     maxSize: raw.maxSize > 0 ? formatFileSize(raw.maxSize) : null,
     layouts,
-    defaultLayout,
+    defaultLayout: defaultLayoutName(layouts),
   };
 }
 
@@ -121,6 +136,8 @@ export class MediaType implements MediaTypeData {
   defaultLayout: string;
 
   private readonly _httpClient!: HttpClient;
+  /** The `defaultLayout` last read or saved, so `save()` can tell whether the caller changed it. */
+  private _savedDefaultLayout!: string;
 
   constructor(data: MediaTypeData, httpClient: HttpClient) {
     this.id = data.id;
@@ -132,24 +149,26 @@ export class MediaType implements MediaTypeData {
     this.layouts = data.layouts;
     this.defaultLayout = data.defaultLayout;
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
+    Object.defineProperty(this, '_savedDefaultLayout', { value: data.defaultLayout, enumerable: false, writable: true });
   }
 
   /**
    * Persists current property values to the server via PUT.
-   * When `defaultLayout` is set, the matching entry in `layouts` is marked as the default and all others are cleared.
-   * Throws before the PUT when the name is blank or there are no extensions or layouts, the same rules as `create()`.
+   *
+   * - When `defaultLayout` changed since it was read (or last saved), the layout
+   *   it names becomes the only default. Otherwise the `default` flags in
+   *   `layouts` decide, so reassigning `layouts` keeps the defaults it carries.
+   * - Throws before the PUT when the name is blank, there are no extensions or
+   *   layouts (the same rules as `create()`), `defaultLayout` names a layout that
+   *   isn't in `layouts`, or no layout is the default.
+   * - The layouts are copied, so layout objects the caller assigned are never
+   *   changed. After the PUT, `layouts` and `defaultLayout` hold what was saved.
    */
   async save(): Promise<void> {
     assertRequired(this.name, 'Media type name');
     assertHasExtensionsAndLayouts(this);
-
-    if (this.defaultLayout) {
-      for (const layout of this.layouts) {
-        layout.default = layout.name === this.defaultLayout;
-      }
-    }
-
-    validateMediaType(this);
+    const layouts = this._layoutsToSave();
+    validateMediaType({ binary: this.binary, parseForTags: this.parseForTags, layouts });
 
     const body = {
       id: this.id,
@@ -157,7 +176,7 @@ export class MediaType implements MediaTypeData {
       permittedExtensions: this.extensions.join(','),
       enableParseForTags: this.parseForTags,
       maxSize: String(this.maxSize != null ? parseFileSize(this.maxSize) : 0),
-      formatters: this.layouts.map((l) => ({
+      formatters: layouts.map((l) => ({
         isDefault: l.default,
         mediaLayout: l.name,
       })),
@@ -169,6 +188,15 @@ export class MediaType implements MediaTypeData {
       path: `/mediaType/${this.id}`,
       body,
     });
+    this.layouts = layouts;
+    this.defaultLayout = defaultLayoutName(layouts);
+    this._savedDefaultLayout = this.defaultLayout;
+  }
+
+  private _layoutsToSave(): MediaTypeLayout[] {
+    const defaultLayoutChanged = this.defaultLayout !== this._savedDefaultLayout;
+    if (defaultLayoutChanged && this.defaultLayout) return markDefaultLayout(this.layouts, this.defaultLayout);
+    return this.layouts.map((l) => ({ ...l }));
   }
 }
 
@@ -219,7 +247,12 @@ export class MediaTypeResource {
     return new MediaType(mapFromDetail(raw), this.httpClient);
   }
 
-  /** Updates a media type's properties (immutable pattern). */
+  /**
+   * Updates a media type's properties (immutable pattern).
+   * `layouts` without `defaultLayout` keeps the `default` flags it carries. A
+   * passed `defaultLayout` makes that layout the only default, even when it is
+   * already the stored default.
+   */
   async update(id: number, data: UpdateMediaTypeData): Promise<MediaType> {
     assertKnownKeys(data, MEDIA_TYPE_UPDATE_OPTIONS, 'mediaTypes.update()');
     const mt = await this.get(id);
@@ -229,6 +262,7 @@ export class MediaTypeResource {
     if (data.parseForTags !== undefined) mt.parseForTags = data.parseForTags;
     if (data.maxSize !== undefined) mt.maxSize = data.maxSize != null ? (typeof data.maxSize === 'number' ? formatFileSize(data.maxSize) : data.maxSize) : null;
     if (data.layouts !== undefined) mt.layouts = data.layouts;
+    if (data.defaultLayout) mt.layouts = markDefaultLayout(mt.layouts, data.defaultLayout);
     if (data.defaultLayout !== undefined) mt.defaultLayout = data.defaultLayout;
     await mt.save();
     return mt;
@@ -236,7 +270,7 @@ export class MediaTypeResource {
 
   /**
    * Creates a new media type.
-   * - When `defaultLayout` is given, the matching entry in `data.layouts` is marked as the default and all others are cleared.
+   * - When `defaultLayout` is given, the layout it names becomes the only default; otherwise the `default` flags in `data.layouts` decide. The caller's layout objects are not changed, and an unknown `defaultLayout` throws before the POST.
    * - The create response returns `id: 0`, so the new type is found by name in the listing and then fetched by its real id.
    */
   async create(data: {
@@ -251,26 +285,21 @@ export class MediaTypeResource {
     if (!data.name?.trim()) throw new Error('Media type name is required');
     assertHasExtensionsAndLayouts(data);
 
-    if (data.defaultLayout) {
-      for (const layout of data.layouts) {
-        layout.default = layout.name === data.defaultLayout;
-      }
-    }
-
+    const layouts = data.defaultLayout ? markDefaultLayout(data.layouts, data.defaultLayout) : data.layouts;
     const parseForTags = data.parseForTags ?? false;
 
     if (data.binary && data.parseForTags) {
       throw new Error('parseForTags cannot be true when binary is true. Tag parsing is only applicable to non-binary (text) media types.');
     }
 
-    validateMediaType({ binary: data.binary, parseForTags, layouts: data.layouts });
+    validateMediaType({ binary: data.binary, parseForTags, layouts });
 
     const body = {
       name: data.name,
       permittedExtensions: data.extensions.join(','),
       enableParseForTags: parseForTags,
       maxSize: String(data.maxSize != null ? parseFileSize(data.maxSize) : 0),
-      formatters: data.layouts.map((l) => ({
+      formatters: layouts.map((l) => ({
         isDefault: l.default,
         mediaLayout: l.name,
       })),
