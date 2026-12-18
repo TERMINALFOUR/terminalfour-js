@@ -1,6 +1,7 @@
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import noNonJsdocComments from './eslint-rules/no-non-jsdoc-comments.mjs';
+import { formattingConfig } from './eslint-rules/formatting-config.mjs';
 
 /** Rules written for this repository, registered under the `local/` prefix. */
 const localPlugin = {
@@ -14,12 +15,15 @@ const ignored = {
   ignores: ['dist/', 'coverage/', 'reports/', '.stryker-tmp/', 'src/generated-version.ts'],
 };
 
+/** The SDK source, its tests and the local lint rules. */
+const lintedFiles = ['src/**/*.ts', 'tests/**/*.ts', 'eslint-rules/**/*.mjs'];
+
 /**
  * Type-aware rules for the SDK source, its tests and the local lint rules.
  * `noInlineConfig` means there is no per-line escape hatch: every exception has to be made here.
  */
 const typescriptSources = {
-  files: ['src/**/*.ts', 'tests/**/*.ts', 'eslint-rules/**/*.mjs'],
+  files: lintedFiles,
   languageOptions: {
     parser: tseslint.parser,
     parserOptions: {
@@ -53,4 +57,10 @@ const testOverrides = {
   },
 };
 
-export default defineConfig(ignored, typescriptSources, testOverrides);
+/** Blank lines and indentation, so spacing never needs a review comment. */
+const formatting = {
+  files: lintedFiles,
+  ...formattingConfig,
+};
+
+export default defineConfig(ignored, typescriptSources, testOverrides, formatting);

@@ -10,6 +10,7 @@ service. Read the licence before you start.
 All contributions require a signed [CLA](./CLA.md).
 
 ## Getting Set Up
+
 Development needs Node.js 22.12 or later. The test suite and `npm run check:package` don't run on older versions, although the published SDK supports Node.js 18 and later.
 
 ```bash
@@ -17,7 +18,8 @@ npm ci          # install dependencies
 npm run build   # compile ESM + CJS to dist/
 npm run check:package   # check the packed package (run after build)
 npm test        # run the vitest suite
-npm run lint    # run ESLint on src/, tests/ and eslint-rules/
+npm run lint    # run ESLint on src/, tests/ and eslint-rules/, and markdownlint on the docs
+npm run lint:fix        # fix blank lines, indentation and Markdown spacing
 npm run test:coverage   # run the suite and check the coverage thresholds
 npm run typecheck:tests # type-check everything under tests/
 ```
@@ -48,6 +50,9 @@ be agreed first.
    caller or maintainer needs to know on the symbol it describes, and let names
    carry the rest. The linter rejects other comments, and `eslint-disable`
    comments have no effect, so any exception is made in `eslint.config.mjs`.
+   Blank lines and indentation are checked by the linter too: one blank line
+   at most, a blank line between multi-line declarations, class methods and
+   tests, and two-space indentation. `npm run lint:fix` applies them.
 4. Explain what changed and why in the description.
 5. Disclose any new dependency and any AI assistance (see below).
 
