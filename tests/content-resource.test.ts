@@ -501,6 +501,7 @@ describe('ContentResource', () => {
     const DESTINATION_SECTION = 233;
     const copyDTO: ContentDTO = { ...createdDTO, id: COPY_ID, name: 'New Item (1)' };
 
+    const NO_INSTANCE_META_DATA_TYPE = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '0' };
     function mockCopyOfListedItem() {
       const baseMock = (http.request as RequestMock).getMockImplementation()!;
       let copied = false;
@@ -515,6 +516,7 @@ describe('ContentResource', () => {
         }
         if (opts.method === 'GET' && opts.path === `/content/${DESTINATION_SECTION}/${COPY_ID}/en`) return copyDTO;
         if (opts.method === 'POST' && opts.path === `/content/${DESTINATION_SECTION}/${COPY_ID}/en`) return copyDTO;
+        if (opts.path === '/config/hierarchy.metaDataContentType') return NO_INSTANCE_META_DATA_TYPE;
         return baseMock(opts);
       });
     }
