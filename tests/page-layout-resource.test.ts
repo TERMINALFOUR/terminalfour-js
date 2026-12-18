@@ -29,6 +29,7 @@ describe('PageLayoutResource', () => {
     expect(layouts[0]).toEqual({ id: 5, name: 'Homepage', description: 'Sample Site Homepage', primaryGroup: 0, sharedGroups: [] });
     expect(layouts[1]).toEqual({ id: 6, name: 'Inner Page', description: 'Inner page layout', primaryGroup: 0, sharedGroups: [] });
   });
+
   it('list() maps primaryGroup and sharedGroups to plain ids', async () => {
     (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       { id: 5, name: 'Homepage', primaryGroup: { id: 7 }, sharedGroups: [{ id: 34 }, { id: 40 }] },
@@ -37,6 +38,7 @@ describe('PageLayoutResource', () => {
     expect(summary.primaryGroup).toBe(7);
     expect(summary.sharedGroups).toEqual([34, 40]);
   });
+
   it('list() maps a null primary group to 0 and missing shared groups to []', async () => {
     (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       { id: 5, name: 'Homepage', primaryGroup: { id: null } },
@@ -45,6 +47,7 @@ describe('PageLayoutResource', () => {
     expect(summary.primaryGroup).toBe(0);
     expect(summary.sharedGroups).toEqual([]);
   });
+
   it('list() groups match get() groups for the same page layout', async () => {
     const rawGroups = { primaryGroup: { id: 7 }, sharedGroups: [{ id: 34 }] };
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
@@ -389,12 +392,14 @@ describe('PageLayoutResource instance lookups', () => {
    * so a passing test proves the value came from the instance lookup.
    */
   const DEFAULT_SYNTAX = [{ id: 7, name: 'HTML/XML' }, { id: 8, name: 'Javascript' }];
+
   /** Processor IDs that differ from any hardcoded default, for the same reason as `DEFAULT_SYNTAX`. */
   const DEFAULT_PROCESSORS = [
     { id: 21, name: 'T4 Tag Page' },
     { id: 42, name: 'Handlebars Page' },
     { id: 63, name: 'Programmable Layout Page' },
   ];
+
   const DEFAULT_LAYOUT = {
     id: 5, name: 'Homepage', description: '', headerCode: '', footerCode: '',
     stylesheetCode: '', fileExtension: '', syntaxType: 7, layoutProcessor: 21,
@@ -428,6 +433,7 @@ describe('PageLayoutResource instance lookups', () => {
 
   const find = (method: string, path?: string) =>
     calls.find((c) => c.method === method && (path === undefined || c.path === path));
+
   const countPath = (path: string) => calls.filter((c) => c.path === path).length;
 
   beforeEach(() => {

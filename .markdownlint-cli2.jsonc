@@ -1,0 +1,22 @@
+// Blank-line and whitespace rules for the Markdown docs. Every other markdownlint rule is off.
+{
+  "config": {
+    "default": false,
+    // No trailing spaces.
+    "MD009": true,
+    // At most one blank line in a row.
+    "MD012": true,
+    // A blank line above and below every heading.
+    "MD022": true,
+    // A blank line above and below every fenced code block.
+    "MD031": true,
+    // A blank line above and below every list.
+    "MD032": true,
+    // Files end with a single newline.
+    "MD047": true,
+    // A blank line above and below every table.
+    "MD058": true
+  },
+  "globs": ["**/*.md"],
+  "ignores": ["node_modules/**", "dist/**", "coverage/**", "reports/**", ".kiro/**", ".stryker-tmp/**"]
+}

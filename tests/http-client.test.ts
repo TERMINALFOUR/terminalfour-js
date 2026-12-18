@@ -427,6 +427,7 @@ describe('HttpClient retry', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
   });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -438,6 +439,7 @@ describe('HttpClient retry', () => {
     ok: true,
     text: () => Promise.resolve(JSON.stringify(body)),
   });
+
   const errResponse = (status: number, retryAfter?: string) => ({
     ok: false,
     status,
@@ -455,6 +457,7 @@ describe('HttpClient retry', () => {
       else fetchMock.mockResolvedValueOnce(o.value);
     }
   };
+
   const fetchCalls = () => (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length;
   const INITIAL_ATTEMPT = 1;
   const ONE_RETRY = 1;

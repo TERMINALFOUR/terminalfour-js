@@ -221,6 +221,7 @@ describe('MediaLibrary', () => {
   describe('root id cache', () => {
     const CONFIG_PATH = '/config/mediaLibrary.section';
     const RESPONSE_DELAY_MS = 20;
+
     function mockRootConfig(rootIds: string[], delayMs = 0): RecordedCall[] {
       const calls: RecordedCall[] = [];
       let configCount = 0;

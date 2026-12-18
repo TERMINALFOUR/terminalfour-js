@@ -339,6 +339,7 @@ describe('ElementResolver', () => {
       expect(await resolver.getList(1, 'en')).toEqual(renamedList);
       expect(requestCount).toBe(2);
     });
+
     it('keeps the newer list when a request started before invalidateAllCaches() finishes last', async () => {
       const SLOW_RESPONSE_DELAY_MS = 40;
       const FAST_RESPONSE_DELAY_MS = 5;
@@ -857,6 +858,7 @@ describe('ElementResolver', () => {
   describe('clearing field values', () => {
     const FILE_CLEARED = { existingFile: false, code: '' };
     const emptyInputs = [null, ''];
+
     const clearedValueByType: Array<[string, number, unknown]> = [
       ['Plain Text', 1, ''],
       ['Image', 2, FILE_CLEARED],
@@ -959,6 +961,7 @@ describe('ElementResolver', () => {
       const repeaterSub: TemplateElement[] = [
         makeElement({ id: 1, name: 'Name', alias: 'Name', type: 1 }),
       ];
+
       const repeaterWith = (minRepeats: number, maxRepeats: number) => [
         makeElement({ id: 1, name: 'Name', alias: 'Name', type: 1 }),
         makeElement({
@@ -971,6 +974,7 @@ describe('ElementResolver', () => {
           },
         }),
       ];
+
       const slide = (name: string) => ({ name, fields: {} });
 
       it.each([[null], [''], [[]]])('clears a repeater with minimum 0 when given %j', async (emptyInput) => {
@@ -1020,6 +1024,7 @@ describe('ElementResolver', () => {
       makeElement({ id: 1, name: 'Name', alias: 'Name', type: 1 }),
       makeElement({ id: 2, name: 'Heading', alias: 'Heading', type: 1 }),
     ];
+
     const repeaterEl = makeElement({
       id: 5, name: 'Slides', alias: 'Slides', type: 19,
       contentTypeElementConfiguration: {
@@ -1065,6 +1070,7 @@ describe('ElementResolver – edge cases', () => {
 
   const requests = () => (http.request as ReturnType<typeof vi.fn>).mock.calls
     .map((c: unknown[]) => c[0] as { method: string; path: string; body?: Record<string, unknown> });
+
   const sslBody = () => requests().find((r) => r.method === 'PUT' && r.path === '/ssl')!.body!;
 
   /** Answers the type and list lookups, plus a target section lookup and SS link creation. */

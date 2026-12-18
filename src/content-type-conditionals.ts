@@ -138,6 +138,7 @@ const ELEMENT_RULES = [
 const ELEMENT_RULE_KEYS = ELEMENT_RULES.map((entry) => entry.key);
 const TRIGGER_KEYS = ['element', 'userInGroup', 'userAtLeast'] as const;
 const TEXT_ELEMENT_TYPES = new Set(['plain text', 'html']);
+
 const LIST_ELEMENT_TYPES = new Set([
   'select box',
   'check box',
@@ -731,7 +732,6 @@ function pruneLive(
   return show.length === conditional.show.length ? conditional : { ...conditional, show };
 }
 
-
 function rawSignature(raw: RawConditional): string {
   const targets = raw.elements.map(({ elementId }) => String(elementId)).sort();
   return JSON.stringify([raw.conditionType, raw.conditionRule, String(raw.conditionElement ?? ''), raw.conditionValue ?? '', targets]);
@@ -749,7 +749,6 @@ export function rawConditionalsMatch(stored: RawConditional[] | undefined, writt
   const writtenSignatures = signatures(written);
   return signatures(storedList).every((signature, index) => signature === writtenSignatures[index]);
 }
-
 
 /**
  * Replaces the temporary element IDs in a written set with the IDs the server stored them

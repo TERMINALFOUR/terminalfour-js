@@ -88,6 +88,7 @@ describe('NavigationResource', () => {
       expect(summary.primaryGroup).toBe(7);
       expect(summary.sharedGroups).toEqual([34, 40]);
     });
+
     it('maps a missing primary group to 0 and missing shared groups to []', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValue([
         { id: 1, name: 'Test', navigationType: 'sitemap', navigationTypeName: 'Site Map', navigationEnabled: true },
@@ -96,6 +97,7 @@ describe('NavigationResource', () => {
       expect(summary.primaryGroup).toBe(0);
       expect(summary.sharedGroups).toEqual([]);
     });
+
     it('defaults description to empty string when missing', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockResolvedValue([
         { id: 1, name: 'Test', navigationType: 'sitemap', navigationTypeName: 'Site Map', navigationEnabled: true },

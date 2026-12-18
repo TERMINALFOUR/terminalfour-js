@@ -23,15 +23,18 @@ const NAME_KEY = 'name#1:1';
 const UNMAPPED_PROCESSOR_ID = '99';
 
 const SYNTAX_TYPES = [{ id: 3, name: 'HTML/XML' }, { id: 4, name: 'JSON' }];
+
 const CONTENT_PROCESSORS = [
   { id: 15, name: 'T4 Tag Content' },
   { id: 16, name: 'Handlebars Content' },
   { id: 17, name: 'Programmable Layout Content' },
 ];
+
 const PAGE_PROCESSORS = [
   { id: 25, name: 'T4 Tag Page' },
   { id: 26, name: 'Handlebars Page' },
 ];
+
 const EXTENSIONS = [{ extension: 'html' }, { extension: 'json' }];
 
 const LAYOUT_CONTENT_TYPE = {

@@ -166,6 +166,7 @@ describe('ContentItem', () => {
 
   describe('dates', () => {
     const PUBLISH_TIMESTAMP = Date.parse('2026-12-01T00:00:00Z');
+
     const savedBody = () => {
       const saveCall = (http.request as RequestMock).mock.calls.find(
         ([opts]) => opts.method === 'POST' && opts.path.includes('/content/'),
@@ -1240,6 +1241,7 @@ describe('ContentItem – additional coverage', () => {
         owner: { id: 0, type: 'USER' },
         channels: [],
       };
+
       const elems: TemplateElement[] = [{ id: 19, name: 'Groups', alias: 'Group Select', type: 17, sequence: 1, listId: 0 }];
 
       beforeEach(() => {
@@ -1300,6 +1302,7 @@ describe('ContentItem – additional coverage', () => {
         },
       },
     ];
+
     const clearableDTO: ContentDTO = {
       id: 300,
       contentTypeID: 78,
@@ -1317,6 +1320,7 @@ describe('ContentItem – additional coverage', () => {
       owner: { id: 0, type: 'USER' },
       channels: [1],
     };
+
     const savedBody = () => {
       const saveCall = (http.request as RequestMock).mock.calls.find(
         ([opts]) => opts.method === 'POST' && opts.path.includes('/content/'),
@@ -1743,25 +1747,31 @@ describe('ContentItem – additional coverage', () => {
     const SOURCE_SECTION = 10;
     const OTHER_SECTION = 500;
     const SOURCE_NAME = 'Test Content Item';
+
     const sourceDto: ContentDTO = {
       id: 100, contentTypeID: 44, name: SOURCE_NAME, language: 'en',
       status: 0, elements: {}, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
     };
+
     type Entry = { id: number; name: string };
+
     const asChildren = (entries: Entry[]) => ({
       children: entries.map((entry) => ({ content: entry })),
     });
+
     const copyDto = (entry: Entry): ContentDTO => ({ ...sourceDto, id: entry.id, name: entry.name });
     const SOURCE_CONTENT_TYPE = 44;
     const UNRELATED_ITEM_ID = 999;
     let sectionOwnedContent: { metaData?: { id: number; type?: number }; accessControl?: { id: number; type?: number } };
     let configuredMetaDataType: number;
     let firstListingResponse: unknown;
+
     beforeEach(() => {
       sectionOwnedContent = {};
       configuredMetaDataType = 0;
       firstListingResponse = undefined;
     });
+
     const requestsWithMethod = (method: string) => (http.request as ReturnType<typeof vi.fn>).mock.calls
       .map((c: unknown[]) => c[0] as { method: string; path: string })
       .filter((call) => call.method === method);
@@ -1858,6 +1868,7 @@ describe('ContentItem – additional coverage', () => {
       const result = await (await sourceItem()).duplicate();
       expect(result.id).toBe(102);
     });
+
     it('throws naming the item and destination when no new item appears', async () => {
       const original = { id: 100, name: SOURCE_NAME };
       mockSection(OTHER_SECTION, [original], [original]);
@@ -1865,20 +1876,24 @@ describe('ContentItem – additional coverage', () => {
         /content item 100 \("Test Content Item"\) into section 500.*could not identify.*may already exist/,
       );
     });
+
     it('throws when a single new item has an unrelated name', async () => {
       mockSection(OTHER_SECTION, [], [{ id: 801, name: 'Created by someone else' }]);
       await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/could not identify the new copy \(0 new items/);
     });
+
     it('throws when several new items have the expected name', async () => {
       const first = { id: 801, name: SOURCE_NAME };
       const second = { id: 802, name: SOURCE_NAME };
       mockSection(OTHER_SECTION, [], [first, second]);
       await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/could not identify the new copy \(2 new items/);
     });
+
     it('throws when several new items appear and none has the expected name', async () => {
       mockSection(OTHER_SECTION, [], [{ id: 801, name: 'Other A' }, { id: 802, name: 'Other B' }]);
       await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/section 500/);
     });
+
     it.each([
       ['metadata item id', { metaData: { id: 100 } }],
       ['access control item id', { accessControl: { id: 100 } }],
@@ -1890,12 +1905,14 @@ describe('ContentItem – additional coverage', () => {
       await expect((await sourceItem()).duplicate()).rejects.toThrow(/metadata or access control content of section 10/);
       expect(requestsWithMethod('COPY')).toHaveLength(0);
     });
+
     it('throws before COPY when the instance metadata type applies because the section has none', async () => {
       configuredMetaDataType = SOURCE_CONTENT_TYPE;
       mockSection(SOURCE_SECTION, [], []);
       await expect((await sourceItem()).duplicate()).rejects.toThrow(/metadata or access control content of section 10/);
       expect(requestsWithMethod('COPY')).toHaveLength(0);
     });
+
     it('copies an item whose content type differs from the section metadata and access control types', async () => {
       const copy = { id: 700, name: SOURCE_NAME };
       sectionOwnedContent = {
@@ -1906,6 +1923,7 @@ describe('ContentItem – additional coverage', () => {
       const result = await (await sourceItem()).duplicate(OTHER_SECTION);
       expect(result.id).toBe(700);
     });
+
     it.each([
       ['has no children', {}],
       ['has children that is not an array', { children: 'none' }],
@@ -1917,6 +1935,7 @@ describe('ContentItem – additional coverage', () => {
       await expect((await sourceItem()).duplicate(OTHER_SECTION)).rejects.toThrow(/Unexpected content listing for section 500/);
       expect(requestsWithMethod('COPY')).toHaveLength(0);
     });
+
     it('keeps an invalid listing after COPY as the cause of the follow-up error', async () => {
       mockSection(OTHER_SECTION, [], [{ id: 700, name: SOURCE_NAME }]);
       const defaultMock = (http.request as RequestMock).getMockImplementation()!;
@@ -1930,6 +1949,7 @@ describe('ContentItem – additional coverage', () => {
       expect(error.message).toMatch(/could not list the destination/);
       expect((error.cause as Error).message).toMatch(/Unexpected content listing/);
     });
+
     it('keeps the listing error as cause when the destination cannot be read after COPY', async () => {
       const listingFailure = new Error('listing unavailable');
       let copied = false;
@@ -1948,6 +1968,7 @@ describe('ContentItem – additional coverage', () => {
       expect(error.message).toMatch(/content item 100 \("Test Content Item"\) into section 500.*could not list the destination.*check the destination before retrying/);
       expect(error.cause).toBe(listingFailure);
     });
+
     it('names the copy id and keeps the load error as cause when the copy cannot be loaded', async () => {
       const copy = { id: 700, name: SOURCE_NAME };
       const loadFailure = new Error('read failed');
@@ -1961,6 +1982,7 @@ describe('ContentItem – additional coverage', () => {
       expect(error.message).toMatch(/could not load the new copy \(content item 700\)/);
       expect(error.cause).toBe(loadFailure);
     });
+
     it('loads the copy through the supplied loader instead of the source template', async () => {
       const copy = { id: 700, name: SOURCE_NAME };
       mockSection(OTHER_SECTION, [], [copy]);
@@ -1971,6 +1993,7 @@ describe('ContentItem – additional coverage', () => {
       expect(loadContent).toHaveBeenCalledWith(OTHER_SECTION, 700, 'en');
       expect(result).toBe(loaded);
     });
+
     it('uses the item language in the COPY request', async () => {
       const frenchDto: ContentDTO = { ...sourceDto, language: 'fr' };
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
@@ -1987,6 +2010,7 @@ describe('ContentItem – additional coverage', () => {
       expect(copyRequestBody().contents['100'][0].language).toBe('fr');
     });
   });
+
   describe('move()', () => {
     it('sends MOVE /content/{language} with source, destination, and contents', async () => {
       const dto: ContentDTO = {
@@ -2206,9 +2230,11 @@ describe('ContentItem – reading and saving edge cases', () => {
   const SAVE_PATH = `POST /content/${SECTION_ID}/${CONTENT_ID}/en`;
   const cascadingOuter = { id: 75, items: [{ id: 311, name: 'Soccer', value: 'soccer', listId: 75, sublist: 74 }] };
   const cascadingInner = { id: 74, items: [{ id: 309, name: 'Liverpool', value: 'liverpool', listId: 74, sublist: 0 }] };
+
   const groupTree = [
     { id: 31, name: 'CSV Redirects', groupChildren: [{ id: 41, name: 'Other Sub Group', groupChildren: [] }] },
   ];
+
   let http: HttpClient;
   let resolver: ElementResolver;
   let typeRegistry: TypeRegistry;
@@ -2311,6 +2337,7 @@ describe('ContentItem – reading and saving edge cases', () => {
   describe('group select values', () => {
     const DELAYED_RESPONSE_MS = 40;
     const QUICK_RESPONSE_MS = 5;
+
     const renamedGroupTree = [
       { id: 31, name: 'CSV Redirects', groupChildren: [{ id: 41, name: 'Renamed Group', groupChildren: [] }] },
     ];

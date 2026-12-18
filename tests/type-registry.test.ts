@@ -58,6 +58,7 @@ describe('TypeRegistry cache invalidation', () => {
     expect(await registry.getNameById(1)).toBe('Text');
     expect(fetchesOf(calls, '/type/')).toHaveLength(2);
   });
+
   it('gives each caller its own types and caches the fresh ones when the older response finishes last', async () => {
     const ELEMENT_TYPES_V2 = ELEMENT_TYPES.map((t) => (t.id === 1 ? { ...t, name: 'Text' } : t));
     const resolvers: Array<(types: unknown) => void> = [];
@@ -76,6 +77,7 @@ describe('TypeRegistry cache invalidation', () => {
     expect(await registry.getNameById(1)).toBe('Text');
     expect(fetchesOf(calls, '/type/')).toHaveLength(2);
   });
+
   it('does not cache types from a request that started before the clear when it finishes first', async () => {
     const ELEMENT_TYPES_V2 = ELEMENT_TYPES.map((t) => (t.id === 1 ? { ...t, name: 'Text' } : t));
     const resolvers: Array<(types: unknown) => void> = [];

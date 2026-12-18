@@ -370,6 +370,7 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
     rawData: raw,
   };
 }
+
 /**
  * Baseline for a content type built without a read of its conditionals: every
  * stored conditional is carried through unchanged by `save()`, so none is lost.
@@ -911,90 +912,90 @@ export class ContentType implements ContentTypeData {
 
     Object.defineProperty(this, 'layouts', {
       value: {
-      list: async () => {
-        const raw = await fetchLayouts();
-        return raw.map((l) => ({
-          name: l.name,
-          lastModified: l.lastModified ? new Date(l.lastModified) : null,
-        }));
-      },
+        list: async () => {
+          const raw = await fetchLayouts();
+          return raw.map((l) => ({
+            name: l.name,
+            lastModified: l.lastModified ? new Date(l.lastModified) : null,
+          }));
+        },
 
-      get: getLayout,
-      update: async (layoutName: string, updateData: UpdateLayoutData) => {
-        assertKnownKeys(updateData, LAYOUT_UPDATE_OPTIONS, 'contentType.layouts.update()');
-        const layout = await getLayout(layoutName);
-        if (updateData.name !== undefined) layout.name = updateData.name;
-        if (updateData.code !== undefined) layout.code = updateData.code;
-        if (updateData.syntax !== undefined) layout.syntax = updateData.syntax;
-        if (updateData.processor !== undefined) layout.processor = updateData.processor;
-        if (updateData.extension !== undefined) layout.extension = updateData.extension;
-        await layout.save();
-        return layout;
-      },
-      create: async (createData: CreateLayoutData) => {
-        assertRequired(createData.name, 'Layout name');
+        get: getLayout,
+        update: async (layoutName: string, updateData: UpdateLayoutData) => {
+          assertKnownKeys(updateData, LAYOUT_UPDATE_OPTIONS, 'contentType.layouts.update()');
+          const layout = await getLayout(layoutName);
+          if (updateData.name !== undefined) layout.name = updateData.name;
+          if (updateData.code !== undefined) layout.code = updateData.code;
+          if (updateData.syntax !== undefined) layout.syntax = updateData.syntax;
+          if (updateData.processor !== undefined) layout.processor = updateData.processor;
+          if (updateData.extension !== undefined) layout.extension = updateData.extension;
+          await layout.save();
+          return layout;
+        },
+        create: async (createData: CreateLayoutData) => {
+          assertRequired(createData.name, 'Layout name');
 
-        const existing = await fetchLayouts();
-        if (existing.some((l) => l.name === createData.name)) {
-          throw new Error(`Layout "${createData.name}" already exists on this content type`);
-        }
+          const existing = await fetchLayouts();
+          if (existing.some((l) => l.name === createData.name)) {
+            throw new Error(`Layout "${createData.name}" already exists on this content type`);
+          }
 
-        const layoutElements = await getLayoutElements();
-        const layoutCtId = await getLayoutContentTypeId();
-        const nameEl = findLayoutElement(layoutElements, 'name');
-        const codeEl = findLayoutElement(layoutElements, 'formatcode');
-        const extensionEl = findLayoutElement(layoutElements, 'extension');
-        const syntaxEl = findLayoutElement(layoutElements, 'syntax');
-        const processorEl = findLayoutElement(layoutElements, 'Format Processor');
+          const layoutElements = await getLayoutElements();
+          const layoutCtId = await getLayoutContentTypeId();
+          const nameEl = findLayoutElement(layoutElements, 'name');
+          const codeEl = findLayoutElement(layoutElements, 'formatcode');
+          const extensionEl = findLayoutElement(layoutElements, 'extension');
+          const syntaxEl = findLayoutElement(layoutElements, 'syntax');
+          const processorEl = findLayoutElement(layoutElements, 'Format Processor');
 
-        const [syntaxId, processorId] = await Promise.all([
-          resolveSyntaxId(lookups, createData.syntax ?? 'HTML/XML'),
-          resolveProcessorId(lookups, createData.processor ?? 'handlebars'),
-        ]);
-        const extensionValue = await resolveFileExtension(lookups, createData.extension ?? '');
+          const [syntaxId, processorId] = await Promise.all([
+            resolveSyntaxId(lookups, createData.syntax ?? 'HTML/XML'),
+            resolveProcessorId(lookups, createData.processor ?? 'handlebars'),
+          ]);
+          const extensionValue = await resolveFileExtension(lookups, createData.extension ?? '');
 
-        const response = await httpClient.request<RawLayout>({
-          method: 'PUT',
-          path: `/layout/${contentTypeId}`,
-          body: {
-            id: 0,
-            contentTypeID: layoutCtId,
-            archiveSection: 0,
-            name: createData.name,
-            status: 0,
-            lastModifiedBy: 0,
-            channels: [],
-            editable: false,
-            expired: false,
-            canPublishNow: false,
-            canSaveAndApprove: false,
-            contentTypeAccess: 0,
-            elements: {
-              [layoutKey(nameEl)]: createData.name,
-              [layoutKey(extensionEl)]: extensionValue,
-              [layoutKey(syntaxEl)]: String(syntaxId),
-              [layoutKey(codeEl)]: createData.code,
-              [layoutKey(processorEl)]: String(processorId),
+          const response = await httpClient.request<RawLayout>({
+            method: 'PUT',
+            path: `/layout/${contentTypeId}`,
+            body: {
+              id: 0,
+              contentTypeID: layoutCtId,
+              archiveSection: 0,
+              name: createData.name,
+              status: 0,
+              lastModifiedBy: 0,
+              channels: [],
+              editable: false,
+              expired: false,
+              canPublishNow: false,
+              canSaveAndApprove: false,
+              contentTypeAccess: 0,
+              elements: {
+                [layoutKey(nameEl)]: createData.name,
+                [layoutKey(extensionEl)]: extensionValue,
+                [layoutKey(syntaxEl)]: String(syntaxId),
+                [layoutKey(codeEl)]: createData.code,
+                [layoutKey(processorEl)]: String(processorId),
+              },
+              sectionIDs: [],
             },
-            sectionIDs: [],
-          },
-        });
+          });
 
-        return buildLayout(response, layoutElements);
+          return buildLayout(response, layoutElements);
+        },
+
+        delete: async (layoutName: string) => {
+          const all = await fetchLayouts();
+          const match = all.find((l) => l.name === layoutName);
+          if (!match) throw new Error(`Layout "${layoutName}" not found on this content type`);
+
+          await httpClient.request<void>({
+            method: 'DELETE',
+            path: `/layout/${match.id}/en`,
+          });
+        },
+        options: () => lookups.options(),
       },
-
-      delete: async (layoutName: string) => {
-        const all = await fetchLayouts();
-        const match = all.find((l) => l.name === layoutName);
-        if (!match) throw new Error(`Layout "${layoutName}" not found on this content type`);
-
-        await httpClient.request<void>({
-          method: 'DELETE',
-          path: `/layout/${match.id}/en`,
-        });
-      },
-      options: () => lookups.options(),
-    },
       enumerable: false,
       configurable: false,
     });
@@ -1315,10 +1316,10 @@ export class ContentType implements ContentTypeData {
       const rawEl = elementId !== undefined
         ? rawElements.find((el) => (el.id as number) === elementId)
         : rawElements.find((el) => {
-            const elAlias = el.alias as string | undefined;
-            const elName = el.name as string;
-            return elAlias === field.name || elName === field.name;
-          });
+          const elAlias = el.alias as string | undefined;
+          const elName = el.name as string;
+          return elAlias === field.name || elName === field.name;
+        });
       if (rawEl) {
         rawEl.alias = field.name;
         rawEl.description = field.description;

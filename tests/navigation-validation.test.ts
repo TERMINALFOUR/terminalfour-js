@@ -37,6 +37,7 @@ const CONTENT_TYPE_ELEMENTS = [
   { name: 'related', type: SECTION_LINK_TYPE_ID },
   { name: 'Title', alias: 'Title', type: PLAIN_TEXT_TYPE_ID },
 ];
+
 const PLAIN_TEXT_ONLY_ELEMENTS = [{ name: 'Title', alias: 'Title', type: PLAIN_TEXT_TYPE_ID }];
 
 const META_DATA_ELEMENTS = [
@@ -44,6 +45,7 @@ const META_DATA_ELEMENTS = [
   { name: 'summary', type: PLAIN_TEXT_TYPE_ID },
   { name: 'link', alias: 'Link', type: SECTION_LINK_TYPE_ID },
 ];
+
 const META_DATA_CONFIG = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '75' };
 const NO_META_DATA_CONFIG = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '' };
 
@@ -556,6 +558,7 @@ describe('NavigationResource validation and lookups', () => {
   describe('keyword-search', () => {
     const SEARCH_SECTION = 7805;
     const searchSectionRoute = { [`/hierarchy/${SEARCH_SECTION}/en`]: { id: SEARCH_SECTION } };
+
     const elementRoutes = {
       ...searchSectionRoute,
       '/contenttype/343': { contentTypeElements: CONTENT_TYPE_ELEMENTS },
@@ -773,6 +776,7 @@ describe('NavigationResource validation and lookups', () => {
   describe('pagination', () => {
     const CONTENT_TYPE_ID = 67;
     const SECTION = 233;
+
     const paginationRoutes = {
       [`/contenttype/${CONTENT_TYPE_ID}`]: { id: CONTENT_TYPE_ID },
       [`/hierarchy/${SECTION}/en`]: { id: SECTION },

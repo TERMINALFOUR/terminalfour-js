@@ -1568,6 +1568,7 @@ const MENU_DISPLAY_TO_API: Record<LinkMenuDisplayType, string> = {
   'normal': 'menu-display-normal',
   'dropdown': 'menu-display-dropdown',
 };
+
 const MENU_DISPLAY_FROM_API: Record<string, LinkMenuDisplayType> = Object.fromEntries(
   Object.entries(MENU_DISPLAY_TO_API).map(([sdk, api]) => [api, sdk as LinkMenuDisplayType]),
 ) as Record<string, LinkMenuDisplayType>;
@@ -1580,6 +1581,7 @@ const LINK_DISPLAY_TO_API: Record<LinkDisplayType, string> = {
   'table': 'link-display-table',
   'div': 'link-display-div',
 };
+
 const LINK_DISPLAY_FROM_API: Record<string, LinkDisplayType> = Object.fromEntries(
   Object.entries(LINK_DISPLAY_TO_API).map(([sdk, api]) => [api, sdk as LinkDisplayType]),
 ) as Record<string, LinkDisplayType>;
@@ -1734,6 +1736,7 @@ const KW_FETCH_TO_API: Record<KeywordFetchMethod, string> = {
   'parent': 'fetch-method-parent',
   'section': 'fetch-method-section',
 };
+
 const KW_FETCH_FROM_API: Record<string, KeywordFetchMethod> = Object.fromEntries(
   Object.entries(KW_FETCH_TO_API).map(([sdk, api]) => [api, sdk as KeywordFetchMethod]),
 ) as Record<string, KeywordFetchMethod>;
@@ -1744,6 +1747,7 @@ const KW_CONTENT_FETCH_TO_API: Record<KeywordContentFetchMethod, string> = {
   'branch': 'fetch-method-branch',
   'branch-at-level': 'fetch-method-branch-at-level',
 };
+
 const KW_CONTENT_FETCH_FROM_API: Record<string, KeywordContentFetchMethod> = Object.fromEntries(
   Object.entries(KW_CONTENT_FETCH_TO_API).map(([sdk, api]) => [api, sdk as KeywordContentFetchMethod]),
 ) as Record<string, KeywordContentFetchMethod>;
@@ -1754,6 +1758,7 @@ const KW_SORT_TO_API: Record<KeywordSortType, string> = {
   'name-desc': 'order-name-desc',
   'last-modified': 'order-last-modified',
 };
+
 const KW_SORT_FROM_API: Record<string, KeywordSortType> = Object.fromEntries(
   Object.entries(KW_SORT_TO_API).map(([sdk, api]) => [api, sdk as KeywordSortType]),
 ) as Record<string, KeywordSortType>;

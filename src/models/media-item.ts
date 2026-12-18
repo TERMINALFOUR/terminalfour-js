@@ -43,6 +43,7 @@ export interface RawMediaDTO {
 
 /** Resolves a media type id to its name. Supplied by `MediaResource` so its cached type list is reused. */
 export type MediaTypeNameLookup = (mediaTypeId: number) => Promise<string>;
+
 /** The file and filename a caller selected, read once so a later edit to the caller's object can't split them. */
 interface FileSelection {
   source: string | Blob;
@@ -77,6 +78,7 @@ interface EditsDuringSave {
   changedFields: Record<string, unknown>;
   removedFields: string[];
 }
+
 /** Accepted file input for replacing a media file */
 export type MediaFileInput = FileInput;
 

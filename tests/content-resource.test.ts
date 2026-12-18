@@ -394,6 +394,7 @@ describe('ContentResource', () => {
     const TRANSLATED_ID = 1001;
     const UNTRANSLATED_STATUS = -1;
     const translatedSummary: ContentDTO = { ...createdDTO, id: TRANSLATED_ID, language: 'es', name: 'Contenido' };
+
     const untranslatedSummary = {
       id: createdDTO.id,
       contentTypeID: createdDTO.contentTypeID,
@@ -403,6 +404,7 @@ describe('ContentResource', () => {
       channels: [],
       sectionIDs: [233],
     } as unknown as ContentDTO;
+
     const untranslatedStandIn: ContentDTO = {
       id: createdDTO.id,
       contentTypeID: createdDTO.contentTypeID,
@@ -532,6 +534,7 @@ describe('ContentResource', () => {
       expect(Object.values(saveCall!.body!.elements)).toContain('Edited copy title');
     });
   });
+
   describe('get()', () => {
     it('calls GET /content/{section}/{id}/{language}', async () => {
       await resource.get(999);
@@ -972,6 +975,7 @@ describe('ContentResource', () => {
 
     describe('request cost', () => {
       const MEDIA_ID = 10928;
+
       const mediaTemplate = {
         ...mockTemplate,
         contentType: {
@@ -982,6 +986,7 @@ describe('ContentResource', () => {
           ],
         },
       };
+
       const mediaDTO: ContentDTO = {
         ...createdDTO,
         elements: { ...createdDTO.elements, 'Hero#20:11': String(MEDIA_ID) },
@@ -1201,10 +1206,12 @@ describe('ContentResource', () => {
 describe('ContentResource – additional write paths', () => {
   const SECTION_ID = 233;
   const REPEATER_TYPE_ID = 45;
+
   const repeaterSubElements = [
     { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
     { id: 2, name: 'Heading', alias: 'Heading', type: 1, sequence: 2, listId: 0 },
   ];
+
   const repeaterTemplate = {
     contentType: {
       id: REPEATER_TYPE_ID,
@@ -1217,6 +1224,7 @@ describe('ContentResource – additional write paths', () => {
     canPublishNow: true,
     canSaveAndApprove: true,
   };
+
   const repeaterDefinition = {
     id: REPEATER_TYPE_ID,
     contentTypeElements: [
@@ -1232,12 +1240,14 @@ describe('ContentResource – additional write paths', () => {
       },
     ],
   };
+
   const createdDeck: ContentDTO = { ...createdDTO, contentTypeID: REPEATER_TYPE_ID, name: 'Deck', elements: { 'Name#1:1': 'Deck' } };
   let http: HttpClient;
   let resource: ContentResource;
 
   const requests = () => (http.request as ReturnType<typeof vi.fn>).mock.calls
     .map((c: unknown[]) => c[0] as { method: string; path: string; body?: Record<string, unknown> });
+
   const createBody = () => requests().find((r) => r.method === 'POST' && r.path === `/content/${SECTION_ID}/en`)!.body!;
 
   beforeEach(() => {

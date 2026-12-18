@@ -1404,6 +1404,7 @@ describe('SectionRef', () => {
       const contentUpdate = calls.find((c) => c.method === 'POST' && c.path === '/content/233/42/en');
       expect(contentUpdate?.body.elements['Media Test#3:11']).toBe('');
     });
+
     it('should create metadata content when metaData.id is 0 and customFields provided', async () => {
       const sectionNoContent = {
         id: 233, name: 'Home', parent: 100, status: '0', show: true,
@@ -2399,6 +2400,7 @@ describe('SectionRef', () => {
 
   describe('publish()', () => {
     const singleChannel = [{ id: 1, name: 'Sample Site', description: '' }];
+
     const multipleChannels = [
       { id: 1, name: 'Sample Site', description: '' },
       { id: 3, name: 'Example Channel', description: '' },
@@ -2732,10 +2734,12 @@ describe('SectionRef — length validation', () => {
   describe('update() delegates to the mutable save path', () => {
     const MAX_LENGTH = 50;
     const overLength = 'x'.repeat(MAX_LENGTH + 1);
+
     const storedSection = {
       id: 233, name: 'Old', parent: 100, status: '0', show: true, channels: [],
       'output-uri': 'old-uri', 'file-name': 'old-file', archive: false,
     };
+
     const mirrorSection = { ...storedSection, mirrorOf: 8817, sourceOfMirror: false };
     type RecordedCall = { method: string; path: string; body?: Record<string, any> };
 
@@ -2833,6 +2837,7 @@ describe('SectionRef — length validation', () => {
         { id: 1, name: 'Name', type: 1, sequence: 0 },
         { id: 2, name: 'Title', type: 1, sequence: 1 },
       ];
+
       const metaTemplate = {
         contentType: { id: 75, contentTypeElements: metaElements },
         channels: [], canPublishNow: true, canSaveAndApprove: true,
@@ -2939,7 +2944,9 @@ describe('SectionRef — length validation', () => {
       expect(ruleFetches).toHaveLength(1);
     });
   });
-});describe('section caches and stale responses', () => {
+});
+
+describe('section caches and stale responses', () => {
   const RESPONSE_DELAY_MS = 20;
   const SECTION_RULES_PATH = '/validationrule/section';
   const SECTION_PATH = '/hierarchy/233/en';
@@ -2975,6 +2982,7 @@ describe('SectionRef — length validation', () => {
     expect(await rules.section()).toEqual(rulesV2);
     expect(fetchesOf(calls, SECTION_RULES_PATH)).toHaveLength(2);
   });
+
   it('does not share a pending section rules request with a lookup started after invalidateAllCaches()', async () => {
     const rulesV2 = { ...SECTION_VALIDATION_RULES, name: [{ msgTemplate: 'maxLength', maxLength: 80 }] };
     const calls = mockDelayedResponses({ [SECTION_RULES_PATH]: [SECTION_VALIDATION_RULES, rulesV2] });

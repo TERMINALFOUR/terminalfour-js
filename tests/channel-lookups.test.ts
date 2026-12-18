@@ -28,6 +28,7 @@ describe('ChannelLookups.assertRootSectionAboveMicrosites', () => {
   const NESTED_MICROSITE_ROOT = 300;
   const SIBLING_SECTION = 250;
   const OUTSIDE_ROOT = 400;
+
   const SECTION_PARENTS: Record<number, number> = {
     [CHANNEL_ROOT]: 1,
     [MICROSITE_ROOT]: CHANNEL_ROOT,
@@ -36,6 +37,7 @@ describe('ChannelLookups.assertRootSectionAboveMicrosites', () => {
     [OUTSIDE_ROOT]: 1,
     1: 0,
   };
+
   const CHANNEL_TREE = [
     { id: 3, name: 'Other channel', rootSectionID: OUTSIDE_ROOT },
     {

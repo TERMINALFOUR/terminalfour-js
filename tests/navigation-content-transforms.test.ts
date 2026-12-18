@@ -215,18 +215,25 @@ type RawNavigation = ReturnType<typeof rawNavigation>;
 
 const topStories = (overrides: RawPropertyValues = {}) =>
   rawNavigation(TOP_STORIES_ID, 'topstories', { ...TOP_STORIES_VALUES, ...overrides });
+
 const siteMap = (overrides: RawPropertyValues = {}) =>
   rawNavigation(SITE_MAP_ID, 'sitemap', { ...SITE_MAP_VALUES, ...overrides });
+
 const sectionDetails = (overrides: RawPropertyValues = {}) =>
   rawNavigation(SECTION_DETAILS_ID, 'sectiondetails', { ...SECTION_DETAILS_VALUES, ...overrides });
+
 const relatedContent = (overrides: RawPropertyValues = {}) =>
   rawNavigation(RELATED_CONTENT_ID, 'relatedcontent', { ...RELATED_CONTENT_VALUES, ...overrides });
+
 const linkMenu = (overrides: RawPropertyValues = {}) =>
   rawNavigation(LINK_MENU_ID, 'linkmenu', { ...LINK_MENU_VALUES, ...overrides });
+
 const publishOneFile = (overrides: RawPropertyValues = {}) =>
   rawNavigation(PUBLISH_ONE_FILE_ID, 'publishonefile', { ...PUBLISH_ONE_FILE_VALUES, ...overrides });
+
 const topContent = (overrides: RawPropertyValues = {}) =>
   rawNavigation(TOP_CONTENT_ID, 'topcontent', { ...TOP_CONTENT_VALUES, ...overrides });
+
 const keywordSearch = (overrides: RawPropertyValues = {}) =>
   rawNavigation(KEYWORD_SEARCH_ID, 'keyword', { ...KEYWORD_SEARCH_VALUES, ...overrides });
 

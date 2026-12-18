@@ -218,6 +218,7 @@ describe('SectionItem', () => {
   describe('save() length validation', () => {
     const storedLongName = 'x'.repeat(60);
     const rulesPath = '/validationrule/section';
+
     const rules = {
       name: [{ msgTemplate: 'maxLength', maxLength: 50 }],
       'file-name': [{ msgTemplate: 'maxLength', maxLength: 50 }],
@@ -392,6 +393,7 @@ describe('SectionItem', () => {
       expect(contentUpdate?.body?.elements['Media Test#3:11']).toBe('');
       expect(contentUpdate?.body?.elements['Title#2:1']).toBe('Changed');
     });
+
     describe('in-place edits to list and date customFields', () => {
       const listElements = [
         { id: 1, name: 'Name', type: 1, sequence: 0 },
