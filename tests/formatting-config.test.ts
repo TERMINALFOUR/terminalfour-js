@@ -15,6 +15,9 @@ const fixed = (code: string): string => linter.verifyAndFix(code, config, 'examp
 
 const lines = (...parts: string[]): string => `${parts.join('\n')}\n`;
 
+/** A nested object in a call argument whose property sits two spaces short, as one did in `content-type-resource.ts`. */
+const SHORT_INDENTED_ARGUMENT = lines('define(target, \'layouts\', {', '  value: {', '  list: () => 1,', '  },', '});');
+
 describe('formatting lint rules', () => {
   describe('blank lines in a row', () => {
     it('reports two blank lines in a row', () => {
@@ -61,6 +64,27 @@ describe('formatting lint rules', () => {
     });
   });
 
+  describe('statements inside a describe callback', () => {
+    it('reports two multi-line fixtures next to each other', () => {
+      const code = lines('describe(\'x\', () => {', '  const user = {', '    id: 1,', '  };', '  const group = {', '    id: 2,', '  };', '', '  it(\'a\', () => [user, group]);', '});');
+      expect(reportedRules(code)).toEqual(['@stylistic/padding-line-between-statements']);
+    });
+
+    it('reports a single-line declaration directly after a multi-line fixture in describe.each', () => {
+      const code = lines('describe.each([1])(\'x %s\', () => {', '  const user = {', '    id: 1,', '  };', '  let request = 0;', '', '  it(\'a\', () => [user, request]);', '});');
+      expect(reportedRules(code)).toEqual(['@stylistic/padding-line-between-statements']);
+    });
+
+    it('accepts single-line constants together', () => {
+      expect(reportedRules(lines('describe(\'x\', () => {', '  const A = 1;', '  const B = 2;', '', '  it(\'a\', () => A + B);', '});'))).toEqual([]);
+    });
+
+    it('accepts multi-line statements together inside a test', () => {
+      const code = lines('it(\'a\', () => {', '  const user = {', '    id: 1,', '  };', '  expect(user).toEqual({', '    id: 1,', '  });', '});');
+      expect(reportedRules(code)).toEqual([]);
+    });
+  });
+
   describe('class members', () => {
     it('reports a method directly followed by the next method', () => {
       const code = lines('class Item {', '  save() {', '    return 1;', '  }', '  /** Load. */', '  load() {', '    return 2;', '  }', '}');
@@ -95,6 +119,19 @@ describe('formatting lint rules', () => {
   describe('indentation', () => {
     it('reports a JSDoc block that lost its indentation', () => {
       expect(reportedRules(lines('class Item {', '  id = 1;', '/** Archive section. */', '  archiveSection = 0;', '}'))).toEqual(['@stylistic/indent']);
+    });
+
+    it('reports an object literal in a call argument that is indented two spaces short', () => {
+      expect(reportedRules(SHORT_INDENTED_ARGUMENT)).toEqual(['@stylistic/indent']);
+    });
+
+    it('accepts typed, nested object literals in call arguments', () => {
+      const code = lines('const result = request<Layout>({', '  method: \'PUT\',', '  body: {', '    elements: items.map((item: Item) => ({', '      id: item.id,', '    })),', '  } as LayoutBody,', '});');
+      expect(reportedRules(code)).toEqual([]);
+    });
+
+    it('re-indents an object literal in a call argument', () => {
+      expect(fixed(SHORT_INDENTED_ARGUMENT)).toBe(lines('define(target, \'layouts\', {', '  value: {', '    list: () => 1,', '  },', '});'));
     });
   });
 

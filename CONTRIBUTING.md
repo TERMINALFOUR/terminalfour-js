@@ -51,8 +51,12 @@ be agreed first.
    carry the rest. The linter rejects other comments, and `eslint-disable`
    comments have no effect, so any exception is made in `eslint.config.mjs`.
    Blank lines and indentation are checked by the linter too: one blank line
-   at most, a blank line between multi-line declarations, class methods and
-   tests, and two-space indentation. `npm run lint:fix` applies them.
+   at most; a blank line around every multi-line statement at the top level
+   of a file or directly inside a `describe` callback; a blank line between
+   class methods and around tests and hooks; and two-space indentation.
+   Statements inside functions and tests aren't checked for blank lines.
+   `npm run lint:fix` applies all of these, then run `npm run lint` to see
+   anything it couldn't fix.
 4. Explain what changed and why in the description.
 5. Disclose any new dependency and any AI assistance (see below).
 

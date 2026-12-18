@@ -62,7 +62,7 @@
     "prepublishOnly": "npm run test && npm run build",
     "lint": "eslint src tests eslint-rules --max-warnings 0 && markdownlint-cli2",
     "prelint": "npm run generate:version",
-    "lint:fix": "eslint src tests eslint-rules --fix && markdownlint-cli2 --fix",
+    "lint:fix": "eslint src tests eslint-rules --fix; status=$?; markdownlint-cli2 --fix && exit $status",
     "prelint:fix": "npm run generate:version",
     "test:coverage": "vitest --run --coverage",
     "pretest:coverage": "npm run generate:version"
