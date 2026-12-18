@@ -1,6 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { isKnownOption } from '../utils.js';
-import { readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup, assertKnownKeys, declareUpdateOptions, isKnownOption } from '../utils.js';
 
 /** SDK-friendly navigation type codes (consistent kebab-case) */
 export type NavigationType =

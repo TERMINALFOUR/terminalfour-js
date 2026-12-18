@@ -5,9 +5,8 @@ import {
   UpdateContentData,
   ContentDTO,
 } from '../types.js';
-import { getCacheEpoch, resolveLanguage, toTimestamp, STATUS_CODES, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirroredCached, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { getCacheEpoch, resolveLanguage, toTimestamp, STATUS_CODES, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirroredCached, assertKnownKeys, declareUpdateOptions, resolveKnownOption } from '../utils.js';
 import { ContentItem, ContentItemLoader, createContentItem } from '../models/content-item.js';
-import { resolveKnownOption } from '../utils.js';
 import { ContentList } from '../models/content-list.js';
 import { ElementResolver, TemplateElement, ResolveContext, MediaCreateFn } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';

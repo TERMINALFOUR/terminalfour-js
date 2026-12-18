@@ -1,6 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { resolveKnownOption } from '../utils.js';
-import { formatFileSize, parseElementKey, STATUS_MAP, resolveFileToBlob, deriveFilename, FileInput, assertRequired, isDeepEqual } from '../utils.js';
+import { formatFileSize, parseElementKey, STATUS_MAP, resolveFileToBlob, deriveFilename, FileInput, assertRequired, isDeepEqual, resolveKnownOption } from '../utils.js';
 
 /** Extension → syntax type mapping for non-binary media */
 const EXTENSION_SYNTAX_MAP: Record<string, number> = {
