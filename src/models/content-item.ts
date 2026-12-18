@@ -1,5 +1,7 @@
 import { ContentDTO } from '../types.js';
-import { fetchPublishedUrl, PublishedUrl, PublishedUrlChannelOption } from '../published-url.js';
+import { fetchPublishedUrl, PublishedUrl } from '../published-url.js';
+import { ChannelOption } from '../section-channels.js';
+import { fetchContentPreview, Preview } from '../preview.js';
 import { HttpClient } from '../http-client.js';
 import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
@@ -1211,12 +1213,31 @@ export class ContentItem {
    * channel ID or exact name, and can be left out when the section belongs to
    * only one channel.
    */
-  async url(options?: PublishedUrlChannelOption): Promise<PublishedUrl> {
+  async url(options?: ChannelOption): Promise<PublishedUrl> {
     return fetchPublishedUrl(this._httpClient, {
       sectionId: this._sectionId,
       language: this.language,
       channel: options?.channel,
       contentId: this.id,
+    });
+  }
+
+  /**
+   * Renders this item's fulltext page as preview shows it, in one channel, in
+   * the item's language and the section it was loaded from.
+   *
+   * When the content type has no layout for the channel's fulltext pages, the
+   * section's page is returned instead, with `isFulltext: false`. Previews the
+   * saved item, not unsaved changes. Throws when the item was loaded through a
+   * section it is not in.
+   */
+  async preview(options?: ChannelOption): Promise<Preview> {
+    return fetchContentPreview(this._httpClient, {
+      sectionId: this._sectionId,
+      language: this.language,
+      channel: options?.channel,
+      contentId: this.id,
+      content: { contentTypeId: this.contentTypeID, sectionIds: this._rawDTO.sectionIDs },
     });
   }
 }

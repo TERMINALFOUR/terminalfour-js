@@ -13,6 +13,7 @@ import { SubsectionList } from './models/subsection-list.js';
 import { MediaCreateFn } from './element-resolver.js';
 import { ContentCache } from './content-cache.js';
 import { fetchPublishedUrl, PublishedUrl, PublishedUrlOptions } from './published-url.js';
+import { fetchSectionPreview, Preview, PreviewOptions } from './preview.js';
 
 /** Options for {@link SectionRef.duplicate}. */
 export interface DuplicateOptions extends LanguageOption {
@@ -355,6 +356,20 @@ export class SectionRef {
   async url(options?: PublishedUrlOptions): Promise<PublishedUrl> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     return fetchPublishedUrl(this.httpClient, { sectionId: this.sectionId, language, channel: options?.channel });
+  }
+
+  /**
+   * Renders the section's page as preview shows it, in one channel and
+   * language, and returns it with `isFulltext: false`.
+   *
+   * `channel` is a channel ID or exact name, and can be left out when the
+   * section belongs to only one channel. A microsite is rendered through its
+   * parent channel. Throws when the language is not one the channel
+   * publishes. Links and assets in the page need a signed-in browser session.
+   */
+  async preview(options?: PreviewOptions): Promise<Preview> {
+    const language = resolveLanguage(options?.language, this.defaultLanguage);
+    return fetchSectionPreview(this.httpClient, { sectionId: this.sectionId, language, channel: options?.channel });
   }
 
   /**

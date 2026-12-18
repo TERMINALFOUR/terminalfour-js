@@ -1,5 +1,6 @@
 import { HttpClient } from './http-client.js';
-import { LanguageOption, SectionChannel } from './types.js';
+import { LanguageOption } from './types.js';
+import { ChannelOption, parentChannelIdOf, readChannel, resolveSectionChannel } from './section-channels.js';
 
 /**
  * The published URL of a section or content item in one channel and language.
@@ -18,20 +19,11 @@ export interface PublishedUrl {
   isFulltext: boolean;
 }
 
-/** Selects the channel of a published URL. */
-export interface PublishedUrlChannelOption {
-  /**
-   * The channel ID or exact channel name. Optional when the section belongs
-   * to only one channel.
-   */
-  channel?: number | string;
-}
-
 /** Options for a section's or content item's published URL. */
-export interface PublishedUrlOptions extends PublishedUrlChannelOption, LanguageOption {}
+export interface PublishedUrlOptions extends ChannelOption, LanguageOption {}
 
 /** What to look up a published URL for. The language is already resolved. */
-export interface PublishedUrlTarget extends PublishedUrlChannelOption {
+export interface PublishedUrlTarget extends ChannelOption {
   sectionId: number;
   language: string;
   contentId?: number;
@@ -42,11 +34,6 @@ interface ApiPublishedUrl {
   publishURLExists?: boolean;
   name?: string;
   isFulltext?: boolean;
-}
-
-/** The part of `GET /channel/{id}` that says whether the channel is a microsite. */
-interface ApiChannelParent {
-  parentChannelID?: number;
 }
 
 /**
@@ -80,7 +67,7 @@ async function requestUrlThroughParents(
   const raw = await requestPublishedUrl(httpClient, channelId, target);
   if (raw.publishURL) return raw;
   triedChannelIds.add(channelId);
-  const parentId = await readParentChannelId(httpClient, channelId);
+  const parentId = parentChannelIdOf(await readChannel(httpClient, channelId, 'to look for its parent channel'));
   if (parentId === null || triedChannelIds.has(parentId)) return raw;
   return requestUrlThroughParents(httpClient, parentId, target, triedChannelIds);
 }
@@ -93,22 +80,6 @@ async function requestPublishedUrl(httpClient: HttpClient, channelId: number, ta
   });
 }
 
-/**
- * Returns the parent channel's ID for a microsite, or `null` for a top-level
- * channel. A failed read is surfaced with the original error as `cause`,
- * because returning no URL would hide that a microsite's URL may exist.
- */
-async function readParentChannelId(httpClient: HttpClient, channelId: number): Promise<number | null> {
-  let channel: ApiChannelParent;
-  try {
-    channel = await httpClient.request<ApiChannelParent>({ method: 'GET', path: `/channel/${channelId}` });
-  } catch (cause) {
-    throw new Error(`Could not read channel ${channelId} to look for its parent channel`, { cause });
-  }
-  const parentId = channel.parentChannelID;
-  return parentId !== undefined && parentId > 0 ? parentId : null;
-}
-
 function toPublishedUrl(raw: ApiPublishedUrl): PublishedUrl {
   return {
     url: raw.publishURL || null,
@@ -116,52 +87,4 @@ function toPublishedUrl(raw: ApiPublishedUrl): PublishedUrl {
     name: raw.name || null,
     isFulltext: raw.isFulltext === true,
   };
-}
-
-/**
- * Picks the channel to read a URL in from the section's channels: the given
- * ID or exact name, or the only channel when none is given. Throws listing
- * the section's channels when the choice is missing, unknown or ambiguous.
- */
-async function resolveSectionChannel(
-  httpClient: HttpClient,
-  sectionId: number,
-  channel: number | string | undefined,
-): Promise<SectionChannel> {
-  const channels = await httpClient.request<SectionChannel[]>({
-    method: 'GET',
-    path: `/section/${sectionId}/channels`,
-  });
-  if (channels.length === 0) {
-    throw new Error(`Section ${sectionId} has no channels, or does not exist, so it has no published URL.`);
-  }
-  if (channel === undefined) {
-    return onlyChannel(sectionId, channels);
-  }
-  const matches = channels.filter((candidate) =>
-    typeof channel === 'number' ? candidate.id === channel : candidate.name === channel,
-  );
-  if (matches.length === 0) {
-    const label = typeof channel === 'number' ? `${channel}` : `"${channel}"`;
-    throw new Error(`Channel ${label} is not a channel of section ${sectionId}. Valid channels: ${describeChannels(channels)}`);
-  }
-  if (matches.length > 1) {
-    throw new Error(
-      `Section ${sectionId} has more than one channel named "${channel}": ${describeChannels(matches)}. Pass the channel ID instead.`,
-    );
-  }
-  return matches[0];
-}
-
-function onlyChannel(sectionId: number, channels: SectionChannel[]): SectionChannel {
-  if (channels.length > 1) {
-    throw new Error(
-      `Section ${sectionId} belongs to multiple channels. Pass a channel to choose one. Available channels: ${describeChannels(channels)}`,
-    );
-  }
-  return channels[0];
-}
-
-function describeChannels(channels: SectionChannel[]): string {
-  return channels.map((channel) => `${channel.name} (${channel.id})`).join(', ');
 }

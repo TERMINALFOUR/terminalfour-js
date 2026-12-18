@@ -119,6 +119,8 @@ export class HttpClient {
    *   already set its `Content-Type`.
    * - When `T4_DEBUG=1`, the method, URL and the first 3000 characters of a
    *   string body are logged.
+   * - `responseType: 'text'` returns the body unparsed, so a preview of a JSON
+   *   channel stays a string.
    */
   private async executeRequest<T>(options: HttpRequestOptions): Promise<T> {
     const url = this.baseUrl + options.path;
@@ -191,6 +193,7 @@ export class HttpClient {
       throw this.bodyReadError(error, url, options.method, response.status);
     }
 
+    if (options.responseType === 'text') return text as T;
     if (!text) return undefined as T;
 
     try {

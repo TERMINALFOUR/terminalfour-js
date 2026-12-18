@@ -12,6 +12,7 @@ import { ElementResolver, TemplateElement, ResolveContext, MediaCreateFn } from 
 import { TypeRegistry } from '../type-registry.js';
 import { ContentCache } from '../content-cache.js';
 import { fetchPublishedUrl, PublishedUrl, PublishedUrlOptions } from '../published-url.js';
+import { fetchContentPreview, Preview, PreviewOptions } from '../preview.js';
 
 /** Raw content type response from GET /contenttype/{id} */
 interface RawContentType {
@@ -239,6 +240,20 @@ export class ContentResource {
   async url(id: number, options?: PublishedUrlOptions): Promise<PublishedUrl> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     return fetchPublishedUrl(this.httpClient, { sectionId: this.sectionId, language, channel: options?.channel, contentId: id });
+  }
+
+  /**
+   * Renders a content item's fulltext page as preview shows it, in one
+   * channel and language.
+   *
+   * When the item's content type has no layout for the channel's fulltext
+   * pages, the section's page is returned instead, with `isFulltext: false`.
+   * Throws when the item is not in this section or the language is not one
+   * the channel publishes. `channel` works as in `section(id).preview()`.
+   */
+  async preview(id: number, options?: PreviewOptions): Promise<Preview> {
+    const language = resolveLanguage(options?.language, this.defaultLanguage);
+    return fetchContentPreview(this.httpClient, { sectionId: this.sectionId, language, channel: options?.channel, contentId: id });
   }
 
   private async load(id: number, language: string, itemOptions: { resolveFields: boolean }): Promise<ContentItem> {
