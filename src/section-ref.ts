@@ -70,6 +70,21 @@ interface UserDTO {
   emailAddress: string;
   userLevel: number;
 }
+/** Response of GET /user/{id}: the user, or `{ errorText }` (status 200) when no such user exists. */
+type UserLookupResponse = Partial<UserDTO> & { errorText?: string };
+/** The owner type sent when setting a section owner. A section owner is always a user. */
+const SECTION_OWNER_TYPE = 'USER';
+/** The owner ID that means a section has no owner. */
+const NO_OWNER_ID = 0;
+/**
+ * Throws unless `userId` is a positive integer. The API accepts other values
+ * without an error: it stores 0 as no owner and a negative ID as a group owner.
+ */
+function assertValidOwnerId(userId: number): void {
+  if (!Number.isInteger(userId) || userId <= 0) {
+    throw new Error(`Owner must be a positive user ID, or null to clear it (received ${userId}).`);
+  }
+}
 
 /** Meta tag definition from GET /meta */
 interface MetaTagDefinition {
@@ -532,6 +547,57 @@ export class SectionRef {
     };
   }
 
+  /**
+   * Sets the section's owner in one language, or clears it with `null`. Other
+   * languages keep their own owner.
+   *
+   * Throws before writing when `userId` isn't a positive integer, the section
+   * is a mirror or has no name in that language, or the user doesn't exist.
+   * The API rejects an owner for a language the section hasn't been named in,
+   * but accepts any user ID, so the SDK reads the user first. That needs an
+   * API key that can read user records, such as an administrator key. A
+   * disabled user can be the owner.
+   */
+  async setOwner(userId: number | null, options?: LanguageOption): Promise<void> {
+    if (userId !== null) assertValidOwnerId(userId);
+    const language = resolveLanguage(options?.language, this.defaultLanguage);
+    const fetchedAtEpoch = getCacheEpoch();
+    const section = await this.httpClient.request<ApiSectionDTO>({
+      method: 'GET',
+      path: `/hierarchy/${this.sectionId}/${language}`,
+    });
+    assertSectionNotMirrored(this.httpClient, this.sectionId, section, 'section', fetchedAtEpoch);
+    this.assertNamedInLanguage(section, language);
+    if (userId !== null) await this.assertOwnerExists(userId);
+    await this.httpClient.request<void>({
+      method: 'PUT',
+      path: `/section/${this.sectionId}/${language}/owner`,
+      body: { id: userId ?? NO_OWNER_ID, type: SECTION_OWNER_TYPE },
+    });
+  }
+  /** Throws when the section has no name in `language`, which the owner endpoint requires. */
+  private assertNamedInLanguage(section: ApiSectionDTO, language: string): void {
+    if (section.name?.trim()) return;
+    throw new Error(
+      `Cannot set the owner of section ${this.sectionId} in "${language}": the section has no name in that language. ` +
+      `Name it first with section(${this.sectionId}).update({ name }, { language: '${language}' }).`,
+    );
+  }
+  /** Throws when `userId` is not a user on the instance. A failed lookup is kept as the `cause`. */
+  private async assertOwnerExists(userId: number): Promise<void> {
+    let user: UserLookupResponse;
+    try {
+      user = await this.httpClient.request<UserLookupResponse>({ method: 'GET', path: `/user/${userId}` });
+    } catch (cause) {
+      throw new Error(
+        `Could not check that user ${userId} exists before setting the owner of section ${this.sectionId}`,
+        { cause },
+      );
+    }
+    if (!user?.id) {
+      throw new Error(`Cannot set the owner of section ${this.sectionId}: user ${userId} not found.`);
+    }
+  }
   /**
    * Returns the section's meta data values with friendly tag names.
    * Maps meta tag IDs to their names (e.g. id 19 → "og:title").

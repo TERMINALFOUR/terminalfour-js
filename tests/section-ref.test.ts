@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SectionRef, SectionValidationRules } from '../src/section-ref.js';
 import { SectionItem } from '../src/models/section-item.js';
+import { rejectionOf } from './helpers.js';
 import { HttpClient } from '../src/http-client.js';
 import { assertSectionNotMirroredCached, invalidateAllCaches } from '../src/utils.js';
 import { ELEMENT_TYPES, RecordedCall, RequestMock, nth, fetchesOf, delay } from './helpers.js';
@@ -553,6 +554,94 @@ describe('SectionRef', () => {
         (c: unknown[]) => (c[0] as { path: string }).path.includes('/owner'),
       );
       expect((ownerCall![0] as { path: string }).path).toBe('/section/233/de/owner');
+    });
+  });
+
+  describe('setOwner()', () => {
+    const OWNER_ID = 30;
+    const UNKNOWN_USER_ID = 999999;
+    const NO_OWNER_ID = 0;
+    const sectionDto = { id: 233, name: 'Parent', parent: 100, status: 0 };
+    const userDto = { id: OWNER_ID, username: 'j.smith', firstName: 'Jane', lastName: 'Smith', emailAddress: 'jane@example.com', userLevel: 0 };
+
+    function mockOwnerWrites(language = 'en', user: unknown = userDto) {
+      (http.request as RequestMock).mockImplementation(async (opts: RecordedCall) => {
+        if (opts.method === 'GET' && opts.path === `/hierarchy/233/${language}`) return sectionDto;
+        if (opts.method === 'GET' && opts.path.startsWith('/user/')) return user;
+        if (opts.method === 'PUT' && opts.path === `/section/233/${language}/owner`) return undefined;
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+    }
+
+    function ownerWrites() {
+      return (http.request as RequestMock).mock.calls
+        .map(([call]) => call)
+        .filter((call) => call.method === 'PUT');
+    }
+
+    it('checks the user exists, then sets them as owner', async () => {
+      mockOwnerWrites();
+      await ref.setOwner(OWNER_ID);
+      expect(http.request).toHaveBeenCalledWith(expect.objectContaining({ method: 'GET', path: `/user/${OWNER_ID}` }));
+      expect(ownerWrites()).toEqual([
+        { method: 'PUT', path: '/section/233/en/owner', body: { id: OWNER_ID, type: 'USER' } },
+      ]);
+    });
+
+    it('clears the owner with null, without looking up a user', async () => {
+      mockOwnerWrites();
+      await ref.setOwner(null);
+      expect(ownerWrites()).toEqual([
+        { method: 'PUT', path: '/section/233/en/owner', body: { id: NO_OWNER_ID, type: 'USER' } },
+      ]);
+      const userLookups = (http.request as RequestMock).mock.calls.filter(([call]) => call.path.startsWith('/user/'));
+      expect(userLookups).toHaveLength(0);
+    });
+
+    it('sets the owner in the given language only', async () => {
+      mockOwnerWrites('es');
+      await ref.setOwner(OWNER_ID, { language: 'es' });
+      expect(ownerWrites().map((call) => call.path)).toEqual(['/section/233/es/owner']);
+    });
+
+    it('throws when the section has no name in that language, before looking up the user', async () => {
+      (http.request as RequestMock).mockImplementation(async (opts: RecordedCall) => {
+        if (opts.method === 'GET' && opts.path === '/hierarchy/233/es') return { id: 233, status: 0 };
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+      await expect(ref.setOwner(OWNER_ID, { language: 'es' })).rejects.toThrow(
+        'Cannot set the owner of section 233 in "es": the section has no name in that language. ' +
+        'Name it first with section(233).update({ name }, { language: \'es\' }).',
+      );
+      expect(http.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws for a user that does not exist and makes no write', async () => {
+      mockOwnerWrites('en', { errorText: 'COULD_NOT_FIND_USER' });
+      await expect(ref.setOwner(UNKNOWN_USER_ID)).rejects.toThrow(
+        `Cannot set the owner of section 233: user ${UNKNOWN_USER_ID} not found.`,
+      );
+      expect(ownerWrites()).toHaveLength(0);
+    });
+
+    it('keeps a failed user lookup as the cause and makes no write', async () => {
+      const lookupFailure = new Error('Forbidden');
+      (http.request as RequestMock).mockImplementation(async (opts: RecordedCall) => {
+        if (opts.path === '/hierarchy/233/en') return sectionDto;
+        if (opts.path === `/user/${OWNER_ID}`) throw lookupFailure;
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+      const error = await rejectionOf(ref.setOwner(OWNER_ID));
+      expect(error.message).toBe(`Could not check that user ${OWNER_ID} exists before setting the owner of section 233`);
+      expect(error.cause).toBe(lookupFailure);
+      expect(ownerWrites()).toHaveLength(0);
+    });
+
+    it.each([0, -5, 1.5, Number.NaN])('rejects %s as an owner ID without making a request', async (invalidId) => {
+      await expect(ref.setOwner(invalidId)).rejects.toThrow(
+        `Owner must be a positive user ID, or null to clear it (received ${invalidId}).`,
+      );
+      expect(http.request).not.toHaveBeenCalled();
     });
   });
 
@@ -2595,6 +2684,12 @@ describe('SectionRef — read-only guard for a mirrored section', () => {
   it('removeEditRights() throws and makes no write', async () => {
     allMock(mirrorSection);
     await expect(ref.removeEditRights({ users: [30] })).rejects.toThrow(err);
+    expect(writeCalls()).toHaveLength(0);
+  });
+
+  it('setOwner() throws and makes no write', async () => {
+    allMock(mirrorSection);
+    await expect(ref.setOwner(30)).rejects.toThrow(err);
     expect(writeCalls()).toHaveLength(0);
   });
 
