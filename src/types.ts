@@ -174,6 +174,12 @@ export interface ContentTypeSummary {
   id: number;
   name: string;
   description: string;
+  /**
+   * Whether this is a system content type, managed by Terminalfour. System content
+   * types can't be deleted or have their conditional elements changed, and only
+   * some allow removing or renaming elements (see `ContentType.canRemoveOrRenameElements`).
+   */
+  readonly isSystem: boolean;
 }
 
 /**
@@ -188,6 +194,15 @@ export interface ContentTypeData extends ContentTypeSummary {
   directEdit: boolean;
   conditionals: ContentTypeConditional[];
   fields: Record<string, ContentTypeFieldDef>;
+  /**
+   * Whether elements can be removed or renamed. `true` for every regular content type,
+   * and for the Section Meta Data and Extended User system content types; `false` for
+   * other system content types, and for either of those two when it can't be looked up.
+   * Set when the content type is read: after a failed lookup, read it again with
+   * `get()` rather than retrying `save()`. Adding elements and changing their
+   * `description` or `maxSize` work on every content type.
+   */
+  readonly canRemoveOrRenameElements: boolean;
 }
 
 /** Field definition within a content type */
