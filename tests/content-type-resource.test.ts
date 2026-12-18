@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ContentTypeResource, ValidationRules } from '../src/resources/content-type-resource.js';
 import { HttpClient } from '../src/http-client.js';
+import { T4ApiError } from '../src/errors.js';
 import { getCacheEpoch, invalidateAllCaches } from '../src/utils.js';
 import { ELEMENT_TYPES, HTML_EDITORS, RecordedCall, nth, fetchesOf, delay, rejectionOf } from './helpers.js';
 
@@ -3677,7 +3678,17 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
       { id: 5, name: 'Format Processor', type: 13 },
       { id: 6, name: 'syntax', type: 13 },
     ];
+    const LAYOUT_SYNTAXES = [{ id: 1, name: 'HTML/XML' }];
+    const LAYOUT_PROCESSORS = [{ id: 20, name: 'Handlebars Content' }];
+    const CONFIG_READ_DELAY_MS = 20;
+    const NOT_CONFIGURED = "The instance configuration doesn't name a Content Layout content type";
+    const COULD_NOT_READ = 'Could not read the Content Layout content type from the instance configuration';
     const layoutTypeConfig = (value?: string) => () => ({ name: 'contentType.layoutContentType', type: 'contentType', value });
+    const renamedLayoutTypeConfig = layoutTypeConfig(String(RENAMED_LAYOUT_TYPE_ID));
+    const configReads = () => callsTo('GET', LAYOUT_TYPE_CONFIG_PATH);
+    const configApiError = (statusCode: number, errorText: string) => new T4ApiError({
+      statusCode, statusText: '', responseBody: { errorText }, requestUrl: LAYOUT_TYPE_CONFIG_PATH, requestMethod: 'GET',
+    });
 
     function serveLayout(configRoute: () => unknown) {
       serve({
@@ -3686,15 +3697,20 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
         'GET /layout/100/en': () => ({ id: 100, name: 'text/html', lastModified: 0, elements: {} }),
         [`GET ${LAYOUT_TYPE_CONFIG_PATH}`]: configRoute,
         [`GET /contenttype/${RENAMED_LAYOUT_TYPE_ID}`]: () => ({ id: RENAMED_LAYOUT_TYPE_ID, name: 'TemplateFormat', alias: 'Renamed layouts', type: 30, contentTypeElements: LAYOUT_TYPE_ELEMENTS }),
-        'GET /syntaxType': () => [],
-        'GET /publishProcessor/20': () => [],
+        'GET /syntaxType': () => LAYOUT_SYNTAXES,
+        'GET /publishProcessor/20': () => LAYOUT_PROCESSORS,
+        [`PUT /layout/${CONTENT_TYPE_ID}`]: () => ({ id: 101, name: 'text/new', lastModified: 0, elements: {} }),
       });
     }
 
-    it('reads the Content Layout content type from the instance configuration, not by name', async () => {
-      serveLayout(layoutTypeConfig(String(RENAMED_LAYOUT_TYPE_ID)));
+    async function readLayoutOnNewContentType() {
       const ct = await resource.get(CONTENT_TYPE_ID);
-      const layout = await ct.layouts.get('text/html');
+      return ct.layouts.get('text/html');
+    }
+
+    it('reads the Content Layout content type from the instance configuration, not by name', async () => {
+      serveLayout(renamedLayoutTypeConfig);
+      const layout = await readLayoutOnNewContentType();
       expect(layout.name).toBe('text/html');
       expect(callsTo('GET', `/contenttype/${RENAMED_LAYOUT_TYPE_ID}`)).toHaveLength(1);
       expect(request.mock.calls.filter(([call]) => call.path.startsWith('/contenttype?') || call.path.startsWith('/contenttype/?'))).toHaveLength(0);
@@ -3708,19 +3724,66 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
       serveLayout(layoutTypeConfig(value));
       const ct = await resource.get(CONTENT_TYPE_ID);
       await expect(ct.layouts.get('text/html')).rejects.toThrow(
-        `The instance configuration doesn't name a Content Layout content type (contentType.layoutContentType is "${value ?? ''}").`,
+        `${NOT_CONFIGURED} (contentType.layoutContentType is "${value ?? ''}").`,
       );
     });
 
+    it('get() reports an unset Content Layout content type option as not configured', async () => {
+      const notSet = configApiError(409, 'Config option not set: contentType.layoutContentType');
+      serveLayout(() => { throw notSet; });
+      const error = await rejectionOf(readLayoutOnNewContentType());
+      expect(error.message).toBe(`${NOT_CONFIGURED} (contentType.layoutContentType is not set).`);
+      expect(error.cause).toBe(notSet);
+    });
+
     it('get() keeps a failed configuration read as the cause', async () => {
-      const configFailure = new Error('config unavailable');
+      const configFailure = configApiError(500, 'config unavailable');
       serveLayout(() => { throw configFailure; });
-      const ct = await resource.get(CONTENT_TYPE_ID);
-      const error = await rejectionOf(ct.layouts.get('text/html'));
-      expect(error.message).toBe('Could not read the Content Layout content type from the instance configuration');
+      const error = await rejectionOf(readLayoutOnNewContentType());
+      expect(error.message).toBe(COULD_NOT_READ);
       expect(error.cause).toBe(configFailure);
     });
+
+    it('reads the Content Layout content type once per client until the cache is cleared', async () => {
+      serveLayout(renamedLayoutTypeConfig);
+      await readLayoutOnNewContentType();
+      await readLayoutOnNewContentType();
+      expect(configReads()).toHaveLength(1);
+
+      invalidateAllCaches();
+      await readLayoutOnNewContentType();
+      expect(configReads()).toHaveLength(2);
+    });
+
+    it('does not keep a Content Layout content type read that resolves after invalidateAllCaches()', async () => {
+      serveLayout(async () => {
+        await delay(CONFIG_READ_DELAY_MS);
+        return renamedLayoutTypeConfig();
+      });
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      const firstCreate = ct.layouts.create({ name: 'text/first', code: '' });
+      await vi.waitFor(() => expect(configReads()).toHaveLength(1), { interval: 1 });
+      invalidateAllCaches();
+      await firstCreate;
+
+      await ct.layouts.create({ name: 'text/second', code: '' });
+      expect(configReads()).toHaveLength(2);
+    });
+
+    it('does not cache a failed Content Layout content type read', async () => {
+      let failNextRead = true;
+      serveLayout(() => {
+        if (!failNextRead) return renamedLayoutTypeConfig();
+        failNextRead = false;
+        throw configApiError(500, 'config unavailable');
+      });
+      await expect(readLayoutOnNewContentType()).rejects.toThrow(COULD_NOT_READ);
+      await readLayoutOnNewContentType();
+      await readLayoutOnNewContentType();
+      expect(configReads()).toHaveLength(2);
+    });
   });
+
   describe('validation rules', () => {
     it('skips length validation and keeps the empty rule set when the rules endpoint returns an empty body', async () => {
       request.mockResolvedValue(undefined);
