@@ -747,7 +747,6 @@ describe('Handlebars', () => {
       return { options: [{ name, type: 'integer', value }] };
     }
 
-
     function mockConfigIds(
       k: Kind,
       opts: {

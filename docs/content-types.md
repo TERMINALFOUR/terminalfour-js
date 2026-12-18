@@ -56,7 +56,7 @@ Each entry in `news.fields` can include:
 | `listName` | Resolved list name when `listId > 0`; otherwise `''` |
 | `useAsFilename` | Whether the field supplies the filename |
 | `config` | Repeater settings, including `contentTypeName`, `minRepeats`, and `maxRepeats` |
-| `editor` | HTML editor, such as `'TinyMCE'` or `'Standard Textarea'`. Reading a content type throws if the instance's HTML editors can't be read. |
+| `editor` | HTML editor, such as `'TinyMCE'` or `'Standard Textarea'`. Reading a content type with an HTML field that has an editor set throws if the instance's HTML editors can't be read. |
 
 ```typescript
 for (const [name, field] of Object.entries(news.fields)) {
@@ -212,7 +212,7 @@ await t4.contentTypes.create({
 });
 ```
 
-The editor name must exist on the T4 instance. An invalid name produces an error that lists the available options.
+The editor name must exist on the T4 instance. An invalid name produces an error that lists the available options. When any element is HTML, `create()` reads the instance's HTML editors before it creates the content type, so if they can't be read it throws and nothing is created.
 
 ## Update a content type
 
