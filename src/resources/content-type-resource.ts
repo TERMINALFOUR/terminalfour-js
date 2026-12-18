@@ -1,6 +1,7 @@
 import { HttpClient } from '../http-client.js';
 import { ContentTypeData, ContentTypeFieldDef, ContentTypeSummary, WaitOption } from '../types.js';
 import { createTemporaryId, decodeHtmlEntities, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, DEFAULT_CACHE_TTL, DEFAULT_WRITE_WAIT_TIMEOUT, WRITE_WAIT_POLL_INTERVAL, sleep, getCacheEpoch, invalidateAllCaches, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, defaultMaxSizeForType, extractMaxLength, assertMaxLength, TtlValue, ValidationRuleSet, RawPrimaryGroup } from '../utils.js';
+import { T4ApiError } from '../errors.js';
 import {
   ConditionalElement,
   ConditionalsBaseline,
@@ -18,6 +19,7 @@ import {
   resolveTemporaryElementIds,
 } from '../content-type-conditionals.js';
 import { CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES, LayoutLookups, LayoutOptions, LayoutProcessor, resolveFileExtension, resolveProcessorId, resolveSyntaxId } from '../layout-lookups.js';
+import { cachedLookup } from '../layout-lookups.js';
 
 /** Raw content type element from the API response */
 interface ApiContentTypeElement {
@@ -417,6 +419,70 @@ export interface RepeaterConfig {
 interface RepeaterLayoutCheck {
   fieldName: string;
   repeater: RepeaterConfig;
+}
+
+/** Instance configuration option that holds the ID of the Content Layout system content type. */
+const LAYOUT_CONTENT_TYPE_CONFIG = 'contentType.layoutContentType';
+
+/** The status `GET /config/{name}` answers with when the option has never been set. */
+const CONFIG_OPTION_NOT_SET_STATUS = 409;
+
+/** A scalar option as returned by `GET /config/{name}`. */
+interface ConfigOptionResponse {
+  name: string;
+  type: string;
+  value?: string;
+}
+
+/** The Content Layout content type ID per client, so each `T4Client` reads it at most once per TTL. */
+const layoutContentTypeIdCache = new WeakMap<HttpClient, TtlValue<Promise<number>>>();
+
+function isConfigOptionNotSet(error: unknown): boolean {
+  return error instanceof T4ApiError && error.statusCode === CONFIG_OPTION_NOT_SET_STATUS;
+}
+
+function layoutContentTypeNotConfigured(setting: string, cause?: unknown): Error {
+  return new Error(
+    `The instance configuration doesn't name a Content Layout content type (${LAYOUT_CONTENT_TYPE_CONFIG} is ${setting}).`,
+    { cause },
+  );
+}
+
+/**
+ * Reads the ID of the Content Layout system content type from the instance configuration. The
+ * type's display name can be renamed and differs between instances, so it is never looked up by
+ * name. An unset option (409) or a value that isn't a positive ID throws as not configured. Any
+ * other failure is surfaced with the original error as `cause`, because layouts can't be read or
+ * written without the type.
+ */
+async function readLayoutContentTypeId(httpClient: HttpClient): Promise<number> {
+  let option: ConfigOptionResponse;
+  try {
+    option = await httpClient.request<ConfigOptionResponse>({
+      method: 'GET',
+      path: `/config/${LAYOUT_CONTENT_TYPE_CONFIG}`,
+    });
+  } catch (cause) {
+    if (isConfigOptionNotSet(cause)) throw layoutContentTypeNotConfigured('not set', cause);
+    throw new Error('Could not read the Content Layout content type from the instance configuration', { cause });
+  }
+  const value = option?.value ?? '';
+  const id = Number(value);
+  if (Number.isInteger(id) && id > 0) return id;
+  throw layoutContentTypeNotConfigured(`"${value}"`);
+}
+
+/**
+ * The Content Layout content type ID, read once per client for the standard TTL. It honours
+ * `clearCache()`, and a failed read is not cached.
+ */
+function resolveLayoutContentTypeId(httpClient: HttpClient): Promise<number> {
+  let slot = layoutContentTypeIdCache.get(httpClient);
+  if (!slot) {
+    slot = new TtlValue<Promise<number>>();
+    layoutContentTypeIdCache.set(httpClient, slot);
+  }
+  return cachedLookup(slot, () => readLayoutContentTypeId(httpClient));
 }
 
 /** Lists the raw content layouts of a content type. */
@@ -859,22 +925,10 @@ export class ContentType implements ContentTypeData {
 
     const contentTypeId = this.id;
     let layoutElementsCache: LayoutElement[] | null = null;
-    let layoutContentTypeIdCache: number | null = null;
 
     const fetchLayouts = (): Promise<RawLayout[]> => fetchContentTypeLayouts(httpClient, contentTypeId);
 
-    /** Resolves the layout content type ID by looking up "Content Layout" (type 30). */
-    const getLayoutContentTypeId = async (): Promise<number> => {
-      if (layoutContentTypeIdCache !== null) return layoutContentTypeIdCache;
-      const types = await httpClient.request<Array<{ id: number; name: string; alias?: string; type: number }>>({
-        method: 'GET',
-        path: '/contenttype/?excludeElements=true',
-      });
-      const match = types.find((t) => (t.name === 'Content Layout' || t.alias === 'Content Layout') && t.type === 30);
-      if (!match) throw new Error('Could not find "Content Layout" system content type');
-      layoutContentTypeIdCache = match.id;
-      return match.id;
-    };
+    const getLayoutContentTypeId = (): Promise<number> => resolveLayoutContentTypeId(httpClient);
 
     /** Fetches and caches the layout content type elements. */
     const getLayoutElements = async (): Promise<LayoutElement[]> => {
