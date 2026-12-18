@@ -629,10 +629,10 @@ describe('ContentItem', () => {
       return (saveCall![0] as { body: { elements: Record<string, unknown> } }).body;
     };
 
-    it('reads a repeater field into friendly { name, fields } items', async () => {
+    it('reads a repeater field into friendly { id, name, fields } items', async () => {
       const item = await createContentItem(repeaterDTO, http, 10, resolver, repeaterTemplate, typeRegistry);
       expect(item.fields.Slides).toEqual([
-        { name: 'Slide 1', fields: { Name: 'Slide 1', Heading: 'Old heading' } },
+        { id: -50, name: 'Slide 1', fields: { Name: 'Slide 1', Heading: 'Old heading' } },
       ]);
     });
 
@@ -690,6 +690,183 @@ describe('ContentItem', () => {
       expect(Object.keys(slides[0].repeaterContent.elements).sort())
         .toEqual(Object.keys(expected[0].repeaterContent.elements).sort());
       expect(slides[0].repeaterContent.elements['Heading#2:1']).toBe('HA');
+    });
+  });
+
+  describe('files inside Repeater items', () => {
+    const PLAIN_TEXT_TYPE = 1;
+    const IMAGE_TYPE = 2;
+    const FILE_TYPE = 4;
+    const REPEATER_TYPE = 19;
+    const SECTION_ID = 10;
+    const CONTENT_ID = 12758;
+    const CONTENT_VERSION = '0.1';
+    const FIRST_ITEM_ID = 12759;
+    const FIRST_ITEM_VERSION = '5.0';
+    const SECOND_ITEM_ID = 12760;
+    const TEXT_ONLY_ITEM_ID = 12761;
+    const ATTACHMENT_ELEMENT_ID = 3;
+    const PICTURE_ELEMENT_ID = 4;
+    const TOP_FILE_ELEMENT_ID = 2;
+    const FIRST_ATTACHMENT_LINK = 'https://example.com/download/one';
+    const FIRST_PICTURE_LINK = 'https://example.com/download/pixel';
+    const TOP_FILE_LINK = 'https://example.com/download/top';
+    const slideElements: TemplateElement[] = [
+      { id: 1, name: 'Name', alias: 'Name', type: PLAIN_TEXT_TYPE, sequence: 1, listId: 0 },
+      { id: 2, name: 'Text', alias: 'Text', type: PLAIN_TEXT_TYPE, sequence: 2, listId: 0 },
+      { id: ATTACHMENT_ELEMENT_ID, name: 'Attachment', alias: 'Attachment', type: FILE_TYPE, sequence: 3, listId: 0 },
+      { id: PICTURE_ELEMENT_ID, name: 'Picture', alias: 'Picture', type: IMAGE_TYPE, sequence: 4, listId: 0 },
+    ];
+    const deckTemplate: TemplateElement[] = [
+      { id: 1, name: 'Name', alias: 'Name', type: PLAIN_TEXT_TYPE, sequence: 1, listId: 0 },
+      { id: TOP_FILE_ELEMENT_ID, name: 'Top File', alias: 'Top File', type: FILE_TYPE, sequence: 2, listId: 0 },
+      {
+        id: 3, name: 'Slides', alias: 'Slides', type: REPEATER_TYPE, sequence: 3, listId: 0,
+        contentTypeElementConfiguration: {
+          contentTypeId: 582,
+          contentTypeDTO: { id: 582, contentTypeElements: slideElements },
+          minRepeats: 0,
+          maxRepeats: 10,
+        },
+      },
+    ];
+    const storedFile = (preferredFilename: string, fileSize: number) => ({ code: '', preferredFilename, fileSize, existingFile: true });
+    const storedEmptyFile = { code: '', preferredFilename: null, fileSize: 0, existingFile: false };
+    const storedFirstAttachment = storedFile('probe-one.txt', 15);
+    const storedFirstPicture = storedFile('probe-pixel.png', 69);
+    const storedSecondAttachment = storedFile('probe-two.txt', 15);
+    const storedTopFile = storedFile('probe-top.txt', 15);
+    const deckDTO: ContentDTO = {
+      id: CONTENT_ID,
+      contentTypeID: 583,
+      name: 'Deck',
+      language: 'en',
+      status: 1,
+      elements: {
+        'Name#1:1': 'Deck',
+        'Top File#2:4': storedTopFile,
+        'Slides#3:19': [
+          { repeaterId: FIRST_ITEM_ID, repeaterContent: { name: 'One', elements: { 'Name#1:1': 'One', 'Text#2:1': 'first', 'Attachment#3:4': storedFirstAttachment, 'Picture#4:2': storedFirstPicture } } },
+          { repeaterId: SECOND_ITEM_ID, repeaterContent: { name: 'Two', elements: { 'Name#1:1': 'Two', 'Text#2:1': 'second', 'Attachment#3:4': storedSecondAttachment, 'Picture#4:2': storedEmptyFile } } },
+        ],
+      },
+      version: CONTENT_VERSION,
+      owner: { id: 0, type: 'USER' },
+      channels: [1],
+    } as unknown as ContentDTO;
+    type FriendlySlide = { id?: number; name: string; fields: Record<string, unknown> };
+    type SentSlide = { repeaterId: number; repeaterContent: { name: string; elements: Record<string, unknown> } };
+
+    function mockDeckReads(overrides: Record<string, () => unknown> = {}) {
+      const downloads: Record<string, string> = {
+        [`/download/file/${CONTENT_ID}/en/${CONTENT_VERSION}/${TOP_FILE_ELEMENT_ID}`]: TOP_FILE_LINK,
+        [`/download/file/${FIRST_ITEM_ID}/en/${FIRST_ITEM_VERSION}/${ATTACHMENT_ELEMENT_ID}`]: FIRST_ATTACHMENT_LINK,
+        [`/download/file/${FIRST_ITEM_ID}/en/${FIRST_ITEM_VERSION}/${PICTURE_ELEMENT_ID}`]: FIRST_PICTURE_LINK,
+        [`/download/file/${SECOND_ITEM_ID}/en/1.0/${ATTACHMENT_ELEMENT_ID}`]: 'https://example.com/download/two',
+      };
+      const itemVersions: Record<string, string> = {
+        [`/content/${SECTION_ID}/${FIRST_ITEM_ID}/en`]: FIRST_ITEM_VERSION,
+        [`/content/${SECTION_ID}/${SECOND_ITEM_ID}/en`]: '1.0',
+      };
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (overrides[opts.path]) return overrides[opts.path]();
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        if (opts.method === 'GET' && itemVersions[opts.path]) return { version: itemVersions[opts.path] };
+        if (opts.method === 'GET' && downloads[opts.path]) return { name: 'file', fileLocation: downloads[opts.path] };
+        if (opts.method === 'POST' && opts.path === `/content/${SECTION_ID}/${CONTENT_ID}/en`) return deckDTO;
+        throw new Error(`Unexpected request: ${opts.method} ${opts.path}`);
+      });
+    }
+
+    const loadDeck = (dto: ContentDTO = deckDTO) => createContentItem(dto, http, SECTION_ID, resolver, deckTemplate, typeRegistry);
+    const slidesOf = (item: ContentItem) => item.fields.Slides as FriendlySlide[];
+    const recordedCalls = () => (http.request as RequestMock).mock.calls.map(([opts]) => opts);
+    const requestsTo = (path: string) => fetchesOf(recordedCalls(), path);
+    const postCount = () => recordedCalls().filter((opts) => opts.method === 'POST').length;
+    const sentSlides = () => recordedCalls().find((opts) => opts.method === 'POST')!.body!.elements as Record<string, unknown>;
+
+    it('reads each Repeater item with its stored id', async () => {
+      mockDeckReads();
+      const item = await loadDeck();
+      expect(slidesOf(item).map((slide) => slide.id)).toEqual([FIRST_ITEM_ID, SECOND_ITEM_ID]);
+    });
+
+    it('includes a downloadLink for files inside Repeater items, using the item version', async () => {
+      mockDeckReads();
+      const item = await loadDeck();
+      const [first] = slidesOf(item);
+      expect(first.fields.Attachment).toEqual({ filename: 'probe-one.txt', fileSize: '15 B', downloadLink: FIRST_ATTACHMENT_LINK });
+      expect(first.fields.Picture).toEqual({ filename: 'probe-pixel.png', fileSize: '69 B', downloadLink: FIRST_PICTURE_LINK });
+      expect(requestsTo(`/content/${SECTION_ID}/${FIRST_ITEM_ID}/en`)).toHaveLength(1);
+    });
+
+    it('reads no item version for a Repeater item without a stored file', async () => {
+      mockDeckReads();
+      const textOnly = { repeaterId: TEXT_ONLY_ITEM_ID, repeaterContent: { name: 'Three', elements: { 'Name#1:1': 'Three', 'Text#2:1': 'third', 'Attachment#3:4': storedEmptyFile } } };
+      await loadDeck({ ...deckDTO, elements: { ...deckDTO.elements, 'Slides#3:19': [textOnly] } });
+      expect(requestsTo(`/content/${SECTION_ID}/${TEXT_ONLY_ITEM_ID}/en`)).toHaveLength(0);
+    });
+
+    it('reads a Repeater file without a downloadLink when the item version cannot be read', async () => {
+      mockDeckReads({ [`/content/${SECTION_ID}/${FIRST_ITEM_ID}/en`]: () => { throw new Error('read failed'); } });
+      const item = await loadDeck();
+      expect(slidesOf(item)[0].fields.Attachment).toEqual({ filename: 'probe-one.txt', fileSize: '15 B' });
+    });
+
+    it('keeps the stored files when an item is added to the Repeater as read', async () => {
+      mockDeckReads();
+      const item = await loadDeck();
+      item.fields.Slides = [...slidesOf(item), { name: 'Three', fields: { Text: 'third' } }];
+      await item.save();
+      const [first, second, added] = sentSlides()['Slides#3:19'] as SentSlide[];
+      expect(first).toEqual({ repeaterId: FIRST_ITEM_ID, repeaterContent: { name: 'One', elements: { 'Name#1:1': 'One', 'Text#2:1': 'first', 'Attachment#3:4': storedFirstAttachment, 'Picture#4:2': storedFirstPicture } } });
+      expect(second.repeaterId).toBe(SECOND_ITEM_ID);
+      expect(second.repeaterContent.elements['Attachment#3:4']).toEqual(storedSecondAttachment);
+      expect(added.repeaterId).toBeLessThan(0);
+    });
+
+    it('keeps the stored files when items are copied with a spread and edited', async () => {
+      mockDeckReads();
+      const item = await loadDeck();
+      item.fields.Slides = slidesOf(item).map((slide) => ({ ...slide, fields: { ...slide.fields, Text: 'edited' } })).reverse();
+      await item.save();
+      const [second, first] = sentSlides()['Slides#3:19'] as SentSlide[];
+      expect([second.repeaterId, first.repeaterId]).toEqual([SECOND_ITEM_ID, FIRST_ITEM_ID]);
+      expect(first.repeaterContent.elements).toMatchObject({ 'Text#2:1': 'edited', 'Attachment#3:4': storedFirstAttachment, 'Picture#4:2': storedFirstPicture });
+    });
+
+    it('sends a top-level file written back as read as stored', async () => {
+      mockDeckReads();
+      const item = await loadDeck();
+      item.fields['Top File'] = { ...(item.fields['Top File'] as object) };
+      await item.save();
+      expect(sentSlides()['Top File#2:4']).toEqual(storedTopFile);
+    });
+
+    it('throws before saving when a Repeater file as read is copied into a new item', async () => {
+      mockDeckReads();
+      const item = await loadDeck();
+      const [first] = slidesOf(item);
+      item.fields.Slides = [...slidesOf(item), { name: 'Copy', fields: { Attachment: first.fields.Attachment } }];
+      await expect(item.save()).rejects.toThrow('The file "probe-one.txt" in field "Attachment" can only be written back to the field and Repeater item it was read from.');
+      expect(postCount()).toBe(0);
+    });
+
+    it('throws before saving when a Repeater file as read is written to a top-level field', async () => {
+      mockDeckReads();
+      const item = await loadDeck();
+      item.fields['Top File'] = slidesOf(item)[0].fields.Attachment;
+      await expect(item.save()).rejects.toThrow('The file "probe-one.txt" in field "Top File" can only be written back');
+      expect(postCount()).toBe(0);
+    });
+
+    it('throws before saving when a stored item is listed twice', async () => {
+      mockDeckReads();
+      const item = await loadDeck();
+      const [first] = slidesOf(item);
+      item.fields.Slides = [first, { ...first }];
+      await expect(item.save()).rejects.toThrow(`Field "Slides" lists Repeater item ${FIRST_ITEM_ID} more than once.`);
+      expect(postCount()).toBe(0);
     });
   });
 

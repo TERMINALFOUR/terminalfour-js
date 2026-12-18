@@ -159,6 +159,28 @@ The same applies to `create()` and to `item.fields.Title = null` followed by `it
 - Name cannot be cleared. The SDK throws `Name cannot be empty`.
 - A Repeater cannot go below its minimum or above its maximum number of items. The SDK throws before sending anything and names both limits. Terminalfour only checks the minimum in its editor, not in the API.
 
+### Repeater items and their files
+
+Each item read from a Repeater has an `id`. Keep it to update that item, and leave it out to add a new one. An item with an `id` keeps any field you don't pass, so you can add, edit, remove or reorder items and every item keeps its files:
+
+```typescript
+const deck = await t4.section(482).content.get(9200);
+const slides = deck.fields['Slides'];
+
+await t4.section(482).content.update(9200, {
+  fields: {
+    Slides: [
+      ...slides.map((slide) => ({ ...slide, fields: { ...slide.fields, Heading: 'Updated' } })),
+      { name: 'New slide', fields: { Heading: 'Added' } }, // no id: a new item
+    ],
+  },
+});
+```
+
+A File or Image value as read, such as `{ filename, fileSize, downloadLink }`, can be written back to the field and Repeater item it was read from, and the stored file is kept. This also applies to File and Image fields outside a Repeater. Copying such a value anywhere else (another field, another item, a new item or another content item) throws `The file "..." in field "..." can only be written back to the field and Repeater item it was read from`, so upload the file again with a path or `{ file, filename }`. An empty file value as read clears the field it's written to.
+
+An `id` the Repeater doesn't hold, for example one copied from another content item, adds a new item. Listing the same item twice throws `Field "Slides" lists Repeater item ... more than once`.
+
 ### Mutable item
 
 Retrieve an item when you need to inspect or change several current values:
@@ -189,7 +211,7 @@ An invalid date such as `article.publishDate = 'not a date'` throws `Invalid pub
 
 > Content in a mirrored section is read-only. `create`, `update`, `delete`, `purge`, `approveAll`, and a content item's `save`, `approve`, `move`, and `duplicate` throw an error naming the source section when the section is a mirror. Edit the content in the source section instead.
 
-`save()` resolves every field type the same way `content.create()` and `content.update()` do — including Repeater fields. A repeater is read back as an array of `{ name, fields }` items (see [Values returned on read](#values-returned-on-read)), and you assign the same friendly shape back:
+`save()` resolves every field type the same way `content.create()` and `content.update()` do — including Repeater fields. A repeater is read back as an array of `{ id, name, fields }` items (see [Values returned on read](#values-returned-on-read)), and you assign the same friendly shape back:
 
 ```typescript
 const deck = await t4.section(482).content.get(9200);
@@ -331,7 +353,7 @@ Mirroring a content item is not a copy and has no "source": after `item.mirror(5
 | Content Owner | `38` | String; resolves to user details on read |
 | Group Select | `[41, 34, 40]` | Comma-separated value; resolves to group objects on read |
 | Keyword Selector | `{ or: ["Large", { and: ["Small", "Other"] }] }` | Formats OR/AND groups |
-| Repeater | `[{ name: 'Slide 1', fields: { Heading: 'Hi' } }]` | Full nested resolution |
+| Repeater | `[{ name: 'Slide 1', fields: { Heading: 'Hi' } }]`, plus the `id` of each item as read | Full nested resolution. Items with a stored `id` are updated in place and keep their files |
 
 For a Section/Content Link, `linkText` is optional. When you leave it out, the SDK uses the target content item's name for a content link, or the target section's name for a section link.
 
@@ -350,7 +372,7 @@ The SDK converts raw API values before assigning them to `ContentItem.fields`:
 | Content Owner | User object with `id`, `type`, `username`, `firstName`, `lastName`, and `emailAddress` |
 | Group Select | Array of `{ id, name, selected }` objects |
 | Keyword Selector | `{ or: [...] }` structure |
-| Repeater | Array of `{ name, fields }` with recursively resolved fields |
+| Repeater | Array of `{ id, name, fields }` with recursively resolved fields. Files inside Repeater items have a `downloadLink` too |
 
 ### Download a Media, File, or Image element
 

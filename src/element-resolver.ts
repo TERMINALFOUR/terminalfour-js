@@ -49,8 +49,20 @@ export type KeywordSelectorInput = {
 
 /** Repeater item input from the developer */
 export interface RepeaterInput {
+  /**
+   * The stored item's ID, as read. An item whose ID is one of the field's stored items
+   * updates that item and keeps its files. Leave it out to add a new item; an ID the
+   * field doesn't hold is treated the same way.
+   */
+  id?: number;
   name: string;
   fields: Record<string, unknown>;
+}
+
+/** A Repeater item in the form Terminalfour stores and returns it. */
+export interface RawRepeaterItem {
+  repeaterId: number;
+  repeaterContent: { name: string; elements: Record<string, unknown> };
 }
 
 /** Section/Content Link input from the developer */
@@ -64,6 +76,11 @@ export interface SectionContentLinkInput {
 export interface ResolveContext {
   fromSectionId: number;
   fromContentId: number;
+  /**
+   * The stored elements of the content or Repeater item being written, keyed by raw
+   * element key. Lets a File or Image value as read be sent back as stored.
+   */
+  storedElements?: Record<string, unknown>;
 }
 
 /** SS response from PUT /ssl */
@@ -122,6 +139,47 @@ const EMPTY_TEXT_VALUE = '';
 
 /** The file value T4 accepts to clear an Image or File element. */
 const CLEARED_FILE_VALUE = { existingFile: false, code: '' } as const;
+
+/** Range of the temporary negative IDs given to new Repeater items. */
+const NEW_REPEATER_ID_RANGE = 100000;
+
+/** A File or Image value as the SDK reads it: `{ filename, fileSize }`, plus `downloadLink` when known. */
+interface ReadFileValue {
+  filename: string | null;
+  fileSize: string;
+}
+
+function isReadFileValue(value: unknown): value is ReadFileValue {
+  return typeof value === 'object' && value !== null
+    && 'filename' in value && 'fileSize' in value
+    && !('file' in value) && !('code' in value);
+}
+
+function isStoredFileNamed(stored: unknown, filename: string | null): boolean {
+  return typeof stored === 'object' && stored !== null
+    && 'existingFile' in stored
+    && ((stored as { preferredFilename?: string | null }).preferredFilename ?? null) === filename;
+}
+
+function isRawRepeaterItem(value: unknown): value is RawRepeaterItem {
+  return typeof value === 'object' && value !== null
+    && typeof (value as RawRepeaterItem).repeaterId === 'number'
+    && typeof (value as RawRepeaterItem).repeaterContent?.elements === 'object';
+}
+
+/** Indexes a stored Repeater value by item ID. Anything that isn't a stored item list gives an empty index. */
+function storedRepeaterItemsById(stored: unknown): Map<number, RawRepeaterItem> {
+  const items = Array.isArray(stored) ? stored.filter(isRawRepeaterItem) : [];
+  return new Map(items.map((item) => [item.repeaterId, item]));
+}
+
+function newRepeaterId(): number {
+  return -Math.floor(Math.random() * NEW_REPEATER_ID_RANGE);
+}
+
+function friendlyNameOf(element: TemplateElement): string {
+  return element.alias || element.name;
+}
 
 /**
  * `null`, `undefined` and `""` all mean "clear this field" to {@link ElementResolver.resolveValue}.
@@ -197,7 +255,7 @@ export class ElementResolver {
 
       case 'Image':
       case 'File':
-        return this.resolveFileUpload(value, element);
+        return this.resolveFileUpload(value, element, context);
 
       case 'Date':
         return this.resolveDate(value);
@@ -355,6 +413,7 @@ export class ElementResolver {
           element,
           language,
           sectionId,
+          context?.storedElements?.[key],
         );
         continue;
       }
@@ -381,28 +440,39 @@ export class ElementResolver {
    * Builds a repeater value array from developer-friendly input.
    * Each repeater item gets its own element key resolution using the
    * repeater's sub-content-type elements from contentTypeElementConfiguration.
-   * Each item's random negative `repeaterId` is used as its `fromContentId` for
-   * SS links, so links inside a repeater originate from the item rather than
-   * the parent content.
+   * Each item's `repeaterId` is used as its `fromContentId` for SS links, so links
+   * inside a repeater originate from the item rather than the parent content.
+   *
+   * `storedValue` is the field's stored value, when there is one. An item whose `id`
+   * is one of its stored items keeps that ID and starts from the stored values, so
+   * values it doesn't pass and files written back as read are kept. Terminalfour only
+   * keeps a stored file in the item it belongs to, so every other item gets a new
+   * temporary negative ID. Listing a stored item twice throws, because Terminalfour
+   * accepts the repeated ID and then fails every later save of the content.
    */
   async buildRepeaterValue(
     items: RepeaterInput[],
     element: TemplateElement,
     language: string,
     sectionId: number,
+    storedValue?: unknown,
   ): Promise<unknown[]> {
     this.assertRepeaterItemCount(element, items.length);
     const config = element.contentTypeElementConfiguration;
     const repeaterElements = config?.contentTypeDTO?.contentTypeElements;
     if (!repeaterElements || repeaterElements.length === 0) return items;
 
-    const result: unknown[] = [];
+    const storedItems = storedRepeaterItemsById(storedValue);
+    assertStoredItemsListedOnce(items, storedItems, element);
+    const result: RawRepeaterItem[] = [];
     for (const item of items) {
-      const repeaterId = -Math.floor(Math.random() * 100000);
-
+      const storedItem = item.id === undefined ? undefined : storedItems.get(item.id);
+      const repeaterId = storedItem?.repeaterId ?? newRepeaterId();
+      const storedElements = storedItem?.repeaterContent.elements;
       const repeaterContext: ResolveContext = {
         fromSectionId: sectionId,
         fromContentId: repeaterId,
+        storedElements,
       };
 
       const elements = await this.buildElements(
@@ -418,7 +488,7 @@ export class ElementResolver {
         repeaterId,
         repeaterContent: {
           name: item.name,
-          elements,
+          elements: { ...storedElements, ...elements },
         },
       });
     }
@@ -627,15 +697,18 @@ export class ElementResolver {
   /**
    * File/Image — upload file via POST /upload/ and return element value.
    * A value already in the API format (it has a `code` property) passes
-   * through. A plain file path string is treated as a `FileInput`.
+   * through. A value as read is mapped back by {@link storedFileFor}. A plain
+   * file path string is treated as a `FileInput`.
    */
   private async resolveFileUpload(
     value: unknown,
     element: TemplateElement,
+    context?: ResolveContext,
   ): Promise<unknown> {
     if (value && typeof value === 'object' && 'code' in value) {
       return value;
     }
+    if (isReadFileValue(value)) return storedFileFor(value, element, context);
 
     if (typeof value === 'string' && !value.startsWith('{')) {
       value = { file: value } as FileInput;
@@ -817,5 +890,38 @@ export class ElementResolver {
     }
 
     return result;
+  }
+}
+
+/**
+ * Maps a File or Image value as read back to the stored value it came from.
+ * Terminalfour keeps a stored file only in the field (and Repeater item) it was read
+ * from, and silently drops it anywhere else, so a value as read that doesn't match the
+ * stored file of this field throws instead. An empty value as read clears the field.
+ */
+function storedFileFor(value: ReadFileValue, element: TemplateElement, context?: ResolveContext): unknown {
+  const stored = context?.storedElements?.[`${element.name}#${element.id}:${element.type}`];
+  if (isStoredFileNamed(stored, value.filename)) return stored;
+  if (value.filename === null) return CLEARED_FILE_VALUE;
+  throw new Error(
+    `The file "${value.filename}" in field "${friendlyNameOf(element)}" can only be written back to the field and Repeater item it was read from. Upload it again with a file path or { file, filename }.`,
+  );
+}
+
+/** Throws when a stored Repeater item is listed more than once. */
+function assertStoredItemsListedOnce(
+  items: RepeaterInput[],
+  storedItems: Map<number, RawRepeaterItem>,
+  element: TemplateElement,
+): void {
+  const listed = new Set<number>();
+  for (const { id } of items) {
+    if (id === undefined || !storedItems.has(id)) continue;
+    if (listed.has(id)) {
+      throw new Error(
+        `Field "${friendlyNameOf(element)}" lists Repeater item ${id} more than once. Each stored item can appear only once.`,
+      );
+    }
+    listed.add(id);
   }
 }
