@@ -11,6 +11,7 @@ Content operations are scoped to a section through `t4.section(id).content`.
 - [Approve, duplicate, move, or remove](#approve-duplicate-move-or-remove)
 - [Element values](#element-values)
 - [Values returned on read](#values-returned-on-read)
+- [Published URL](#published-url)
 
 ## List and read content
 
@@ -367,6 +368,27 @@ if (photo?.downloadLink) {
 ```
 
 For File and Image elements, `downloadLink` is only present once the file is resolved — guard for it as above before fetching.
+
+## Published URL
+
+```typescript
+const url = await t4.section(8463).content.url(11949, { channel: 1 });
+// {
+//   url: 'https://example.org/newsroom/2027/university-celebrates-record-graduation-numbers.php',
+//   exists: true,
+//   name: 'Dummy News Article 1',
+//   isFulltext: true,
+// }
+
+const item = await t4.section(8463).content.get(11949);
+await item.url({ channel: 'Sample Site' }); // in the item's language
+```
+
+When the item has its own fulltext page in that channel, `url` is that page, `isFulltext` is `true` and `name` is the item's name. Otherwise `url` is the section's URL, `isFulltext` is `false` and `name` is the section's name. `exists` is `false` when the URL can't be reached, usually because it hasn't been published yet.
+
+`content.url(id, { channel?, language? })` takes the same options as [`section(id).url()`](./sections.md#published-url) and throws in the same cases. It doesn't read the item first, so an ID that isn't in the section returns the section's URL with `isFulltext: false`.
+
+`item.url({ channel? })` uses the item's language and the section it was loaded from. A mirrored item has a URL in each of its sections, so load it from the section whose URL you want.
 
 ---
 

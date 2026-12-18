@@ -37,7 +37,7 @@ const specs: ParitySpec[] = [
     mutableClass: 'ContentItem',
     sourceFile: 'src/models/content-item.ts',
     updateOptions: CONTENT_UPDATE_OPTIONS,
-    notMutations: ['approve', 'duplicate', 'move', 'mirror', 'toJSON'],
+    notMutations: ['approve', 'duplicate', 'move', 'mirror', 'toJSON', 'url'],
   },
   {
     mutableClass: 'ContentType',

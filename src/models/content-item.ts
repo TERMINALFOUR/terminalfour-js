@@ -1,4 +1,5 @@
 import { ContentDTO } from '../types.js';
+import { fetchPublishedUrl, PublishedUrl, PublishedUrlChannelOption } from '../published-url.js';
 import { HttpClient } from '../http-client.js';
 import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
@@ -1197,6 +1198,25 @@ export class ContentItem {
         destination: targetSectionId,
         contents: { [this.id]: [] },
       },
+    });
+  }
+
+  /**
+   * Returns this item's published URL in one channel, in the item's language
+   * and in the section it was loaded from (a mirrored item has a URL in each
+   * of its sections).
+   *
+   * This is the item's fulltext page when it has one in that channel
+   * (`isFulltext: true`), and otherwise the section's URL. `channel` is a
+   * channel ID or exact name, and can be left out when the section belongs to
+   * only one channel.
+   */
+  async url(options?: PublishedUrlChannelOption): Promise<PublishedUrl> {
+    return fetchPublishedUrl(this._httpClient, {
+      sectionId: this._sectionId,
+      language: this.language,
+      channel: options?.channel,
+      contentId: this.id,
     });
   }
 }
