@@ -116,6 +116,11 @@ const SYNTAX_TYPE_REVERSE: Record<string, number> = {
   'java': 5,
 };
 
+/** The syntax type the SDK reads for a stored syntax type id: its friendly name, or `'unknown (<id>)'` when the SDK doesn't map the id. */
+function readSyntaxType(syntaxId: number): string {
+  return SYNTAX_TYPE_MAP[syntaxId] ?? `unknown (${syntaxId})`;
+}
+
 /** Element names that are internal / not user-editable metadata */
 const INTERNAL_ELEMENTS = new Set([
   'name', 'description', 'media', 'thumbnail', 'mediatype', 'variant',
@@ -152,7 +157,10 @@ export class MediaItem {
   file: MediaFileInput | null;
   /** Text content of non-binary media (CSS, JS, etc.). Null for binary media (images, documents). */
   content!: string | null;
-  /** Syntax type for non-binary media: 'none', 'javascript', 'css', 'html', 'php', 'java'. Null for binary media. */
+  /**
+   * Syntax type for non-binary media: 'none', 'javascript', 'css', 'html', 'php', 'java', or
+   * `'unknown (<id>)'` for a stored syntax type the SDK doesn't map. Null for binary media.
+   */
   syntaxType!: string | null;
 
   private readonly _httpClient!: HttpClient;
@@ -205,7 +213,7 @@ export class MediaItem {
       throw new Error('Cannot save media item — no category assigned.');
     }
     const sent = this.captureSentState();
-    const sentSyntaxType = sent.syntaxType ? resolveKnownOption(SYNTAX_TYPE_REVERSE, sent.syntaxType, 'syntax type') : SYNTAX_TYPE_REVERSE.none;
+    const sentSyntaxType = this.syntaxTypeIdToSave(sent.syntaxType);
 
     const elementsObj: Record<string, unknown> = {};
     for (const [friendlyName, value] of Object.entries(sent.fields)) {
@@ -281,6 +289,17 @@ export class MediaItem {
       this.file = null;
     }
     await this.refreshFromServer(sent);
+  }
+
+  /**
+   * The syntax type id `save()` sends. An unchanged syntax type sends the stored id back, even
+   * one the SDK doesn't map (read as `'unknown (<id>)'`). A changed one must be a known syntax
+   * type, or this throws before anything is sent.
+   */
+  private syntaxTypeIdToSave(syntaxType: string | null): number {
+    const storedSyntaxId = Number(this._rawData.syntax) || 0;
+    if (syntaxType === readSyntaxType(storedSyntaxId)) return storedSyntaxId;
+    return syntaxType ? resolveKnownOption(SYNTAX_TYPE_REVERSE, syntaxType, 'syntax type') : SYNTAX_TYPE_REVERSE.none;
   }
 
   /** True when `file` still holds the file `save()` submitted, not another file or an edited copy of the same object. */
@@ -393,7 +412,7 @@ export class MediaItem {
     this.description = raw.description ?? '';
     this.mediaTypeId = this.extractMediaTypeId(raw);
     this.content = storedContent;
-    this.syntaxType = isBinary ? null : (SYNTAX_TYPE_MAP[syntaxId] ?? 'none');
+    this.syntaxType = isBinary ? null : readSyntaxType(syntaxId);
     this._lastStoredContent = storedContent;
     this._rawData = raw;
     this.fields = {};

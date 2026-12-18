@@ -733,6 +733,26 @@ describe('MediaResource', () => {
       });
     }
 
+    /** A syntax type id outside the SDK's syntax type map. */
+    const UNMAPPED_SYNTAX_ID = 9;
+
+    function setupUnmappedSyntaxMocks() {
+      const storedWithUnmappedSyntax = { ...rawCssMedia, syntax: UNMAPPED_SYNTAX_ID, elements: { ...rawCssMedia.elements, 'syntax#11:13': UNMAPPED_SYNTAX_ID } };
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/media/4635/smxx') return storedWithUnmappedSyntax;
+        if (opts.path === '/mediaType') return mediaTypes;
+        if (opts.path.includes('/media/category/')) return undefined;
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+    }
+
+    function savedMediaForm(): FormData {
+      const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => (c[0] as { method: string }).method === 'POST' && (c[0] as { path: string }).path.includes('/media/category/'),
+      );
+      return (postCall![0] as { formData: FormData }).formData;
+    }
+
     it('exposes text content via content property', async () => {
       setupCssMocks();
       const item = await resource.get(4635);
@@ -783,6 +803,26 @@ describe('MediaResource', () => {
     it('update() rejects an unknown syntax type', async () => {
       setupCssMocks();
       await expect(resource.update(4635, { syntaxType: 'cobol' })).rejects.toThrow('Unknown syntax type "cobol"');
+    });
+
+    it('reads a stored syntax type the SDK does not map as "unknown (<id>)"', async () => {
+      setupUnmappedSyntaxMocks();
+      const item = await resource.get(4635);
+      expect(item.syntaxType).toBe(`unknown (${UNMAPPED_SYNTAX_ID})`);
+    });
+
+    it('save() sends an unchanged unmapped syntax type back as it is', async () => {
+      setupUnmappedSyntaxMocks();
+      const item = await resource.get(4635);
+      item.content = '* { color: red; }';
+      await item.save();
+      expect(savedMediaForm().get('syntaxType')).toBe(String(UNMAPPED_SYNTAX_ID));
+    });
+
+    it('update() of another value keeps an unmapped syntax type', async () => {
+      setupUnmappedSyntaxMocks();
+      await resource.update(4635, { name: 'print.css' });
+      expect(savedMediaForm().get('syntaxType')).toBe(String(UNMAPPED_SYNTAX_ID));
     });
 
     it('save() does not send file/fileName for non-binary media', async () => {
