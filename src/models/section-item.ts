@@ -54,7 +54,10 @@ export class SectionItem {
    * ID of the content type `customFields` come from (the instance's Section Meta
    * Data content type), so its elements can be read with `contentTypes.get()`.
    * The section's own metadata type, or the instance-level one when the section
-   * has none. `null` when no metadata content type is configured.
+   * has none. `null` when no metadata content type is configured, and on a
+   * section from `get()` or `update()` also when the instance configuration
+   * couldn't be read; `save()` then raises that failure before writing
+   * `customFields`.
    */
   readonly metaDataTypeId: number | null;
 

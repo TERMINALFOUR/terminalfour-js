@@ -35,7 +35,7 @@ const section = await t4.section(233).get();
 | `mirrorOf` | `number \| null` | no | Source section ID when this section is a mirror; `null` otherwise |
 | `mirrorOfPath` | `string \| null` | no | Breadcrumb of the mirror source; `null` when not a mirror |
 | `customFields` | `Record<string, unknown> \| null` | yes | Resolved metadata content fields, or `null` |
-| `metaDataTypeId` | `number \| null` | no | ID of the content type `customFields` come from; `null` when the instance has no section metadata content type |
+| `metaDataTypeId` | `number \| null` | no | ID of the content type `customFields` come from; `null` when the instance has no section metadata content type, or when it couldn't be read |
 
 ### Direct update
 
@@ -92,7 +92,7 @@ if (section.metaDataTypeId !== null) {
 
 The content type also has a `Name` field. `customFields` leaves it out because it holds the section name.
 
-`metaDataTypeId` is set on sections returned by `get()`, `update()`, `addSection()` and `duplicate()`. When a section has no metadata content type of its own, it falls back to the instance's section metadata content type, which is the type `save()` writes `customFields` with. If the instance configuration can't be read, these methods throw `Could not read the Section Meta Data content type from the instance configuration`, with the original error as `cause`.
+`metaDataTypeId` is set on sections returned by `get()`, `update()`, `addSection()` and `duplicate()`. When a section has no metadata content type of its own, it falls back to the instance's section metadata content type, which is the type `save()` writes `customFields` with. If the SDK can't read the instance's section metadata content type, `get()` and `update()` still return the section, with `metaDataTypeId` set to `null`. `addSection()`, `duplicate()`, and `save()` or `update()` with changed `customFields` throw `Could not read the Section Meta Data content type from the instance configuration` before they change anything, with the original error as `cause`. Set `T4_DEBUG=1` to log the failure behind a `null`.
 
 `save()` writes only the custom fields you changed. Changing a list in place (`section.customFields.Tags.push('Events')`) counts as a change, as does assigning a new value.
 

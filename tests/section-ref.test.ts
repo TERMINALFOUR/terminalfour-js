@@ -1280,15 +1280,43 @@ describe('SectionRef', () => {
         expect(section.metaDataTypeId).toBeNull();
       });
 
-      it('raises a failed configuration read with the original error as cause', async () => {
-        const configFailure = new Error('config unavailable');
+      it('is null when the instance configuration cannot be read', async () => {
         route({
+          'GET /hierarchy/233/en': () => sectionWithoutType,
+          [`GET ${CONFIG_PATH}`]: () => { throw new Error('config unavailable'); },
+        });
+        const section = await ref.get();
+        expect(section.metaDataTypeId).toBeNull();
+      });
+
+      it('reads the instance configuration again on the next get() after a failed read', async () => {
+        let configAnswers = 0;
+        const calls = route({
+          'GET /hierarchy/233/en': () => sectionWithoutType,
+          [`GET ${CONFIG_PATH}`]: () => {
+            configAnswers += 1;
+            if (configAnswers === 1) throw new Error('config unavailable');
+            return configOption(String(INSTANCE_META_DATA_TYPE_ID));
+          },
+        });
+        await ref.get();
+        const section = await ref.get();
+        expect(section.metaDataTypeId).toBe(INSTANCE_META_DATA_TYPE_ID);
+        expect(fetchesOf(calls, CONFIG_PATH)).toHaveLength(2);
+      });
+
+      it('leaves save() to raise the failed read before writing customFields', async () => {
+        const configFailure = new Error('config unavailable');
+        const calls = route({
           'GET /hierarchy/233/en': () => sectionWithoutType,
           [`GET ${CONFIG_PATH}`]: () => { throw configFailure; },
         });
-        const error = await rejectionOf(ref.get());
+        const section = await ref.get();
+        section.customFields = { Title: 'X' };
+        const error = await rejectionOf(section.save());
         expect(error.message).toBe(READ_FAILURE_MESSAGE);
         expect(error.cause).toBe(configFailure);
+        expect(writesIn(calls)).toHaveLength(0);
       });
 
       it('reads the instance configuration once across sections on the same client', async () => {
@@ -1312,6 +1340,18 @@ describe('SectionRef', () => {
         });
         const section = await ref.update({ show: false });
         expect(section.metaDataTypeId).toBe(SECTION_META_DATA_TYPE_ID);
+      });
+
+      it('resolves with a null metadata content type when the configuration read fails after the write', async () => {
+        const calls = route({
+          'GET /hierarchy/233/en': () => sectionWithoutType,
+          'GET /validationrule/section': () => SECTION_VALIDATION_RULES,
+          'PUT /hierarchy/233/en': () => undefined,
+          [`GET ${CONFIG_PATH}`]: () => { throw new Error('config unavailable'); },
+        });
+        const section = await ref.update({ show: false });
+        expect(section.metaDataTypeId).toBeNull();
+        expect(writesIn(calls)).toHaveLength(1);
       });
     });
 

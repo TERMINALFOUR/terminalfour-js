@@ -292,7 +292,7 @@ The copy is loaded like `content.get()`, so it has editable `fields` even when y
 
 If the SDK can't identify or load the new copy, `duplicate()` throws an error naming the item and the destination section. The copy may already exist, so check the destination before retrying. When the failure came from a request, the original error is on `error.cause`.
 
-Metadata and access control content can't be duplicated. `duplicate()` throws before sending anything for any item of the section's metadata or access control content type.
+Metadata and access control content can't be duplicated. `duplicate()` throws before sending anything for any item of the section's metadata or access control content type. To check this, `duplicate()` reads the instance's section metadata content type when the section has none of its own. If that read fails, `duplicate()` throws `Could not read the Section Meta Data content type from the instance configuration` before copying anything, with the original error on `error.cause`.
 
 ### Delete, purge, move, or mirror
 

@@ -9,7 +9,7 @@ import {
 import { resolveLanguage, mapSectionTreeNode, ApiSectionTreeNode, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions, isOlderThanEntry } from './utils.js';
 import { ContentResource } from './resources/content-resource.js';
 import { SectionItem } from './models/section-item.js';
-import { resolveMetaDataTypeId } from './section-meta-data-type.js';
+import { resolveMetaDataTypeId, resolveMetaDataTypeIdForRead } from './section-meta-data-type.js';
 import { SubsectionList } from './models/subsection-list.js';
 import { MediaCreateFn } from './element-resolver.js';
 import { ContentCache } from './content-cache.js';
@@ -223,7 +223,6 @@ function stripNameField(fields: Record<string, unknown> | null): Record<string, 
   return result;
 }
 
-
 /**
  * A section reference scoped to a specific section ID.
  * Provides content operations, section metadata, hierarchy navigation,
@@ -289,8 +288,10 @@ export class SectionRef {
   /**
    * Loads the section as a mutable {@link SectionItem}. With `readMetaData: true`
    * the metadata content is read into `customFields` and `metaDataTypeId` is
-   * resolved, falling back to the instance configuration; a failed read of that
-   * configuration rejects the load. A failed read of the metadata content is
+   * resolved, falling back to the instance configuration. A failed read of that
+   * configuration leaves `metaDataTypeId` `null` instead of rejecting, so the
+   * section stays readable; `save()` reads it again and raises the failure
+   * before it writes `customFields`. A failed read of the metadata content is
    * ignored, because that content may not exist yet, and `customFields` is then
    * `null`.
    *
@@ -316,7 +317,7 @@ export class SectionRef {
       }
     }
 
-    const metaDataTypeId = loadOptions.readMetaData ? await resolveMetaDataTypeId(this.httpClient, meta?.type) : undefined;
+    const metaDataTypeId = loadOptions.readMetaData ? await resolveMetaDataTypeIdForRead(this.httpClient, meta?.type) : undefined;
     return new SectionItem(raw, this.httpClient, language, customFields, this.mediaCreateFn, metaDataTypeId);
   }
 

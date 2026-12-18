@@ -1,6 +1,6 @@
 import { HttpClient } from './http-client.js';
 import { T4ApiError } from './errors.js';
-import { TtlValue } from './utils.js';
+import { TtlValue, debugWarn } from './utils.js';
 import { cachedLookup } from './layout-lookups.js';
 
 /** Instance configuration option that holds the ID of the Section Meta Data content type. */
@@ -72,4 +72,21 @@ function cachedInstanceMetaDataTypeId(httpClient: HttpClient): Promise<number | 
 export async function resolveMetaDataTypeId(httpClient: HttpClient, sectionMetaDataType: number | undefined): Promise<number | null> {
   if (sectionMetaDataType !== undefined && sectionMetaDataType > 0) return sectionMetaDataType;
   return cachedInstanceMetaDataTypeId(httpClient);
+}
+
+/**
+ * Like {@link resolveMetaDataTypeId}, for reads that only report the type, such
+ * as `SectionItem.metaDataTypeId` on `get()`. A failed configuration read returns
+ * `null` with a `debugWarn` instead of throwing, so a section stays readable when
+ * the configuration can't be read. The failure is not cached, so a later write
+ * that resolves the type through {@link resolveMetaDataTypeId} reads it again and
+ * raises it. Writes must not use this.
+ */
+export async function resolveMetaDataTypeIdForRead(httpClient: HttpClient, sectionMetaDataType: number | undefined): Promise<number | null> {
+  try {
+    return await resolveMetaDataTypeId(httpClient, sectionMetaDataType);
+  } catch (error) {
+    debugWarn('Reporting the section metaDataTypeId as null', error);
+    return null;
+  }
 }

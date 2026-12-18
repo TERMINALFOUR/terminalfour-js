@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { resolveMetaDataTypeId } from '../src/section-meta-data-type.js';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { resolveMetaDataTypeId, resolveMetaDataTypeIdForRead } from '../src/section-meta-data-type.js';
 import { HttpClient } from '../src/http-client.js';
 import { T4ApiError } from '../src/errors.js';
 import { invalidateAllCaches } from '../src/utils.js';
@@ -159,6 +159,30 @@ describe('resolveMetaDataTypeId()', () => {
     invalidateAllCaches();
     await staleRead;
     await expect(resolveMetaDataTypeId(http, NO_SECTION_TYPE)).resolves.toBeNull();
+    expect(configReads(calls)).toHaveLength(2);
+  });
+});
+
+describe('resolveMetaDataTypeIdForRead()', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('returns null and warns in debug mode when the instance configuration cannot be read', async () => {
+    vi.stubEnv('T4_DEBUG', '1');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { http } = clientAnswering(() => { throw serverError(); });
+    await expect(resolveMetaDataTypeIdForRead(http, NO_SECTION_TYPE)).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(READ_FAILURE_MESSAGE));
+  });
+
+  it('leaves a failed read uncached, so a write still raises it', async () => {
+    const failure = serverError();
+    const { http, calls } = clientAnswering(() => { throw failure; });
+    await resolveMetaDataTypeIdForRead(http, NO_SECTION_TYPE);
+    const error = await rejectionOf(resolveMetaDataTypeId(http, NO_SECTION_TYPE));
+    expect(error.cause).toBe(failure);
     expect(configReads(calls)).toHaveLength(2);
   });
 });
