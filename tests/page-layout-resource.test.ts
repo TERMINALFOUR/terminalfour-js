@@ -373,7 +373,7 @@ describe('PageLayoutResource', () => {
   });
 });
 
-describe('PageLayoutResource instance lookups (#56, #57)', () => {
+describe('PageLayoutResource instance lookups', () => {
   type Call = { method: string; path: string; body?: Record<string, unknown> };
 
   interface RouteOptions {
