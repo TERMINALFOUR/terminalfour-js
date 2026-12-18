@@ -318,7 +318,8 @@ await t4.contentTypes.update(44, { updateFields: [{ name: 'Slug', useAsFilename:
 await t4.contentTypes.update(44, { updateFields: [{ name: 'Slug', useAsFilename: false }] });  // throws
 ```
 
-- Marking a field unmarks the previous filename field. If one save marks several fields, the last one wins.
+- Marking another field moves the filename field to it when you save, whatever the order of the fields. You don't need to unmark the previous filename field; after the save it reads `useAsFilename: false`.
+- Marking more than one field besides the current filename field in the same save throws, because only one of them can be the filename field.
 - `useAsFilename: false` on the filename field throws unless the same save marks another field.
 - Removing the filename field makes `Name` the filename field, unless the same save marks another field. On a content type without a `Name` field, removing it throws unless another field is marked.
 - A field you've just added can't be the filename field until the content type is saved. Save it first, then mark the field. After a save with `{ wait: false }`, read the content type again with `contentTypes.get()` before marking it.

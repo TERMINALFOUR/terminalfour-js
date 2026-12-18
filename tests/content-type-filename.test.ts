@@ -132,6 +132,53 @@ describe('ContentType filename field', () => {
     });
   });
 
+  describe('moving the filename field', () => {
+    const SEVERAL_MARKED_ERROR =
+      'Only one field can be the filename field, but these are marked: "Title", "Slug". ' +
+      'Set useAsFilename: false on all but one of them.';
+
+    it('moves it to a field that comes before the filename field', async () => {
+      const contentType = await getContentType(SLUG_ID);
+      contentType.fields.Title.useAsFilename = true;
+      await contentType.save(NO_WAIT);
+      expect(writtenFilenameElement()).toBe(TITLE_ID);
+      expect(contentType.fields.Title.useAsFilename).toBe(true);
+      expect(contentType.fields.Slug.useAsFilename).toBe(false);
+    });
+
+    it('moves it to an earlier field through update()', async () => {
+      mockContentType(rawContentType(SLUG_ID));
+      await resource.update(CONTENT_TYPE_ID, { updateFields: [{ name: 'Title', useAsFilename: true }] }, NO_WAIT);
+      expect(writtenFilenameElement()).toBe(TITLE_ID);
+    });
+
+    it('moves it back to the field it was moved from', async () => {
+      const contentType = await getContentType(TITLE_ID);
+      contentType.fields.Slug.useAsFilename = true;
+      await contentType.save(NO_WAIT);
+      contentType.fields.Title.useAsFilename = true;
+      await contentType.save(NO_WAIT);
+      const [, secondWrite] = writes();
+      expect((secondWrite.body as { elementIdforFilename?: number }).elementIdforFilename).toBe(TITLE_ID);
+    });
+
+    it('throws before any request when several other fields are marked', async () => {
+      const contentType = await getContentType(NAME_ID);
+      contentType.fields.Title.useAsFilename = true;
+      contentType.fields.Slug.useAsFilename = true;
+      await expect(contentType.save(NO_WAIT)).rejects.toThrow(SEVERAL_MARKED_ERROR);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('throws from update() when several other fields are marked', async () => {
+      mockContentType(rawContentType(NAME_ID));
+      await expect(resource.update(CONTENT_TYPE_ID, {
+        updateFields: [{ name: 'Slug', useAsFilename: true }, { name: 'Title', useAsFilename: true }],
+      }, NO_WAIT)).rejects.toThrow(SEVERAL_MARKED_ERROR);
+      expect(writes()).toHaveLength(0);
+    });
+  });
+
   describe('saves that leave the filename field alone', () => {
     it.each([
       ['another Plain Text field', TITLE_ID],
