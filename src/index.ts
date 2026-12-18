@@ -40,6 +40,8 @@ export type { NavigationType, NavigationSummary, CreateNavigationData, UpdateNav
 export { NavigationResource, NavigationObject, NAVIGATION_TYPE_NAMES } from './resources/navigation-resource.js';
 export { ChannelResource, Channel } from './resources/channel-resource.js';
 export type { ChannelSummary, ChannelLanguage, ChannelLanguageInput, Microsite, CreateChannelData, CreateMicrositeData, UpdateChannelData } from './resources/channel-resource.js';
+export { LanguageResource, Language } from './resources/language-resource.js';
+export type { LanguageData, CreateLanguageData, UpdateLanguageData } from './resources/language-resource.js';
 export { Handlebars, HandlebarsItem, HandlebarsContentResource } from './handlebars.js';
 export type { HandlebarsItemSummary, HelperSummary, PartialSummary, Helper, Partial } from './handlebars.js';
 

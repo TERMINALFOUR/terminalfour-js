@@ -6,6 +6,7 @@ import { MediaLibrary } from './media-library.js';
 import { SiteStructure } from './site-structure.js';
 import { ContentTypeResource } from './resources/content-type-resource.js';
 import { ChannelResource } from './resources/channel-resource.js';
+import { LanguageResource } from './resources/language-resource.js';
 import { MediaResource } from './resources/media-resource.js';
 import { MediaCreateFn } from './element-resolver.js';
 import { ListResource } from './resources/list-resource.js';
@@ -29,6 +30,7 @@ import { buildUserAgent, getSdkVersion } from './version.js';
 export class T4Client {
   readonly contentTypes: ContentTypeResource;
   readonly channels: ChannelResource;
+  readonly languages: LanguageResource;
   readonly media: MediaResource;
   readonly mediaLibrary: MediaLibrary;
   readonly siteStructure: SiteStructure;
@@ -71,6 +73,7 @@ export class T4Client {
 
     this.contentTypes = new ContentTypeResource(this.httpClient, this.defaultLanguage);
     this.channels = new ChannelResource(this.httpClient, this.defaultLanguage);
+    this.languages = new LanguageResource(this.httpClient);
     this.media = new MediaResource(this.httpClient);
     this.mediaLibrary = new MediaLibrary(this.httpClient);
     this.siteStructure = new SiteStructure(this.httpClient, this.defaultLanguage);

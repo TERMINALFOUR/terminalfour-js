@@ -6,7 +6,7 @@ import {
   AddSectionData,
   ApiSectionDTO,
 } from './types.js';
-import { resolveLanguage, mapSectionTreeNode, ApiSectionTreeNode, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, TtlValue, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions, isOlderThanEntry } from './utils.js';
+import { resolveLanguage, mapSectionTreeNode, ApiSectionTreeNode, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertNotEmptyIfPresent, assertSectionNotMirrored, assertSectionNotMirroredCached, cacheSectionMirrorStatus, parseDuplicatedSectionId, ValidationRuleLoader, ValidationRuleSet, extractMaxLength, assertMaxLength, assertKnownKeys, declareUpdateOptions, isOlderThanEntry } from './utils.js';
 import { ContentResource } from './resources/content-resource.js';
 import { SectionItem } from './models/section-item.js';
 import { SubsectionList } from './models/subsection-list.js';
@@ -112,10 +112,8 @@ const SECTION_FIELD_LABELS = {
  * length validation (#35) and shares its rule-set shape, but the severity is
  * higher, so the SDK validates up front rather than letting the write through.
  *
- * The limits come from `GET /validationrule/section`; they are instance-wide and
- * effectively static, so the response is cached in a `TtlValue` (the same TTL +
- * global cache-epoch mechanism as every other SDK cache, so `clearCache()`
- * invalidates it). One instance is shared across every {@link SectionRef} and
+ * The limits come from `GET /validationrule/section`, read and cached by a
+ * {@link ValidationRuleLoader}. One instance is shared across every {@link SectionRef} and
  * {@link SectionItem} using the same `HttpClient` (see
  * {@link getSectionValidationRules}), so the lookup happens once rather than per
  * operation.
@@ -125,11 +123,9 @@ const SECTION_FIELD_LABELS = {
  * a legitimate change — the server remains the backstop.
  */
 export class SectionValidationRules {
-  private readonly httpClient: HttpClient;
-  private readonly cache = new TtlValue<ValidationRuleSet>();
-  private pending: { promise: Promise<ValidationRuleSet>; epoch: number } | null = null;
+  private readonly loader: ValidationRuleLoader;
   constructor(httpClient: HttpClient) {
-    this.httpClient = httpClient;
+    this.loader = new ValidationRuleLoader(httpClient, 'section');
   }
 
   /**
@@ -139,30 +135,7 @@ export class SectionValidationRules {
    * rule set so callers skip validation rather than block the write.
    */
   section(): Promise<ValidationRuleSet> {
-    const cached = this.cache.get();
-    if (cached) return Promise.resolve(cached);
-    const requestEpoch = getCacheEpoch();
-    if (this.pending?.epoch === requestEpoch) return this.pending.promise;
-    const promise: Promise<ValidationRuleSet> = this.httpClient
-      .request<ValidationRuleSet>({ method: 'GET', path: '/validationrule/section' })
-      .then((rules) => {
-        const value = rules && typeof rules === 'object' ? rules : {};
-        this.cache.set(value, requestEpoch);
-        this.releasePending(promise);
-        return value;
-      })
-      .catch((error) => {
-        debugWarn('Failed to fetch validation rules from /validationrule/section; skipping length validation', error);
-        this.releasePending(promise);
-        return {} as ValidationRuleSet;
-      });
-    this.pending = { promise, epoch: requestEpoch };
-    return promise;
-  }
-
-  /** Forgets the in-flight request once it settles, unless a newer one has replaced it. */
-  private releasePending(promise: Promise<ValidationRuleSet>): void {
-    if (this.pending?.promise === promise) this.pending = null;
+    return this.loader.load();
   }
 }
 
