@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { elementTypeId } from './helpers.js';
 import { Readable } from 'node:stream';
-import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput, getCacheEpoch, createTemporaryId, parseElementKey, deriveFilename, resolveFileToBlob, cacheSectionMirrorStatus, assertSectionNotMirroredCached } from '../src/utils.js';
+import { resolveLanguage, toTimestamp, decodeHtmlEntities, escapeHtml, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput, getCacheEpoch, createTemporaryId, parseElementKey, deriveFilename, resolveFileToBlob, cacheSectionMirrorStatus, assertSectionNotMirroredCached } from '../src/utils.js';
 describe('resolveLanguage', () => {
   it('returns override when provided', () => {
     expect(resolveLanguage('fr', 'de')).toBe('fr');
@@ -127,6 +127,14 @@ describe('toTimestamp', () => {
 });
 
 
+describe('escapeHtml', () => {
+  it('escapes the characters that end HTML text or a double-quoted attribute', () => {
+    expect(escapeHtml('a < b & "c" > d')).toBe('a &lt; b &amp; &quot;c&quot; &gt; d');
+  });
+  it('leaves an existing entity readable as written once decoded', () => {
+    expect(decodeHtmlEntities(escapeHtml('&raquo; &amp;'))).toBe('&raquo; &amp;');
+  });
+});
 describe('decodeHtmlEntities', () => {
   it('decodes hex entities', () => {
     expect(decodeHtmlEntities('hello&#x2F;world')).toBe('hello/world');

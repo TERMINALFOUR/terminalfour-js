@@ -26,6 +26,7 @@ npm run typecheck:tests # type-check everything under tests/
 
 `npm run check:package` checks what would be published rather than `src/`: `publint` checks `package.json` and the `exports` map, `attw` checks type resolution for each TypeScript module mode, and `scripts/smoke-test-package.mjs` installs the packed tarball in a temporary directory, loads it with `import` and `require()`, and type-checks a small consumer. It makes no network calls.
 
+Property-based tests (`tests/*.properties.test.ts`) use [fast-check](https://fast-check.dev/). CI runs them with a fixed seed and local runs use a random one, so a local run can find a case CI hasn't. A failure prints a `seed` and `path`; pass both to that test's `fc.assert(..., { seed, path })` to replay it.
 ## Reporting a Bug or Proposing a Change
 
 Search existing issues first. Then open an issue with:

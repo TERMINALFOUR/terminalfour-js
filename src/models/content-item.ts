@@ -3,7 +3,7 @@ import { HttpClient } from '../http-client.js';
 import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
 import { resolveMetaDataTypeId } from '../section-ref.js';
-import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput, isOlderThanEntry } from '../utils.js';
+import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput, isOlderThanEntry, escapeHtml } from '../utils.js';
 
 /** Terminalfour content can only be owned by a user; groups can only be given edit rights. */
 const CONTENT_OWNER_TYPE = 'USER';
@@ -287,6 +287,10 @@ const T4_SSLINK_REGEX = /<t4\s+[^>]*sslink_id="(\d+)"[^>]*\/?\s*>/gi;
  * Resolves T4 SS link tags within an HTML string to friendly anchor elements.
  * `<t4 type="sslink" sslink_id="39"/>` → `<a href="#" data-t4-sslink="39" data-section-id="233" ...>linkText</a>`
  * All links in the string are resolved in parallel.
+ *
+ * T4 stores link text as plain text, exactly as sent, so it is HTML-escaped in both the
+ * anchor text and `data-linktext`. Anchors are inserted with a replacer function so `$`
+ * patterns in the link text stay literal.
  */
 async function resolveHtmlSsLinks(
   html: string,
@@ -316,9 +320,9 @@ async function resolveHtmlSsLinks(
         if (ssl.toContent) {
           attrs += ` data-content-id="${ssl.toContent}"`;
         }
-        attrs += ` data-linktext="${ssl.linkText || ''}"`;
+        attrs += ` data-linktext="${escapeHtml(ssl.linkText || '')}"`;
 
-        const displayText = ssl.linkText || 'link';
+        const displayText = escapeHtml(ssl.linkText || 'link');
         return { original: full, replacement: `<a ${attrs}>${displayText}</a>` };
       } catch (error) {
         debugWarn(`Failed to resolve SS link in HTML (id: ${sslId})`, error);
@@ -329,7 +333,7 @@ async function resolveHtmlSsLinks(
 
   let result = html;
   for (const { original, replacement } of resolved) {
-    result = result.replace(original, replacement);
+    result = result.replace(original, () => replacement);
   }
   return result;
 }

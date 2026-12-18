@@ -1,6 +1,6 @@
 import { HttpClient } from './http-client.js';
 import { TypeRegistry } from './type-registry.js';
-import { FileInput, resolveFileToBlob, deriveFilename, TtlMap, getCacheEpoch } from './utils.js';
+import { FileInput, resolveFileToBlob, deriveFilename, TtlMap, getCacheEpoch, decodeHtmlEntities } from './utils.js';
 
 /** A content type element from the template */
 export interface TemplateElement {
@@ -132,6 +132,15 @@ export function isClearValue(value: unknown): boolean {
   return value === null || value === undefined || value === '';
 }
 
+/**
+ * Returns the `id` of an object that has a numeric one, such as the group, user or media
+ * object a content item reads, and any other value unchanged. Values read from the SDK
+ * can then be written back as they are.
+ */
+function idOrValue(value: unknown): unknown {
+  const id = value !== null && typeof value === 'object' ? (value as { id?: unknown }).id : undefined;
+  return typeof id === 'number' ? id : value;
+}
 function isNameElement(element: TemplateElement): boolean {
   return element.name.toLowerCase() === 'name';
 }
@@ -223,7 +232,7 @@ export class ElementResolver {
           const mediaId = await this.mediaCreateFn(value);
           return String(mediaId);
         }
-        return String(value);
+        return String(idOrValue(value));
 
       case 'Decimal Number':
         return value;
@@ -238,7 +247,7 @@ export class ElementResolver {
         return this.resolveMultiSelect(value, element.listId, language, element.alias || element.name);
 
       case 'Content Owner':
-        return String(value);
+        return String(idOrValue(value));
 
       case 'Group Select':
         return this.resolveGroupSelect(value);
@@ -586,10 +595,10 @@ export class ElementResolver {
     return parts.join(', ');
   }
 
-  /** Group Select — comma-separated group IDs */
+  /** Group Select — comma-separated group IDs. Accepts IDs or the group objects a content item reads. */
   private resolveGroupSelect(value: unknown): string {
-    if (Array.isArray(value)) return value.join(',');
-    return String(value);
+    if (Array.isArray(value)) return value.map(idOrValue).join(',');
+    return String(idOrValue(value));
   }
 
   /**
@@ -737,6 +746,7 @@ export class ElementResolver {
    * - Existing links (data-t4-sslink="39") → `<t4 type="sslink" sslink_id="39"/>`
    * - New links (no data-t4-sslink or data-t4-sslink="new") → creates SS record via PUT /ssl, then inserts the tag
    * - A `data-linktext` attribute, even an empty one, takes priority over the anchor's inner text.
+   *   Either is HTML-decoded first, because T4 stores link text as plain text.
    * - Without a `context` a new link can't be created, so the anchor is left as-is. This shouldn't happen in normal flow.
    */
   private async revertHtmlSsLinks(
@@ -761,7 +771,7 @@ export class ElementResolver {
       const contentMatch = full.match(/data-content-id="(\d+)"/);
       const linkTextMatch = full.match(/data-linktext="([^"]*)"/);
 
-      const linkText = linkTextMatch !== null ? linkTextMatch[1] : innerText;
+      const linkText = decodeHtmlEntities(linkTextMatch !== null ? linkTextMatch[1] : innerText);
 
       matches.push({
         full,

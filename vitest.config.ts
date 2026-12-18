@@ -14,6 +14,7 @@ const coverageThresholds = {
 export default defineConfig({
   test: {
     globals: true,
+    setupFiles: ['tests/fast-check.setup.ts'],
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],

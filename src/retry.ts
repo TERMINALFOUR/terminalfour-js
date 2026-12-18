@@ -38,6 +38,9 @@ export function resolveRetryConfig(retry: RetryConfig | false | undefined): Reso
  * `[0, min(maxDelayMs, baseDelayMs × 2^attempt)]`. Full jitter spreads retries
  * out to avoid a thundering herd.
  *
+ * A zero `baseDelayMs` always gives `0`. It is returned early because from
+ * attempt 1024 `2 ** attempt` is `Infinity`, and `0 * Infinity` is `NaN`.
+ *
  * `random` is injectable for deterministic tests; it defaults to `Math.random`.
  */
 export function computeBackoff(
@@ -46,6 +49,7 @@ export function computeBackoff(
   maxDelayMs: number,
   random: () => number = Math.random,
 ): number {
+  if (baseDelayMs === 0) return 0;
   const exponential = baseDelayMs * 2 ** attempt;
   const capped = Math.min(maxDelayMs, exponential);
   return Math.floor(random() * capped);
@@ -58,7 +62,9 @@ export function computeBackoff(
  * Supports both forms defined by the HTTP spec: delta-seconds (e.g. `"120"`)
  * and an HTTP-date (e.g. `"Wed, 21 Oct 2026 07:28:00 GMT"`), the latter computed
  * relative to `now`. A date in the past yields `0`. Never returns a negative
- * value.
+ * value, and caps delta-seconds too large for a number at
+ * `Number.MAX_SAFE_INTEGER` rather than returning `Infinity`. The caller
+ * clamps the wait to `maxDelayMs` either way.
  *
  * `now` is injectable for deterministic tests; it defaults to `Date.now()`.
  */
@@ -68,7 +74,7 @@ export function parseRetryAfter(value: string | null | undefined, now: number = 
   if (trimmed === '') return undefined;
 
   if (/^\d+$/.test(trimmed)) {
-    return Number(trimmed) * 1000;
+    return Math.min(Number(trimmed) * 1000, Number.MAX_SAFE_INTEGER);
   }
 
   const dateMs = Date.parse(trimmed);

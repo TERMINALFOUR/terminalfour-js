@@ -75,12 +75,20 @@ describe('computeBackoff (full jitter)', () => {
     expect(BASE_DELAY_MS * 2 ** ATTEMPT_PAST_THE_CAP).toBeGreaterThan(MAX_DELAY_MS);
     expect(computeBackoff(ATTEMPT_PAST_THE_CAP, BASE_DELAY_MS, MAX_DELAY_MS, middleOfWindow)).toBe(MAX_DELAY_MS / 2);
   });
+  it('returns 0 with a zero base delay even once 2^attempt overflows to Infinity', () => {
+    const FIRST_OVERFLOWING_ATTEMPT = 1024;
+    expect(computeBackoff(FIRST_OVERFLOWING_ATTEMPT, 0, 10_000, () => 0.5)).toBe(0);
+  });
 });
 
 describe('parseRetryAfter', () => {
   it('parses delta-seconds to milliseconds', () => {
     expect(parseRetryAfter('120')).toBe(120_000);
     expect(parseRetryAfter('0')).toBe(0);
+  });
+  it('caps a delta-seconds value too large for a number at the largest safe integer', () => {
+    const OVERFLOWING_SECONDS = '9'.repeat(309);
+    expect(parseRetryAfter(OVERFLOWING_SECONDS)).toBe(Number.MAX_SAFE_INTEGER);
   });
 
   it('parses an HTTP-date relative to now', () => {

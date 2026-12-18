@@ -322,14 +322,14 @@ Mirroring a content item is not a copy and has no "source": after `item.mirror(5
 | Multiple Select | `["Large", "Small"]` | `listId:id1,id2` |
 | Multi-Select List | `["Large", "Small"]` | `listId:id1;listId:id2` |
 | Cascading List | `["Soccer", "Liverpool"]` | Resolves sublists automatically |
-| Media | `10928` | String ID |
+| Media | `10928`, or the media object read from the field | String ID |
 | Media (inline) | `{ file: './photo.jpg', name: 'Photo', category: 391 }` | Uploads to the media library and uses the returned ID |
 | File / Image | `"./path.jpg"`, an `http(s)://` URL, Blob, a Node.js readable stream (for example `fs.createReadStream()`), or `{ file, filename }` | Uploads through `/upload/`. A URL is fetched first and its filename is taken from the URL path; a failed fetch throws |
 | Section/Content Link | `{ sectionId, contentId?, linkText? }` | Creates an SS record and T4 tag |
 | Decimal | `3.14` | Pass-through |
 | Whole Number | `42` | Pass-through |
-| Content Owner | `38` | String; resolves to user details on read |
-| Group Select | `[41, 34, 40]` | Comma-separated value; resolves to group objects on read |
+| Content Owner | `38`, or the user object read from the field | String; resolves to user details on read |
+| Group Select | `[41, 34, 40]`, group objects read from the field, or a mix | Comma-separated value; resolves to group objects on read |
 | Keyword Selector | `{ or: ["Large", { and: ["Small", "Other"] }] }` | Formats OR/AND groups |
 | Repeater | `[{ name: 'Slide 1', fields: { Heading: 'Hi' } }]` | Full nested resolution |
 
@@ -346,7 +346,7 @@ The SDK converts raw API values before assigning them to `ContentItem.fields`:
 | Media | Object with `id`, `name`, `filename`, `description`, `mediaType`, `downloadLink`, `path` (`»`-separated), `fileSize` (formatted, such as `'15.0 KB'`), and `lastModified` (`Date`) |
 | File / Image | Object with `filename`, `fileSize` (formatted, such as `'512 B'` or `'15.0 KB'`), and `downloadLink` |
 | SS link | `{ sectionId, contentId?, linkText, path }` |
-| HTML SS link | Inline `<a href="#" data-t4-sslink="..." data-section-id="..." data-content-id="...">linkText</a>` converted from a T4 `<t4 sslink_id="..." />` tag |
+| HTML SS link | Inline `<a href="#" data-t4-sslink="..." data-section-id="..." data-content-id="..." data-linktext="...">linkText</a>` converted from a T4 `<t4 sslink_id="..." />` tag. The link text is HTML-escaped (`&` as `&amp;`, `<` as `&lt;`), and is decoded again when you save |
 | Content Owner | User object with `id`, `type`, `username`, `firstName`, `lastName`, and `emailAddress` |
 | Group Select | Array of `{ id, name, selected }` objects |
 | Keyword Selector | `{ or: [...] }` structure |
