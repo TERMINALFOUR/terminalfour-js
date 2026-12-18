@@ -25,6 +25,7 @@ describe('ListResource', () => {
     expect(lists).toHaveLength(2);
     expect(lists[0]).toEqual({ id: 1, name: 'Size', description: 'Small or large', primaryGroup: 0, sharedGroups: [] });
   });
+
   it('list() maps primaryGroup and sharedGroups to plain ids', async () => {
     (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       { id: 1, name: 'Size', primaryGroup: { id: 7 }, sharedGroups: [{ id: 34 }, { id: 40 }] },
@@ -33,6 +34,7 @@ describe('ListResource', () => {
     expect(summary.primaryGroup).toBe(7);
     expect(summary.sharedGroups).toEqual([34, 40]);
   });
+
   it('list() maps a null primary group to 0 and missing shared groups to []', async () => {
     (http.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       { id: 1, name: 'Size', primaryGroup: { id: null } },
@@ -41,6 +43,7 @@ describe('ListResource', () => {
     expect(summary.primaryGroup).toBe(0);
     expect(summary.sharedGroups).toEqual([]);
   });
+
   it('list() groups match get() groups for the same list', async () => {
     const rawGroups = { primaryGroup: { id: 7 }, sharedGroups: [{ id: 34 }] };
     (http.request as ReturnType<typeof vi.fn>)

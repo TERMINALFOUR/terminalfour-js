@@ -133,6 +133,7 @@ await t4.section(482).content.update(9132, {
 ### Clear a field
 
 Set a field to `null` or `""` to clear it. Set it to `undefined`, or leave it out, to keep its current value:
+
 ```typescript
 await t4.section(482).content.update(9132, {
   fields: {
@@ -144,6 +145,7 @@ await t4.section(482).content.update(9132, {
   },
 });
 ```
+
 The same applies to `create()` and to `item.fields.Title = null` followed by `item.save()`. Never pass the text `"null"`.
 
 | Element type | Value written to Terminalfour |

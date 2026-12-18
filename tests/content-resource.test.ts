@@ -532,6 +532,7 @@ describe('ContentResource', () => {
       expect(Object.values(saveCall!.body!.elements)).toContain('Edited copy title');
     });
   });
+
   describe('get()', () => {
     it('calls GET /content/{section}/{id}/{language}', async () => {
       await resource.get(999);

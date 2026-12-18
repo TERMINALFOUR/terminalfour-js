@@ -12,7 +12,6 @@ export function resolveLanguage(override?: string, defaultLang?: string): string
   return override ?? defaultLang ?? 'en';
 }
 
-
 /**
  * Converts a DateInput (Date, timestamp in ms, or date string) to a
  * millisecond timestamp suitable for the T4 API.
@@ -28,7 +27,6 @@ export function toTimestamp(value: Date | number | string | null | undefined): n
   }
   return null;
 }
-
 
 /**
  * Converts a `Date`, millisecond timestamp or date string to a `Date`, and
@@ -81,7 +79,6 @@ export function decodeHtmlEntities(str: string): string {
   });
 }
 
-
 /**
  * Formats a byte count into a human-readable string.
  * Examples: "0 B", "512 B", "15.0 KB", "5.0 MB"
@@ -120,7 +117,6 @@ export function parseFileSize(input: string | number | null | undefined): number
   }
 }
 
-
 /**
  * Parses a T4 element key like "Title#2:1" into its parts.
  * Returns null if the key doesn't match the expected format.
@@ -130,7 +126,6 @@ export function parseElementKey(key: string): { name: string; elementId: number;
   if (!match) return null;
   return { name: match[1], elementId: parseInt(match[2], 10), type: parseInt(match[3], 10) };
 }
-
 
 /**
  * Sensible default element max sizes keyed by T4 element type id.
@@ -168,7 +163,6 @@ export const DEFAULT_MAX_SIZE = 80;
 export function defaultMaxSizeForType(typeId: number): number {
   return DEFAULT_MAX_SIZE_BY_TYPE[typeId] ?? DEFAULT_MAX_SIZE;
 }
-
 
 /**
  * Maps T4 status codes to friendly strings.
@@ -277,7 +271,6 @@ export const AUTH_LEVEL_REVERSE: Record<string, number> = {
   'visitor': 50,
 };
 
-
 /**
  * Recursively flattens a hierarchical group tree into a flat Map of id → name.
  */
@@ -293,7 +286,6 @@ export function flattenGroups(
   }
   return map;
 }
-
 
 /**
  * Group/visibility mapping helpers.
@@ -508,7 +500,6 @@ export function assertMaxLength(value: string | null | undefined, max: number | 
   }
 }
 
-
 /** Accepted file input: a file path, URL, Blob, ReadableStream, or { file, filename } object */
 export type FileInput = string | Blob | NodeJS.ReadableStream | { file: string | Blob | NodeJS.ReadableStream; filename?: string };
 
@@ -559,7 +550,6 @@ export function deriveFilename(input: FileInput): string {
   return 'file';
 }
 
-
 /**
  * Logs a warning message when T4_DEBUG=1 is set.
  * Used for graceful degradation paths where errors are caught and fallback
@@ -571,7 +561,6 @@ export function debugWarn(message: string, error?: unknown): void {
     console.warn(`[T4 SDK] ${message}${detail ? `: ${detail}` : ''}`);
   }
 }
-
 
 /**
  * Throws when running in a browser.
@@ -599,7 +588,6 @@ export function assertNotBrowser(): void {
     'or backend service) and have the browser talk to that instead.',
   );
 }
-
 
 /**
  * Validates and normalises a base URL.
@@ -635,7 +623,6 @@ export function normaliseBaseUrl(baseUrl: string): string {
 
   return baseUrl.replace(/\/+$/, '');
 }
-
 
 /** Upper bound (exclusive) for the temporary IDs given to new elements before the server assigns real ones. */
 const TEMPORARY_ID_RANGE = 1_000_000;

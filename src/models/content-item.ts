@@ -163,7 +163,6 @@ interface UserDTO {
 /** Per-client cache for group lookup, keyed by HttpClient instance */
 const groupCacheMap = new WeakMap<HttpClient, { data: Map<number, string>; expiresAt: number; epoch: number }>();
 
-
 /**
  * Reverse-resolves a Group Select value to an array of group objects.
  * The group tree is fetched once and cached per `HttpClient`.
@@ -1044,6 +1043,7 @@ export class ContentItem {
     const copyId = await this._findCopyId(destination, existingBefore, copyName);
     return this._loadCopy(destination, copyId);
   }
+
   /**
    * Throws when this item is of the section's metadata or access control content type. The
    * server lists one metadata item and one access control item on the section, but hides
@@ -1072,6 +1072,7 @@ export class ContentItem {
       );
     }
   }
+
   /**
    * Finds the id of the copy made by `COPY`: the single new item in the destination with
    * the expected name. Throws when none or several match.
@@ -1097,6 +1098,7 @@ export class ContentItem {
     }
     return matches[0].id;
   }
+
   /** Loads the copy through the shared loader when present, else from this item's own template. */
   private async _loadCopy(destination: number, copyId: number): Promise<ContentItem> {
     try {
@@ -1114,6 +1116,7 @@ export class ContentItem {
       throw this._copyFollowUpError(destination, `could not load the new copy (content item ${copyId})`, cause);
     }
   }
+
   /** Builds the error for a failure after `COPY` succeeded, keeping the original as `cause`. */
   private _copyFollowUpError(destination: number, problem: string, cause?: unknown): Error {
     return new Error(
@@ -1121,6 +1124,7 @@ export class ContentItem {
       cause === undefined ? undefined : { cause },
     );
   }
+
   /**
    * Lists the content ids and names of a section. Throws when the response has no `children`
    * array or an entry has no numeric content id, because treating a bad response as an empty
@@ -1144,6 +1148,7 @@ export class ContentItem {
       return { id: contentId, name: child.content?.name ?? '' };
     });
   }
+
   /**
    * Moves this content item to a different section.
    *
@@ -1210,6 +1215,7 @@ function nextCopyName(sourceName: string, existingNames: Set<string>): string {
   }
   return `${baseName} (${counter})`;
 }
+
 /** Options for {@link createContentItem}. */
 export interface CreateContentItemOptions {
   /** Internal. When `false`, read values are not resolved to friendly ones. */
@@ -1217,6 +1223,7 @@ export interface CreateContentItemOptions {
   /** Internal. Loads related items, such as the copy made by `duplicate()`. */
   loadContent?: ContentItemLoader | null;
 }
+
 /**
  * Factory function to create a ContentItem with async field resolution.
  *

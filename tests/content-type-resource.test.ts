@@ -30,6 +30,7 @@ describe('ContentTypeResource', () => {
       throw new Error(`Unexpected: ${opts.path}`);
     });
   }
+
   it('list() returns summaries with the correct property values', async () => {
     mockListResponse([listedContentType]);
     const result = await resource.list();
@@ -37,17 +38,20 @@ describe('ContentTypeResource', () => {
       id: 1, name: 'Article Alias', description: 'A news article',
     }]);
   });
+
   it.each(SUMMARY_ONLY_MEMBERS)('list() items have no %s', async (member) => {
     mockListResponse([listedContentType]);
     const [summary] = await resource.list();
     expect(member in summary).toBe(false);
   });
+
   it('list() makes only the lightweight request', async () => {
     mockListResponse([listedContentType]);
     await resource.list();
     expect(http.request).toHaveBeenCalledTimes(1);
     expect(http.request).toHaveBeenCalledWith({ method: 'GET', path: LIST_PATH });
   });
+
   it('get(id) still returns a full ContentType with fields', async () => {
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
@@ -59,6 +63,7 @@ describe('ContentTypeResource', () => {
     expect(Object.keys(result.fields)).toEqual(['Title']);
     expect(typeof result.save).toBe('function');
   });
+
   it('get(id) returns the properties the list endpoint omits', async () => {
     const detailedContentType = { ...listedContentType, minAuthLevel: 3, primaryGroup: { id: 9 }, enableDirectEdit: false };
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
@@ -74,6 +79,7 @@ describe('ContentTypeResource', () => {
     expect(result.primaryGroup).toBe(9);
     expect(result.directEdit).toBe(false);
   });
+
   it('get(id) resolves numeric type IDs to names', async () => {
     const getResponse = {
       id: 5, name: 'Page', alias: 'page', description: 'A page',
@@ -328,6 +334,7 @@ describe('ContentTypeResource', () => {
     const result = await resource.get(10);
     expect(result.fields['Field1'].type).toBe('Date');
   });
+
   it('defaults missing fields gracefully', async () => {
     const getResponse = {
       id: 10, name: 'Test', alias: 'test',
@@ -989,6 +996,7 @@ describe('ContentTypeResource', () => {
       const putCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find((c: unknown[]) => (c[0] as { method: string }).method === 'PUT');
       return (putCall![0] as { body: unknown }).body;
     };
+
     beforeEach(() => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.path === '/type/') return ELEMENT_TYPES;
@@ -998,6 +1006,7 @@ describe('ContentTypeResource', () => {
         throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
       });
     });
+
     const putBodyAfterMutableChange = async (change: (fields: Record<string, { editor?: string | null; useAsFilename: boolean; config?: { minRepeats: number; maxRepeats: number } }>) => void) => {
       const ct = await resource.get(343);
       change(ct.fields as never);
@@ -1064,6 +1073,7 @@ describe('ContentTypeResource', () => {
       expect(http.request).not.toHaveBeenCalled();
     });
   });
+
   const ctWithElements = () => ({
     ...fullContentType,
     contentTypeElements: [
@@ -2029,6 +2039,7 @@ describe('ContentTypeResource', () => {
       expect(getCacheEpoch()).toBeGreaterThan(before);
     });
   });
+
   describe('name validation guards', () => {
     const fullCt = {
       id: 343, name: 'All elements', alias: 'All elements', description: 'Test CT',
@@ -2805,14 +2816,17 @@ describe('ValidationRules', () => {
         `Content type name is too long (${CONTENT_TYPE_NAME_LIMIT + 1} characters). The maximum is ${CONTENT_TYPE_NAME_LIMIT}.`,
       );
     });
+
     it('passes a name at exactly the limit', async () => {
       serveRules();
       await expect(rules.assertContentTypeName('n'.repeat(CONTENT_TYPE_NAME_LIMIT))).resolves.toBeUndefined();
     });
+
     it('skips validation when the name rule is missing', async () => {
       serveRules({}, {});
       await expect(rules.assertContentTypeName('n'.repeat(5000))).resolves.toBeUndefined();
     });
+
     it('skips validation when the rules fetch fails', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('500'));
       await expect(rules.assertContentTypeName('n'.repeat(5000))).resolves.toBeUndefined();
@@ -2944,6 +2958,7 @@ describe('ValidationRules', () => {
       expect(await rules.templateElement()).toEqual(TEMPLATE_ELEMENT_RULES_V2);
       expect(fetchesOf(calls, TEMPLATE_ELEMENT_PATH)).toHaveLength(2);
     });
+
     it('does not share a pending content type rules request with a lookup started after invalidateAllCaches()', async () => {
       const calls = mockRuleEndpoints([CONTENT_TYPE_RULES, CONTENT_TYPE_RULES_V2], [TEMPLATE_ELEMENT_RULES], RESPONSE_DELAY_MS);
       const beforeClear = rules.contentType();
@@ -2953,6 +2968,7 @@ describe('ValidationRules', () => {
       expect(await beforeClear).toEqual(CONTENT_TYPE_RULES);
       expect(fetchesOf(calls, CONTENT_TYPE_PATH)).toHaveLength(2);
     });
+
     it('does not share a pending template element rules request with a lookup started after invalidateAllCaches()', async () => {
       const calls = mockRuleEndpoints([CONTENT_TYPE_RULES], [TEMPLATE_ELEMENT_RULES, TEMPLATE_ELEMENT_RULES_V2], RESPONSE_DELAY_MS);
       const beforeClear = rules.templateElement();

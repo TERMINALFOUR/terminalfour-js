@@ -392,6 +392,7 @@ describe('SectionItem', () => {
       expect(contentUpdate?.body?.elements['Media Test#3:11']).toBe('');
       expect(contentUpdate?.body?.elements['Title#2:1']).toBe('Changed');
     });
+
     describe('in-place edits to list and date customFields', () => {
       const listElements = [
         { id: 1, name: 'Name', type: 1, sequence: 0 },

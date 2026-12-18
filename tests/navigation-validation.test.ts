@@ -37,6 +37,7 @@ const CONTENT_TYPE_ELEMENTS = [
   { name: 'related', type: SECTION_LINK_TYPE_ID },
   { name: 'Title', alias: 'Title', type: PLAIN_TEXT_TYPE_ID },
 ];
+
 const PLAIN_TEXT_ONLY_ELEMENTS = [{ name: 'Title', alias: 'Title', type: PLAIN_TEXT_TYPE_ID }];
 
 const META_DATA_ELEMENTS = [
@@ -44,6 +45,7 @@ const META_DATA_ELEMENTS = [
   { name: 'summary', type: PLAIN_TEXT_TYPE_ID },
   { name: 'link', alias: 'Link', type: SECTION_LINK_TYPE_ID },
 ];
+
 const META_DATA_CONFIG = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '75' };
 const NO_META_DATA_CONFIG = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '' };
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { elementTypeId } from './helpers.js';
 import { Readable } from 'node:stream';
 import { resolveLanguage, toTimestamp, decodeHtmlEntities, debugWarn, invalidateAllCaches, parseFileSize, normaliseBaseUrl, assertNotBrowser, readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, assertValidConcurrency, assertNotEmptyIfPresent, assertKnownKeys, declareUpdateOptions, suffixNameForUniqueness, parseDuplicatedSectionId, defaultMaxSizeForType, DEFAULT_MAX_SIZE, extractMaxLength, assertMaxLength, ValidationRuleSet, isDeepEqual, parseDateInput, getCacheEpoch, createTemporaryId, parseElementKey, deriveFilename, resolveFileToBlob, cacheSectionMirrorStatus, assertSectionNotMirroredCached } from '../src/utils.js';
+
 describe('resolveLanguage', () => {
   it('returns override when provided', () => {
     expect(resolveLanguage('fr', 'de')).toBe('fr');
@@ -97,7 +98,6 @@ describe('normaliseBaseUrl', () => {
   });
 });
 
-
 describe('toTimestamp', () => {
   it('converts Date to ms timestamp', () => {
     const d = new Date('2025-07-01T00:00:00Z');
@@ -125,7 +125,6 @@ describe('toTimestamp', () => {
     expect(toTimestamp('not-a-date')).toBeNull();
   });
 });
-
 
 describe('decodeHtmlEntities', () => {
   it('decodes hex entities', () => {
@@ -215,7 +214,6 @@ describe('resolveFileToBlob', () => {
   });
 });
 
-
 describe('debugWarn', () => {
   afterEach(() => {
     delete process.env.T4_DEBUG;
@@ -257,7 +255,6 @@ describe('debugWarn', () => {
   });
 });
 
-
 describe('TtlMap', () => {
   /** Imported dynamically to avoid hoisting issues. */
   let TtlMap: typeof import('../src/utils.js').TtlMap;
@@ -296,6 +293,7 @@ describe('TtlMap', () => {
     expect(map.get('a')).toBeUndefined();
     expect(map.get('b')).toBeUndefined();
   });
+
   it('does not let a value fetched before invalidateAllCaches() replace a newer entry', () => {
     const map = new TtlMap<string, string>(60000);
     const epochBeforeClear = getCacheEpoch();
@@ -341,6 +339,7 @@ describe('TtlValue', () => {
     val.clear();
     expect(val.get()).toBeUndefined();
   });
+
   it('does not let a value fetched before invalidateAllCaches() replace a newer one', () => {
     const val = new TtlValue<string>(60000);
     const epochBeforeClear = getCacheEpoch();
@@ -350,7 +349,6 @@ describe('TtlValue', () => {
     expect(val.get()).toBe('fresh');
   });
 });
-
 
 describe('invalidateAllCaches (cache epoch)', () => {
   let TtlMap: typeof import('../src/utils.js').TtlMap;
@@ -410,7 +408,6 @@ describe('invalidateAllCaches (cache epoch)', () => {
     expect(map.get('c')).toBe(3);
   });
 });
-
 
 describe('parseFileSize', () => {
   it('parses KB to bytes', () => {
@@ -666,6 +663,7 @@ describe('cacheSectionMirrorStatus', () => {
 describe('defaultMaxSizeForType', () => {
   const UNKNOWN_ELEMENT_TYPE_ID = 999;
   const NO_ELEMENT_TYPE_ID = 0;
+
   it('returns 240 for Plain Text', () => {
     expect(defaultMaxSizeForType(elementTypeId('Plain Text'))).toBe(240);
   });
@@ -803,6 +801,7 @@ describe('assertValidConcurrency', () => {
     expect(() => assertValidConcurrency(value)).toThrow(/concurrency must be a positive integer/);
   });
 });
+
 describe('assertKnownKeys', () => {
   const allowed = ['name', 'show', 'status', 'customFields'];
 
@@ -893,14 +892,17 @@ describe('createTemporaryId', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
   it('is strictly negative even when the random number is tiny', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.0000005);
     expect(createTemporaryId()).toBeLessThan(0);
   });
+
   it('is strictly negative when the random number is zero', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
     expect(createTemporaryId()).toBe(-1);
   });
+
   it('differs from every taken id even when the random number repeats', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const first = createTemporaryId();

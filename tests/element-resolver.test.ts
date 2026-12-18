@@ -339,6 +339,7 @@ describe('ElementResolver', () => {
       expect(await resolver.getList(1, 'en')).toEqual(renamedList);
       expect(requestCount).toBe(2);
     });
+
     it('keeps the newer list when a request started before invalidateAllCaches() finishes last', async () => {
       const SLOW_RESPONSE_DELAY_MS = 40;
       const FAST_RESPONSE_DELAY_MS = 5;

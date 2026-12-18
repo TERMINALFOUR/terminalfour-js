@@ -1,4 +1,5 @@
 import type { Mock } from 'vitest';
+
 /** Standard element type definitions matching the T4 API GET /type/ response */
 export const ELEMENT_TYPES = [
   { id: 1, name: 'Plain Text', listType: false },
@@ -57,6 +58,7 @@ export const fetchesOf = (calls: RecordedCall[], path: string) => calls.filter((
 
 /** Resolves after `ms` milliseconds; used to keep a mocked request in flight. */
 export const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** Resolves with the error `promise` rejects with, and fails the test if it resolves instead. */
 export const rejectionOf = (promise: Promise<unknown>): Promise<Error> =>
   promise.then(

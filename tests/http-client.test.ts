@@ -427,6 +427,7 @@ describe('HttpClient retry', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
   });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

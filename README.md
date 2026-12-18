@@ -174,4 +174,3 @@ Contributions require a signed [CLA](./CLA.md). Report security issues privately
 [Elastic License 2.0](./LICENSE.md).
 
 This project is **open code, not open source**. You can read, use, modify, and distribute the SDK. You cannot offer it to third parties as a hosted or managed service. The Elastic License 2.0 is a source-available licence, not an OSI-approved open-source licence.
-

@@ -15,9 +15,11 @@ const HELPERS_CONTENT_TYPE_ID = 298;
 const helpersConfigSectionResponse = {
   options: [{ name: 'handlebars.helpersSectionId', type: 'integer', value: '7777' }],
 };
+
 const helpersConfigContentTypeResponse = {
   options: [{ name: 'handlebars.helpersContentTypeId', type: 'integer', value: '298' }],
 };
+
 const helpersTemplateResponse = {
   contentType: {
     id: HELPERS_CONTENT_TYPE_ID,
@@ -35,9 +37,11 @@ const PARTIALS_CONTENT_TYPE_ID = 299;
 const partialsConfigSectionResponse = {
   options: [{ name: 'handlebars.partialsSectionId', type: 'integer', value: '8888' }],
 };
+
 const partialsConfigContentTypeResponse = {
   options: [{ name: 'handlebars.partialsContentTypeId', type: 'integer', value: '299' }],
 };
+
 const partialsTemplateResponse = {
   contentType: {
     id: PARTIALS_CONTENT_TYPE_ID,

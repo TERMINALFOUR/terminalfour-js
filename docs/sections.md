@@ -69,6 +69,7 @@ section.filename = 'new-file';
 section.archive = true;
 await section.save();
 ```
+
 `customFields` is `null` only when the instance has no section metadata content type configured at all. When a metadata type exists, `customFields` is an object (empty if no fields are set).
 
 The SDK will throw when no metadata content type is configured on the instance and you attempt add customFields.

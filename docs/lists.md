@@ -73,7 +73,6 @@ await t4.lists.update(71, {
 
 Items are applied as removals, then updates, then additions. Each `updateItems` entry is identified by `name`.
 
-
 ### Mutable item
 
 ```typescript

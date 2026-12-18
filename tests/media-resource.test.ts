@@ -816,6 +816,7 @@ describe('MediaResource', () => {
       expect(fd.get('syntaxType')).toBe(SYNTAX_TYPE_ID.none);
     });
   });
+
   describe('MediaItem.save() refresh', () => {
     const REPLACED_CSS_TEXT = 'body { color: blue; }\r\n';
     const STORED_BINARY_AFTER_SAVE = {
@@ -986,6 +987,7 @@ describe('MediaResource', () => {
       await item.save();
       expect(savePosts(requests)[1].formData!.get('description')).toBe(EDITED_DURING_SAVE);
     });
+
     it('keeps content edited while the re-read is pending and sends it on the next save', async () => {
       const EDITED_DURING_SAVE = 'a { color: green; }';
       let item!: Awaited<ReturnType<typeof resource.get>>;
@@ -1001,6 +1003,7 @@ describe('MediaResource', () => {
       await item.save();
       expect(savePosts(requests)[1].formData!.get('text')).toBe(EDITED_DURING_SAVE);
     });
+
     it('keeps a field edited while the re-read is pending', async () => {
       const EDITED_DURING_SAVE = 'Credit edited during the re-read';
       let item!: Awaited<ReturnType<typeof resource.get>>;
@@ -1013,6 +1016,7 @@ describe('MediaResource', () => {
       await item.save();
       expect(item.fields['Photo Credit']).toBe(EDITED_DURING_SAVE);
     });
+
     it.each([
       ['a non-JSON body', '<html>maintenance</html>'],
       ['a different media item', { ...rawMediaResponse, id: 1 }],
@@ -1024,6 +1028,7 @@ describe('MediaResource', () => {
       expect(item.categories).toEqual(rawMediaResponse.categories);
       expect(item.mediaType).toBe('Image');
     });
+
     it('reuses the cached media types when the re-read has no typeName', async () => {
       invalidateAllCaches();
       const withoutTypeName = { ...rawMediaResponse, typeName: undefined };
@@ -1033,6 +1038,7 @@ describe('MediaResource', () => {
       expect(requests.filter((r) => r.path === '/mediaType')).toHaveLength(1);
       expect(item.mediaType).toBe('Image');
     });
+
     it('keeps the next file selected while the previous one uploads', async () => {
       const NEXT_FILE = { file: new Blob(['next']), filename: 'next.gif' };
       let item!: Awaited<ReturnType<typeof resource.get>>;
@@ -1048,6 +1054,7 @@ describe('MediaResource', () => {
       await item.save();
       expect((savePosts(requests)[1].formData!.get('file') as File).name).toBe('next.gif');
     });
+
     it('sends the text it held when save() started, not text edited while the file was prepared', async () => {
       const TEXT_AT_SAVE = 'a { color: red; }';
       const TEXT_EDITED_DURING_SAVE = 'a { color: green; }';
@@ -1066,6 +1073,7 @@ describe('MediaResource', () => {
       await item.save();
       expect(savePosts(requests)[1].formData!.get('text')).toBe(TEXT_EDITED_DURING_SAVE);
     });
+
     it('keeps a value added in place to a field while the re-read is pending', async () => {
       let item!: Awaited<ReturnType<typeof resource.get>>;
       const requests = stubServer({
@@ -1081,6 +1089,7 @@ describe('MediaResource', () => {
       const sentElements = JSON.parse(savePosts(requests)[1].formData!.get('elements') as string);
       expect(sentElements['Photo Credit#14:1']).toEqual(['first', 'second']);
     });
+
     it('keeps a field deleted while the re-read is pending', async () => {
       let item!: Awaited<ReturnType<typeof resource.get>>;
       const requests = stubServer({
@@ -1095,6 +1104,7 @@ describe('MediaResource', () => {
       const sentElements = JSON.parse(savePosts(requests)[1].formData!.get('elements') as string);
       expect('Photo Credit#14:1' in sentElements).toBe(false);
     });
+
     it.each([
       ['only an id', { id: 10928 }],
       ['no categories', { ...rawMediaResponse, categories: undefined }],
@@ -1109,6 +1119,7 @@ describe('MediaResource', () => {
       expect(item.categories).toEqual(rawMediaResponse.categories);
       expect(item.fields['Photo Credit']).toBe('Jane Smith');
     });
+
     it('sends a URL assigned to a field as its string', async () => {
       const CREDIT_URL = 'https://example.com/credit';
       const requests = stubServer({ before: rawMediaResponse, after: rawMediaResponse });
@@ -1118,6 +1129,7 @@ describe('MediaResource', () => {
       const sentElements = JSON.parse(savePosts(requests)[0].formData!.get('elements') as string);
       expect(sentElements['Photo Credit#14:1']).toBe(CREDIT_URL);
     });
+
     it('keeps a URL field edited while the re-read is pending', async () => {
       const CREDIT_AT_SAVE = 'https://example.com/first';
       const CREDIT_DURING_SAVE = 'https://example.com/second';
@@ -1134,6 +1146,7 @@ describe('MediaResource', () => {
       const secondElements = JSON.parse(savePosts(requests)[1].formData!.get('elements') as string);
       expect(secondElements['Photo Credit#14:1']).toBe(CREDIT_DURING_SAVE);
     });
+
     it('uploads the file and filename it held when save() started when the caller edits the same object', async () => {
       const FIRST_NAME = 'first.gif';
       const SECOND_NAME = 'second.gif';
@@ -1154,6 +1167,7 @@ describe('MediaResource', () => {
       expect(nextUpload.name).toBe(SECOND_NAME);
       expect(await nextUpload.text()).toBe('second bytes');
     });
+
     it('clears file after saving when the caller did not change the selection', async () => {
       stubServer({ before: rawMediaResponse, after: STORED_BINARY_AFTER_SAVE });
       const item = await resource.get(10928);
@@ -1161,6 +1175,7 @@ describe('MediaResource', () => {
       await item.save();
       expect(item.file).toBeNull();
     });
+
     it('rejects a re-read whose elements is an array and keeps the media type and fields', async () => {
       const requests = stubServer({ before: rawMediaResponse, after: { ...rawMediaResponse, elements: [] } });
       const item = await resource.get(10928);
@@ -1172,6 +1187,7 @@ describe('MediaResource', () => {
       await item.save().catch(() => undefined);
       expect(savePosts(requests)[1].formData!.get('type')).toBe(String(IMAGE_MEDIA_TYPE_ID));
     });
+
     it('surfaces a failed re-read with the original error as cause', async () => {
       const rereadError = new Error('server unavailable');
       stubServer({ before: rawMediaResponse, after: rawMediaResponse, rereadError });

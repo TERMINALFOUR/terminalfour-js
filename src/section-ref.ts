@@ -52,6 +52,7 @@ export interface SectionTreeNode {
   archive?: boolean;
   children?: SectionTreeNode[];
 }
+
 /** Mirror role of a section in the tree. */
 export type SectionMirrorType = 'none' | 'source' | 'mirror';
 
@@ -79,7 +80,6 @@ interface MetaTagDefinition {
 
 /** Per-client cache for meta tag definitions, keyed by HttpClient instance */
 const metaTagCacheMap = new WeakMap<HttpClient, { data: MetaTagDefinition[]; expiresAt: number; epoch: number }>();
-
 
 /**
  * Maps an SDK-facing section field name to the API field key used in the
@@ -1370,5 +1370,4 @@ export class SectionRef {
       },
     });
   }
-
 }

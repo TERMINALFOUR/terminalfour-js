@@ -1404,6 +1404,7 @@ describe('SectionRef', () => {
       const contentUpdate = calls.find((c) => c.method === 'POST' && c.path === '/content/233/42/en');
       expect(contentUpdate?.body.elements['Media Test#3:11']).toBe('');
     });
+
     it('should create metadata content when metaData.id is 0 and customFields provided', async () => {
       const sectionNoContent = {
         id: 233, name: 'Home', parent: 100, status: '0', show: true,
@@ -2939,7 +2940,9 @@ describe('SectionRef — length validation', () => {
       expect(ruleFetches).toHaveLength(1);
     });
   });
-});describe('section caches and stale responses', () => {
+});
+
+describe('section caches and stale responses', () => {
   const RESPONSE_DELAY_MS = 20;
   const SECTION_RULES_PATH = '/validationrule/section';
   const SECTION_PATH = '/hierarchy/233/en';
@@ -2975,6 +2978,7 @@ describe('SectionRef — length validation', () => {
     expect(await rules.section()).toEqual(rulesV2);
     expect(fetchesOf(calls, SECTION_RULES_PATH)).toHaveLength(2);
   });
+
   it('does not share a pending section rules request with a lookup started after invalidateAllCaches()', async () => {
     const rulesV2 = { ...SECTION_VALIDATION_RULES, name: [{ msgTemplate: 'maxLength', maxLength: 80 }] };
     const calls = mockDelayedResponses({ [SECTION_RULES_PATH]: [SECTION_VALIDATION_RULES, rulesV2] });
