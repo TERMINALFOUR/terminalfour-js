@@ -2120,7 +2120,7 @@ describe('ContentTypeResource', () => {
     });
   });
 
-  describe('read-after-write settle (issue #37)', () => {
+  describe('read-after-write settle', () => {
     /**
      * Builds a content type response with freshly cloned elements on every call, so the
      * in-place mutation `save()` makes to raw elements (for example `rawEl.alias = newName`)
@@ -2322,7 +2322,7 @@ describe('ContentTypeResource', () => {
     });
   });
 
-  describe('type-based default maxSize (issue #34)', () => {
+  describe('type-based default maxSize', () => {
     /** Builds a POST /contenttype mock whose response echoes the request elements. */
     function mockCreate() {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string; body?: unknown }) => {
@@ -2482,7 +2482,7 @@ describe('ContentTypeResource', () => {
   });
 });
 
-describe('ContentTypeResource length validation (issue #35)', () => {
+describe('ContentTypeResource length validation', () => {
   let http: HttpClient;
   let resource: ContentTypeResource;
 
@@ -2985,7 +2985,7 @@ describe('ValidationRules', () => {
   });
 });
 
-describe('ContentTypeResource.create() name auto-suffix (#52)', () => {
+describe('ContentTypeResource.create() name auto-suffix', () => {
   let http: HttpClient;
   let resource: ContentTypeResource;
 
