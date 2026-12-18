@@ -83,9 +83,8 @@ const listItemNames = fc.uniqueArray(
   { minLength: 1, maxLength: 6, selector: (name) => name.toLowerCase() },
 );
 const listWithChoice = listItemNames.chain((names) => fc.tuple(fc.constant(listOf(LIST_ID, names)), fc.constantFrom(...names)));
-/** An empty Check Box, Multiple Select or Multi-select List reads as `[""]` (known bug #128), so choices are never empty. */
 const listWithChoices = listItemNames.chain((names) =>
-  fc.tuple(fc.constant(listOf(LIST_ID, names)), fc.array(fc.constantFrom(...names), { minLength: 1, maxLength: 4 })),
+  fc.tuple(fc.constant(listOf(LIST_ID, names)), fc.array(fc.constantFrom(...names), { maxLength: 4 })),
 );
 const singleChoiceType = fc.constantFrom('Select Box', 'Radio Button');
 const multipleChoiceType = fc.constantFrom('Check Box', 'Multiple Select', 'Multi-select List');
