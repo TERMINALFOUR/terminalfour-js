@@ -475,7 +475,9 @@ const canEditConditionals = !contentType.isSystem;
 const canRemoveFields = contentType.canRemoveOrRenameElements;
 ```
 
-`isSystem` is also on every `list()` entry. `get()` looks up the two exempt content types once and reuses the result for five minutes (`t4.clearCache()` clears it). If they can't be looked up, `canRemoveOrRenameElements` is `false` and removals and renames stay blocked.
+`isSystem` is also on every `list()` entry. `get()` looks up the Section Metadata and Extended User content types separately and reuses each result for five minutes (`t4.clearCache()` clears it). If one of them can't be looked up, that content type has `canRemoveOrRenameElements: false` and its removals and renames stay blocked. The other one isn't affected.
+
+`canRemoveOrRenameElements` is set when the content type is read, and `save()` uses that value. After a failed lookup, retrying `save()` on the same object is still blocked. Call `get()` again to repeat the lookup, then make the change on the new object. `update()` reads the content type each time, so retrying `update()` is enough.
 
 The check runs when you call `save()` or `update()`, not when you call `removeField()`. Because `removeField()` only stages the change in memory, nothing is sent to T4 when the guard blocks a save.
 

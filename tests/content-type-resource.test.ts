@@ -3606,6 +3606,35 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
       expect((await resource.get(SECTION_META_TYPE_ID)).canRemoveOrRenameElements).toBe(true);
     });
 
+    it.each([
+      ['Extended User', EXTENDED_USER_TYPE_ID, SECTION_META_CONFIG_PATH],
+      ['Section Meta Data', SECTION_META_TYPE_ID, CREDENTIALS_PATH],
+    ])('lets the %s system content type remove and rename elements when the other exempt type cannot be read', async (_label, typeId, failingPath) => {
+      serve({
+        [`GET /contenttype/${typeId}`]: systemTypeWithId(typeId),
+        ...exemptLookups(),
+        [`GET ${failingPath}`]: rejectingWith('forbidden'),
+      });
+      expect((await resource.get(typeId)).canRemoveOrRenameElements).toBe(true);
+    });
+
+    it('reads only the exempt type that could not be read again next time', async () => {
+      let credentialsFail = true;
+      serve({
+        [`GET /contenttype/${EXTENDED_USER_TYPE_ID}`]: systemTypeWithId(EXTENDED_USER_TYPE_ID),
+        ...exemptLookups(),
+        [`GET ${CREDENTIALS_PATH}`]: () => {
+          if (credentialsFail) throw new Error('credentials unavailable');
+          return { userExtensibleObjectID: EXTENDED_USER_TYPE_ID };
+        },
+      });
+      expect((await resource.get(EXTENDED_USER_TYPE_ID)).canRemoveOrRenameElements).toBe(false);
+      credentialsFail = false;
+      expect((await resource.get(EXTENDED_USER_TYPE_ID)).canRemoveOrRenameElements).toBe(true);
+      expect(callsTo('GET', SECTION_META_CONFIG_PATH)).toHaveLength(1);
+      expect(callsTo('GET', CREDENTIALS_PATH)).toHaveLength(2);
+    });
+
     it('blocks removing an element exactly when canRemoveOrRenameElements is false', async () => {
       serve({ [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType, [`GET /contenttype/${SECTION_META_TYPE_ID}`]: systemTypeWithId(SECTION_META_TYPE_ID), [`PUT /contenttype/${SECTION_META_TYPE_ID}`]: () => undefined, ...exemptLookups() });
       const blocked = await resource.get(SYSTEM_CONTENT_TYPE_ID);

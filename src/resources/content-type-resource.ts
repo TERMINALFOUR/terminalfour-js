@@ -785,8 +785,9 @@ export class ContentType implements ContentTypeData {
   readonly isSystem: boolean;
   /**
    * Whether elements can be removed or renamed. `save()` throws on a removal or rename
-   * when this is `false`. Adding elements and changing their `description` or `maxSize`
-   * work on every content type.
+   * when this is `false`. Set when the content type is read, so after a failed lookup
+   * read it again with `get()` rather than retrying `save()`. Adding elements and
+   * changing their `description` or `maxSize` work on every content type.
    */
   readonly canRemoveOrRenameElements: boolean;
   minUserLevel: string;
@@ -1580,6 +1581,8 @@ export class ContentType implements ContentTypeData {
  * Provides listing and retrieval of content type definitions.
  */
 export class ContentTypeResource {
+  private readonly sectionMetaTypeIdCache = new TtlValue<Promise<number | null>>();
+  private readonly extendedUserTypeIdCache = new TtlValue<Promise<number | null>>();
   private readonly httpClient: HttpClient;
   private readonly defaultLanguage: string;
   private readonly validationRules: ValidationRules;
@@ -1591,7 +1594,6 @@ export class ContentTypeResource {
   private editorMapEpoch = -1;
   private readonly layoutLookups: LayoutLookups;
   private existingNamesPromise: Promise<string[]> | null = null;
-  private readonly exemptSystemTypeIdsCache = new TtlValue<Promise<Set<number>>>();
   private existingNamesExpiresAt = 0;
   private existingNamesEpoch = -1;
 
@@ -1763,40 +1765,53 @@ export class ContentTypeResource {
 
   /**
    * Whether a system content type allows removing and renaming elements: true only for
-   * the Section Meta Data and Extended User content types. Reads `false` with a debug
-   * warning when they can't be looked up, so changes stay blocked.
+   * the Section Meta Data and Extended User content types. The two are looked up and
+   * cached separately, so a failed lookup only loses its own exemption.
    */
   private async isExemptSystemType(contentTypeId: number): Promise<boolean> {
-    try {
-      const exemptIds = await cachedLookup(this.exemptSystemTypeIdsCache, () => this.readExemptSystemTypeIds());
-      return exemptIds.has(contentTypeId);
-    } catch (error) {
-      debugWarn('Failed to resolve the system content types that allow removing and renaming elements', error);
-      return false;
-    }
+    const exemptIds = await Promise.all([
+      this.exemptTypeIdOrNull(this.sectionMetaTypeIdCache, () => this.readSectionMetaTypeId(), 'Section Meta Data'),
+      this.exemptTypeIdOrNull(this.extendedUserTypeIdCache, () => this.readExtendedUserTypeId(), 'Extended User'),
+    ]);
+    return exemptIds.includes(contentTypeId);
   }
 
   /**
-   * Reads the IDs of the Section Meta Data and Extended User content types. Either
-   * may be unconfigured. A failed lookup rejects, so the cache never keeps a partial set.
+   * Reads one exempt content type ID through its cache. A failed lookup reads as `null`
+   * with a debug warning, so that type stays blocked, and is not cached, so the next
+   * `get()` reads it again.
    */
-  private async readExemptSystemTypeIds(): Promise<Set<number>> {
-    const [config, credentials] = await Promise.all([
-      this.httpClient.request<{ name: string; type: string; value: string }>({
-        method: 'GET',
-        path: '/config/hierarchy.metaDataContentType',
-      }),
-      this.httpClient.request<{ userExtensibleObjectID?: number | null }>({
-        method: 'GET',
-        path: '/userSearch/credentials',
-      }),
-    ]);
-    const ids = new Set<number>();
-    const sectionMetaId = parseInt(config.value, 10);
-    if (sectionMetaId > 0) ids.add(sectionMetaId);
-    const userExtId = credentials.userExtensibleObjectID;
-    if (typeof userExtId === 'number' && userExtId > 0) ids.add(userExtId);
-    return ids;
+  private async exemptTypeIdOrNull(
+    cache: TtlValue<Promise<number | null>>,
+    load: () => Promise<number | null>,
+    label: string,
+  ): Promise<number | null> {
+    try {
+      return await cachedLookup(cache, load);
+    } catch (error) {
+      debugWarn(`Failed to resolve the ${label} content type ID`, error);
+      return null;
+    }
+  }
+
+  /** Reads the Section Meta Data content type ID, or `null` when none is configured. */
+  private async readSectionMetaTypeId(): Promise<number | null> {
+    const config = await this.httpClient.request<{ name: string; type: string; value: string }>({
+      method: 'GET',
+      path: '/config/hierarchy.metaDataContentType',
+    });
+    const id = parseInt(config.value, 10);
+    return id > 0 ? id : null;
+  }
+
+  /** Reads the Extended User content type ID, or `null` when none is configured. */
+  private async readExtendedUserTypeId(): Promise<number | null> {
+    const credentials = await this.httpClient.request<{ userExtensibleObjectID?: number | null }>({
+      method: 'GET',
+      path: '/userSearch/credentials',
+    });
+    const id = credentials.userExtensibleObjectID;
+    return typeof id === 'number' && id > 0 ? id : null;
   }
 
   /**
