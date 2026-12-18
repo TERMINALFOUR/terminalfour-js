@@ -95,6 +95,9 @@ On read, `maxSize` is a formatted string or `null`.
 
 1. `parseForTags` cannot be `true` when `binary` is `true`. Tag parsing applies only to text-based media such as CSS, JavaScript, and PHP.
 2. Every media type requires at least one default layout.
+3. Every media type requires at least one file extension and at least one layout.
+
+These rules apply to `create()`, `update()` and `save()`. A broken rule throws before the media type is written.
 
 For a non-binary type, enable `parseForTags` to let T4 process tags in the file content:
 

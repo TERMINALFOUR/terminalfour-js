@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MediaTypeResource, MediaType } from '../src/resources/media-type-resource.js';
 import { HttpClient } from '../src/http-client.js';
+import { rejectionOf } from './helpers.js';
 
 function mockHttpClient() {
   return { request: vi.fn() } as unknown as HttpClient;
@@ -543,6 +544,70 @@ describe('MediaTypeResource', () => {
       mt.name = '   ';
       await expect(mt.save()).rejects.toThrow('Media type name is required');
       expect(calls.find((c) => c.method === 'PUT')).toBeUndefined();
+    });
+  });
+
+  describe('required layouts and extensions on save', () => {
+    const NO_LAYOUTS_ERROR = 'At least one layout is required';
+    const NO_EXTENSIONS_ERROR = 'At least one file extension is required';
+
+    function mockImageType(): Array<{ method: string; path: string }> {
+      const calls: Array<{ method: string; path: string }> = [];
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        calls.push(opts);
+        if (opts.method === 'GET' && opts.path === '/mediaType/1') return structuredClone(rawGetResponse);
+        if (opts.method === 'PUT' && opts.path === '/mediaType/1') return undefined;
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+      return calls;
+    }
+
+    const putsOf = (calls: Array<{ method: string }>) => calls.filter((c) => c.method === 'PUT');
+
+    it('update() with no layouts rejects and sends no PUT', async () => {
+      const calls = mockImageType();
+      await expect(resource.update(1, { layouts: [] })).rejects.toThrow(NO_LAYOUTS_ERROR);
+      expect(putsOf(calls)).toHaveLength(0);
+    });
+
+    it('emptying layouts then save() rejects and sends no PUT', async () => {
+      const calls = mockImageType();
+      const mediaType = await resource.get(1);
+      mediaType.layouts = [];
+      await expect(mediaType.save()).rejects.toThrow(NO_LAYOUTS_ERROR);
+      expect(putsOf(calls)).toHaveLength(0);
+    });
+
+    it('update() with no extensions rejects and sends no PUT', async () => {
+      const calls = mockImageType();
+      await expect(resource.update(1, { extensions: [] })).rejects.toThrow(NO_EXTENSIONS_ERROR);
+      expect(putsOf(calls)).toHaveLength(0);
+    });
+
+    it('emptying extensions then save() rejects and sends no PUT', async () => {
+      const calls = mockImageType();
+      const mediaType = await resource.get(1);
+      mediaType.extensions = [];
+      await expect(mediaType.save()).rejects.toThrow(NO_EXTENSIONS_ERROR);
+      expect(putsOf(calls)).toHaveLength(0);
+    });
+
+    it('create() and save() reject an empty layout list with the same message', async () => {
+      mockImageType();
+      const createError = await rejectionOf(resource.create({ name: 'Test', extensions: ['jpg'], binary: true, layouts: [] }));
+      const mediaType = await resource.get(1);
+      mediaType.layouts = [];
+      const saveError = await rejectionOf(mediaType.save());
+      expect(saveError.message).toBe(createError.message);
+    });
+
+    it('create() and save() reject an empty extension list with the same message', async () => {
+      mockImageType();
+      const createError = await rejectionOf(resource.create({ name: 'Test', extensions: [], binary: true, layouts: [{ name: 'image/*', default: true }] }));
+      const mediaType = await resource.get(1);
+      mediaType.extensions = [];
+      const saveError = await rejectionOf(mediaType.save());
+      expect(saveError.message).toBe(createError.message);
     });
   });
 });
