@@ -99,7 +99,7 @@ const user = await t4.users.get(30);
 | `userLevel` | `'contributor'` |
 | `defaultLanguage` | `'en'` |
 | `enabled` | Whether the account is enabled |
-| `lastLogin` | `Date` or `null` when the user has never logged in |
+| `lastLogin` | `Date`, or `null` when the user has never logged in. Needs Terminalfour 8.4.5 or later: on earlier versions it is `null` for every user |
 | `groups` | `[{ id: 1, name: 'Editors' }]` |
 | `customFields` | `{ Department: 'Engineering' }` or `null` |
 
