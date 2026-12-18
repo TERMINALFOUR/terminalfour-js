@@ -339,7 +339,7 @@ const contentDTO: ContentDTO = {
   language: SPANISH,
   status: 0,
   elements: {},
-  version: 1,
+  version: '1.0',
   owner: { id: 0, type: 'USER' },
   channels: [1],
 };
