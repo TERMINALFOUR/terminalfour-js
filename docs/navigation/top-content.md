@@ -64,8 +64,8 @@ await t4.navigation.create({
 | `afterHtml` | `string` | `''` | HTML after content. |
 
 ## Validation
-- Every property that takes a fixed set of values throws `Invalid <property> "<value>". Valid options: ...` for any other value, on `create()`, `update()` and `save()`.
 
+- Every property that takes a fixed set of values throws `Invalid <property> "<value>". Valid options: ...` for any other value, on `create()`, `update()` and `save()`.
 - When `fetchMethod` is `'branch'` or `'section'`, `section` is required and validated. Do not set it for the other fetch methods.
 - The SDK validates each ID in `contentTypeIds` and requires every content type to exist.
 - The SDK validates `channelId` when it is a positive number.

@@ -96,8 +96,8 @@ await t4.navigation.create({
 | `subNavigationType` | `string` | `'ul'` | Nested navigation type: `'ul'`, `'table'`, or `'div'`. |
 
 ## Validation
-- Every property that takes a fixed set of values throws `Invalid <property> "<value>". Valid options: ...` for any other value, on `create()`, `update()` and `save()`.
 
+- Every property that takes a fixed set of values throws `Invalid <property> "<value>". Valid options: ...` for any other value, on `create()`, `update()` and `save()`.
 - Set `level` and `numToRecurse` only for `'branch-at-level'`.
 - Set `subNavigationType` for `'branch-at-level'` only when `numToRecurse` is greater than 1. You can also set it for `'siblings-and-children'`.
 - Set `displaySpecificBranch`, `showSiblingsIfNoChildren`, and `showAncestorsIfNoChildren` only for `'children'`.
