@@ -68,6 +68,8 @@ css.content = '* { color: red; }';
 await css.save(); // the server increments the version
 ```
 
+`syntaxType` is one of `'none'`, `'javascript'`, `'css'`, `'html'`, `'php'` and `'java'`. A syntax type the SDK doesn't recognise reads as `'unknown (<id>)'`, and saving other changes keeps it.
+
 You can also replace a non-binary file. The stored text becomes the text of the new file, and `content` is refreshed to match:
 
 ```typescript

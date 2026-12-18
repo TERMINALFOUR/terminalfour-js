@@ -1,5 +1,5 @@
 import { HttpClient } from '../http-client.js';
-import { readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup, assertKnownKeys, declareUpdateOptions, isKnownOption } from '../utils.js';
 
 /** SDK-friendly navigation type codes (consistent kebab-case) */
 export type NavigationType =
@@ -371,6 +371,16 @@ function transformPaginationRead(raw: Record<string, string>): Record<string, un
 }
 
 /**
+ * Maps a friendly navigation property value to its API value. Anything that isn't one of
+ * `options`' own keys throws `Invalid <property> "<value>". Valid options: ...`, so a typo
+ * is never replaced by the default value.
+ */
+function toApiOption<K extends string>(options: Readonly<Record<K, string>>, value: unknown, property: string): string {
+  if (isKnownOption(options, value)) return options[value];
+  throw new Error(`Invalid ${property} "${String(value)}". Valid options: ${Object.keys(options).join(', ')}`);
+}
+
+/**
  * Transforms friendly typed properties back to camelCased string properties for Pagination save.
  * Derives: useAltFormatter from altLayoutName.
  */
@@ -379,7 +389,7 @@ function transformPaginationWrite(props: Record<string, unknown>): Record<string
   const fetchMethod = props.fetchMethod as PaginationFetchMethod ?? 'current';
   return {
     templateList: String(props.contentTypeId ?? '0'),
-    fetchMethod: FETCH_METHOD_TO_API[fetchMethod] ?? 'fetch-method-current',
+    fetchMethod: toApiOption(FETCH_METHOD_TO_API, fetchMethod, 'fetchMethod'),
     section: String(props.section ?? 0),
     level: String(props.level ?? 0),
     numToRecurse: String(props.numToRecurse ?? 0),
@@ -644,10 +654,10 @@ function transformSectionDetailsRead(raw: Record<string, string>): Record<string
 function transformSectionDetailsWrite(props: Record<string, unknown>): Record<string, string> {
   const method = (props.detailMethod as SectionDetailMethod) ?? 'current';
   return {
-    detailsMethod: DETAIL_METHOD_TO_API[method] ?? 'details-method-current',
+    detailsMethod: toApiOption(DETAIL_METHOD_TO_API, method, 'detailMethod'),
     level: String(props.level ?? 0),
     section: String(props.section ?? 0),
-    displayType: DISPLAY_TYPE_TO_API[(props.displayType as SectionDetailDisplayType) ?? 'id'] ?? 'display-type-id',
+    displayType: toApiOption(DISPLAY_TYPE_TO_API, props.displayType ?? 'id', 'displayType'),
   };
 }
 
@@ -692,7 +702,7 @@ function transformRelatedContentWrite(props: Record<string, unknown>): Record<st
   const contentTypeIds = props.contentTypeIds as number[] | undefined;
 
   return {
-    fetchMethod: RC_FETCH_METHOD_TO_API[fetchMethod] ?? 'fetch-method-current',
+    fetchMethod: toApiOption(RC_FETCH_METHOD_TO_API, fetchMethod, 'fetchMethod'),
     relatedcontentType: RC_TYPE_MAP[fetchMethod] ?? 'rc',
     section: fetchMethod === 'section' ? String(props.section ?? 0) : '0',
     fetchChild: fetchMethod === 'child' ? String(props.childSectionName ?? '') : '',
@@ -767,13 +777,13 @@ function transformLinkMenuWrite(props: Record<string, unknown>): Record<string, 
   const menuType = (props.menuType as LinkMenuType) ?? 'branch-at-level';
   const numToRecurse = menuType === 'branch-at-level' ? Number(props.numToRecurse ?? 1) : 1;
   const showLinkDisplay = (menuType === 'branch-at-level' && numToRecurse > 1) || menuType === 'siblings-and-children';
-
+  const subNavigationType = toApiOption(LINK_DISPLAY_TO_API, props.subNavigationType ?? 'ul', 'subNavigationType');
   return {
-    menutype: LINK_MENU_TYPE_TO_API[menuType] ?? 'branch',
-    menuDisplayType: MENU_DISPLAY_TO_API[(props.menuDisplayType as LinkMenuDisplayType) ?? 'normal'] ?? 'menu-display-normal',
+    menutype: toApiOption(LINK_MENU_TYPE_TO_API, menuType, 'menuType'),
+    menuDisplayType: toApiOption(MENU_DISPLAY_TO_API, props.menuDisplayType ?? 'normal', 'menuDisplayType'),
     level: menuType === 'branch-at-level' ? String(props.level ?? 0) : '0',
     numtorecurse: menuType === 'branch-at-level' ? String(numToRecurse) : '1',
-    subNavigationType: showLinkDisplay ? (LINK_DISPLAY_TO_API[(props.subNavigationType as LinkDisplayType) ?? 'ul'] ?? 'link-display-ul') : 'link-display-ul',
+    subNavigationType: showLinkDisplay ? subNavigationType : LINK_DISPLAY_TO_API.ul,
     showNonCurrentChildren: props.showNonCurrentChildren ? 'yes' : 'no',
     classCurrentBranch: props.useCurrentBranchClass ? 'yes' : 'no',
     makeSectionLink: props.currentSectionLink ? 'yes' : 'no',
@@ -921,7 +931,7 @@ function transformTopContentWrite(props: Record<string, unknown>): Record<string
   const contentTypeIds = props.contentTypeIds as number[] | undefined;
 
   return {
-    fetchMethod: TC_FETCH_METHOD_TO_API[fetchMethod] ?? 'fetch-method-current',
+    fetchMethod: toApiOption(TC_FETCH_METHOD_TO_API, fetchMethod, 'fetchMethod'),
     section: (fetchMethod === 'branch' || fetchMethod === 'section') ? String(props.section ?? 0) : '0',
     templateIds: contentTypeIds && contentTypeIds.length > 0 ? contentTypeIds.join(',') : '',
     channelId: String(props.channelId ?? 0),
@@ -1015,11 +1025,11 @@ function transformKeywordSearchWrite(props: Record<string, unknown>): Record<str
   const crossLangs = props.crossLanguageLanguages as string[] | undefined;
 
   return {
-    fetchMethod: KW_FETCH_TO_API[keywordFetchMethod] ?? 'fetch-method-current',
+    fetchMethod: toApiOption(KW_FETCH_TO_API, keywordFetchMethod, 'keywordFetchMethod'),
     narrowOnFulltext: props.narrowToSingleContentItem ? 'yes' : 'no',
     templateListGet: String(props.keywordContentTypeId && (props.keywordContentTypeId as number) > 0 ? props.keywordContentTypeId : -1),
     templateElementGet: Array.isArray(props.keywordElements) ? (props.keywordElements as string[]).join(',') : '',
-    searchFetchMethod: KW_CONTENT_FETCH_TO_API[contentFetchMethod] ?? 'fetch-method-section',
+    searchFetchMethod: toApiOption(KW_CONTENT_FETCH_TO_API, contentFetchMethod, 'contentFetchMethod'),
     section: keywordFetchMethod === 'section' ? String(props.keywordSection ?? 0) : '0',
     searchSection: (contentFetchMethod === 'section' || contentFetchMethod === 'branch') && !props.searchSectionElement ? String(props.searchSection ?? 0) : '0',
     templateElementForSearchSection: String(props.searchSectionElement ?? ''),
@@ -1028,7 +1038,7 @@ function transformKeywordSearchWrite(props: Record<string, unknown>): Record<str
     templateListSearch: String(props.searchContentTypeId && (props.searchContentTypeId as number) > 0 ? props.searchContentTypeId : -1),
     templateElementSearch: Array.isArray(props.searchElements) ? (props.searchElements as string[]).join(',') : '',
     numberOfPieces: String(props.numToDisplay ?? ''),
-    orderBy: KW_SORT_TO_API[(props.sortType as KeywordSortType) ?? 'name'] ?? 'order-name',
+    orderBy: toApiOption(KW_SORT_TO_API, props.sortType ?? 'name', 'sortType'),
     orderByDateElement: props.sortByDateElement ? 'yes' : 'no',
     orderByDateElementName: props.sortByDateElement ? String(props.dateElementName ?? '') : '',
     showUpcomingContent: props.showUpcomingContent ? 'yes' : 'no',
@@ -2368,10 +2378,10 @@ export class NavigationResource {
 
     return {
       'menutype': { value: LINK_MENU_TYPE_TO_API[menuType] },
-      'menu-display-type': { value: MENU_DISPLAY_TO_API[input.menuDisplayType ?? 'normal'] ?? 'menu-display-normal' },
+      'menu-display-type': { value: toApiOption(MENU_DISPLAY_TO_API, input.menuDisplayType ?? 'normal', 'menuDisplayType') },
       'level': { value: menuType === 'branch-at-level' ? String(input.level ?? 0) : '0' },
       'numtorecurse': { value: menuType === 'branch-at-level' ? String(numToRecurse) : '1' },
-      'link-display-type': { value: showLinkDisplay ? (LINK_DISPLAY_TO_API[input.subNavigationType ?? 'ul'] ?? 'link-display-ul') : 'link-display-ul' },
+      'link-display-type': { value: showLinkDisplay ? toApiOption(LINK_DISPLAY_TO_API, input.subNavigationType ?? 'ul', 'subNavigationType') : LINK_DISPLAY_TO_API.ul },
       'show-non-current-children': { value: input.showNonCurrentChildren ? 'yes' : 'no' },
       'class_current_branch': { value: input.useCurrentBranchClass ? 'yes' : 'no' },
       'make-section-link': { value: input.currentSectionLink ? 'yes' : 'no' },
@@ -2615,11 +2625,11 @@ export class NavigationResource {
     const crossLangs = input.crossLanguageLanguages ?? [];
 
     return {
-      'fetch-method': { value: KW_FETCH_TO_API[keywordFetchMethod] },
+      'fetch-method': { value: toApiOption(KW_FETCH_TO_API, keywordFetchMethod, 'keywordFetchMethod') },
       'narrow-on-fulltext': { value: input.narrowToSingleContentItem ? 'yes' : 'no' },
       'template-list-get': { value: String(input.keywordContentTypeId && input.keywordContentTypeId > 0 ? input.keywordContentTypeId : -1) },
       'template-element-get': { value: resolvedKeywordElements.join(',') },
-      'search-fetch-method': { value: KW_CONTENT_FETCH_TO_API[contentFetchMethod] },
+      'search-fetch-method': { value: toApiOption(KW_CONTENT_FETCH_TO_API, contentFetchMethod, 'contentFetchMethod') },
       'section': { value: keywordFetchMethod === 'section' ? String(input.keywordSection) : '0' },
       'search-section': { value: (contentFetchMethod === 'section' || contentFetchMethod === 'branch') && input.searchSection ? String(input.searchSection) : '0' },
       'template-element-for-search-section': { value: resolvedSearchSectionElement },
@@ -2628,7 +2638,7 @@ export class NavigationResource {
       'template-list-search': { value: String(input.searchContentTypeId && input.searchContentTypeId > 0 ? input.searchContentTypeId : -1) },
       'template-element-search': { value: resolvedSearchElements.join(',') },
       'number-of-pieces': { value: String(input.numToDisplay ?? '') },
-      'order-by': { value: KW_SORT_TO_API[input.sortType ?? 'name'] ?? 'order-name' },
+      'order-by': { value: toApiOption(KW_SORT_TO_API, input.sortType ?? 'name', 'sortType') },
       'order-by-date-element': { value: input.sortByDateElement ? 'yes' : 'no' },
       'order-by-date-element-name': { value: input.sortByDateElement ? (input.dateElementName ?? '') : '' },
       'show-upcoming-content': { value: input.showUpcomingContent ? 'yes' : 'no' },

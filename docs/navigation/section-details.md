@@ -41,6 +41,7 @@ await t4.navigation.create({
 
 ## Validation
 
+- Every property that takes a fixed set of values throws `Invalid <property> "<value>". Valid options: ...` for any other value, on `create()`, `update()` and `save()`.
 - Set `level` only when `detailMethod` is `'level'`.
 - When `detailMethod` is `'section'`, `section` is required and validated. Do not set it for other methods.
 

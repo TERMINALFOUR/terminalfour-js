@@ -2,6 +2,7 @@ import { ContentDTO } from '../types.js';
 import { HttpClient } from '../http-client.js';
 import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
+import { resolveKnownOption } from '../utils.js';
 import { resolveMetaDataTypeId } from '../section-ref.js';
 import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput, isOlderThanEntry } from '../utils.js';
 
@@ -851,6 +852,7 @@ export class ContentItem {
    */
   async save(): Promise<void> {
     if (this.name !== this._rawDTO.name) assertRequired(this.name, 'Content name');
+    const statusCode = this._statusDirty ? resolveKnownOption(STATUS_CODES, this._status, 'status') : STATUS_CODES.pending;
     await assertSectionNotMirroredCached(this._httpClient, this._sectionId, this.language);
 
     const rawElements = { ...this._rawDTO.elements };
@@ -922,8 +924,6 @@ export class ContentItem {
         rawElements[`${nameEl.name}#${nameEl.id}:${nameEl.type}`] = this.name;
       }
     }
-
-    const statusCode = this._statusDirty ? (STATUS_CODES[this._status] ?? 1) : 1;
 
     const response = await this._httpClient.request<ContentDTO>({
       method: 'POST',

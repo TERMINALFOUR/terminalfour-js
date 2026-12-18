@@ -1,5 +1,6 @@
 import { HttpClient } from '../http-client.js';
 import { parseElementKey, AUTH_LEVEL_MAP, AUTH_LEVEL_REVERSE, debugWarn, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { resolveKnownOption } from '../utils.js';
 
 /** Symbol used to restrict _initCustomFields() access to UserResource.get() in this module */
 const INIT_CUSTOM_FIELDS = Symbol('User.initCustomFields');
@@ -318,11 +319,7 @@ export class User {
     if (!this.lastName?.trim()) throw new Error('Last name is required');
     if (!this.emailAddress?.trim()) throw new Error('Email address is required');
 
-    const authLevel = AUTH_LEVEL_REVERSE[this.userLevel];
-    if (authLevel === undefined) {
-      const valid = Object.keys(AUTH_LEVEL_REVERSE).join(', ');
-      throw new Error(`Unknown user level "${this.userLevel}". Valid options: ${valid}`);
-    }
+    const authLevel = resolveKnownOption(AUTH_LEVEL_REVERSE, this.userLevel, 'user level');
 
     this.assertCustomFieldsKnown();
 
@@ -387,12 +384,7 @@ export class UserResource {
   async list(options?: { userLevel?: string }): Promise<UserData[]> {
     let authLevel = 100;
     if (options?.userLevel) {
-      const level = AUTH_LEVEL_REVERSE[options.userLevel];
-      if (level === undefined) {
-        const valid = Object.keys(AUTH_LEVEL_REVERSE).join(', ');
-        throw new Error(`Unknown user level "${options.userLevel}". Valid options: ${valid}`);
-      }
-      authLevel = level;
+      authLevel = resolveKnownOption(AUTH_LEVEL_REVERSE, options.userLevel, 'user level');
     }
 
     const raw = await this.httpClient.request<RawUserSearchResponse>({
@@ -454,11 +446,7 @@ export class UserResource {
     if (!data.emailAddress?.trim()) throw new Error('Email address is required');
     if (!data.password?.trim()) throw new Error('Password is required');
 
-    const level = AUTH_LEVEL_REVERSE[data.userLevel ?? 'contributor'];
-    if (level === undefined) {
-      const valid = Object.keys(AUTH_LEVEL_REVERSE).join(', ');
-      throw new Error(`Unknown user level "${data.userLevel}". Valid options: ${valid}`);
-    }
+    const level = resolveKnownOption(AUTH_LEVEL_REVERSE, data.userLevel ?? 'contributor', 'user level');
 
     const authMethods = data.authMethods ?? { local: true };
     const authMappingList = buildAuthMappingList(authMethods);

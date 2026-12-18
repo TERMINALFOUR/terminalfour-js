@@ -2854,3 +2854,19 @@ describe('NavigationResource', () => {
     });
   });
 });
+
+describe('NavigationResource create() with an option value that is not one of the valid options', () => {
+  it.each([
+    ['menuDisplayType', { type: 'link-menu', properties: { menuType: 'children', menuDisplayType: 'sideways' } }, 'Invalid menuDisplayType "sideways". Valid options: normal, dropdown'],
+    ['subNavigationType', { type: 'link-menu', properties: { menuType: 'siblings-and-children', subNavigationType: 'ol' } }, 'Invalid subNavigationType "ol". Valid options: ul, table, div'],
+    ['subNavigationType inherited key', { type: 'link-menu', properties: { menuType: 'siblings-and-children', subNavigationType: 'toString' } }, 'Invalid subNavigationType "toString". Valid options: ul, table, div'],
+    ['sortType', { type: 'keyword-search', properties: { searchSection: 233, sortType: 'random' } }, 'Invalid sortType "random". Valid options:'],
+    ['keywordFetchMethod', { type: 'keyword-search', properties: { searchSection: 233, keywordFetchMethod: 'everywhere' } }, 'Invalid keywordFetchMethod "everywhere". Valid options:'],
+    ['contentFetchMethod', { type: 'keyword-search', properties: { searchSection: 233, contentFetchMethod: 'everywhere' } }, 'Invalid contentFetchMethod "everywhere". Valid options:'],
+  ])('rejects an unknown %s and creates nothing', async (_label, data, message) => {
+    const request = vi.fn().mockResolvedValue({});
+    const resource = new NavigationResource({ request } as unknown as HttpClient);
+    await expect(resource.create({ name: 'Nav', ...data } as never)).rejects.toThrow(message);
+    expect((request.mock.calls as Array<[{ method: string }]>).some(([opts]) => opts.method === 'POST')).toBe(false);
+  });
+});

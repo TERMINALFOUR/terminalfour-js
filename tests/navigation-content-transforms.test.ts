@@ -651,6 +651,28 @@ describe('navigation content transforms', () => {
     });
   });
 
+  describe('saving an option value that is not one of the valid options', () => {
+    it.each([
+      ['link-menu', 'menuType', 'sideways', linkMenu],
+      ['link-menu', 'menuDisplayType', 'sideways', linkMenu],
+      ['link-menu', 'subNavigationType', 'ol', linkMenu],
+      ['link-menu', 'menuDisplayType', 'constructor', linkMenu],
+      ['keyword-search', 'sortType', 'random', keywordSearch],
+      ['keyword-search', 'keywordFetchMethod', 'everywhere', keywordSearch],
+      ['keyword-search', 'contentFetchMethod', 'everywhere', keywordSearch],
+      ['section-details', 'detailMethod', 'everywhere', sectionDetails],
+      ['section-details', 'displayType', 'everything', sectionDetails],
+      ['related-content', 'fetchMethod', 'everywhere', relatedContent],
+      ['top-content', 'fetchMethod', 'everywhere', topContent],
+    ])('%s rejects %s "%s" and sends nothing', async (_type, property, value, fixture) => {
+      mockApi(fixture(), KEYWORD_CONTENT_TYPES);
+      const nav = await resource.get(fixture().id);
+      Object.assign(nav.properties, { [property]: value });
+      await expect(nav.save()).rejects.toThrow(`Invalid ${property} "${value}". Valid options:`);
+      expect(requestMock().mock.calls.some((c: unknown[]) => (c[0] as RequestOptions).method === 'PUT')).toBe(false);
+    });
+  });
+
   describe('keyword-search save', () => {
     async function saveKeywordSearch(changes: Record<string, unknown>) {
       return saveWithChanges(keywordSearch(), changes, KEYWORD_CONTENT_TYPES);

@@ -314,13 +314,12 @@ describe('SectionItem', () => {
       expect(findPut(http).body.status).toBe('0');
     });
 
-    it('never writes NaN when an unrecognised status is assigned and none is stored', async () => {
+    it('rejects an unrecognised status that was assigned, and sends nothing', async () => {
       const http = mockHttpClient();
-      const { status: _omitted, ...rawWithoutStatus } = rawSection;
-      const item = new SectionItem(rawWithoutStatus, http, 'en');
+      const item = new SectionItem({ ...rawSection, status: UNMAPPED_STATUS_CODE }, http, 'en');
       item.status = 'not-a-status';
-      await item.save();
-      expect(findPut(http).body.status).toBe('0');
+      await expect(item.save()).rejects.toThrow('Unknown status "not-a-status". Valid options: approved, pending, inactive, draft');
+      expect(http.request).not.toHaveBeenCalled();
     });
   });
 

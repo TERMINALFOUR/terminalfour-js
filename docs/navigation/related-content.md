@@ -69,6 +69,7 @@ await t4.navigation.create({
 
 ## Validation
 
+- Every property that takes a fixed set of values throws `Invalid <property> "<value>". Valid options: ...` for any other value, on `create()`, `update()` and `save()`.
 - When `fetchMethod` is `'section'`, `section` is required and validated.
 - When `fetchMethod` is `'child'`, `contentTypeIds` is required and validated.
 

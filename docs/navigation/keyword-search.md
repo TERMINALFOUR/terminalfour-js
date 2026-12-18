@@ -119,6 +119,7 @@ await t4.navigation.create({
 
 ## Validation
 
+- Every property that takes a fixed set of values throws `Invalid <property> "<value>". Valid options: ...` for any other value, on `create()`, `update()` and `save()`.
 - When `keywordFetchMethod` is `'section'`, `keywordSection` is required and validated.
 - For a `'section'` or `'branch'` content search, set exactly one of `searchSection` and `searchSectionElement`.
 - The SDK validates `searchSectionElement` against content type elements when `keywordContentTypeId` is a positive number.
