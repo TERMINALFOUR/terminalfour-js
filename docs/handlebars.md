@@ -140,7 +140,7 @@ await t4.handlebars.partials.purge('footer');  // permanent removal
 - Names are the primary interface; IDs provide a fallback when a name is ambiguous.
 - Every create, update, and save forces approved status so Handlebars can use the item immediately.
 - Operations always use language `en`, regardless of the client's configured language. Helpers and partials are language-independent.
-- Hidden section and content type IDs are read from configuration endpoints on first use and cached for five minutes.
+- Hidden section and content type IDs are read from configuration endpoints on first use and cached for five minutes. A failed read is never cached, so the next call tries again.
 - `t4.clearCache()` invalidates those cached configuration values.
 - Helpers use a `Function Code` element; partials use a `Code` element. The SDK handles the difference.
 

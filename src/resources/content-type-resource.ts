@@ -18,6 +18,7 @@ import {
   resolveTemporaryElementIds,
 } from '../content-type-conditionals.js';
 import { CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES, LayoutLookups, LayoutOptions, LayoutProcessor, resolveFileExtension, resolveProcessorId, resolveSyntaxId } from '../layout-lookups.js';
+import { cachedLookup } from '../layout-lookups.js';
 
 /** Raw content type element from the API response */
 interface ApiContentTypeElement {
@@ -1615,12 +1616,8 @@ export class ContentTypeResource {
   private readonly httpClient: HttpClient;
   private readonly defaultLanguage: string;
   private readonly validationRules: ValidationRules;
-  private typeMapPromise: Promise<Map<number, string>> | null = null;
-  private typeMapExpiresAt = 0;
-  private typeMapEpoch = -1;
-  private editorMapPromise: Promise<Map<number, string>> | null = null;
-  private editorMapExpiresAt = 0;
-  private editorMapEpoch = -1;
+  private readonly typeMapCache = new TtlValue<Promise<Map<number, string>>>();
+  private readonly editorMapCache = new TtlValue<Promise<Map<number, string>>>();
   private readonly layoutLookups: LayoutLookups;
   private existingNamesPromise: Promise<string[]> | null = null;
   private existingNamesExpiresAt = 0;
@@ -1633,33 +1630,28 @@ export class ContentTypeResource {
     this.layoutLookups = new LayoutLookups(httpClient, CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES);
   }
 
-  /** Fetches and caches element type ID → name map from GET /type/ */
+  /** Fetches and caches element type ID → name map from GET /type/. A failed lookup is not cached. */
   private getTypeMap(): Promise<Map<number, string>> {
-    if (!this.typeMapPromise || Date.now() > this.typeMapExpiresAt || this.typeMapEpoch < getCacheEpoch()) {
-      this.typeMapExpiresAt = Date.now() + DEFAULT_CACHE_TTL;
-      this.typeMapEpoch = getCacheEpoch();
-      this.typeMapPromise = this.httpClient.request<Array<{ id: number; name: string }>>({
+    return cachedLookup(this.typeMapCache, () =>
+      this.httpClient.request<Array<{ id: number; name: string }>>({
         method: 'GET',
         path: '/type/',
-      }).then((types) => new Map(types.map((t) => [t.id, t.name])));
-    }
-    return this.typeMapPromise;
+      }).then((types) => new Map(types.map((t) => [t.id, t.name]))),
+    );
   }
 
-  /** Fetches and caches HTML editor ID → name map from GET /htmlEditor */
+  /**
+   * Fetches and caches HTML editor ID → name map from GET /htmlEditor. A failed
+   * lookup is raised and not cached: an empty map would read every HTML field's
+   * editor as `Editor <id>`, which a later `save()` then rejects as unknown.
+   */
   private getEditorMap(): Promise<Map<number, string>> {
-    if (!this.editorMapPromise || Date.now() > this.editorMapExpiresAt || this.editorMapEpoch < getCacheEpoch()) {
-      this.editorMapExpiresAt = Date.now() + DEFAULT_CACHE_TTL;
-      this.editorMapEpoch = getCacheEpoch();
-      this.editorMapPromise = this.httpClient.request<Array<{ id: number; name: string }>>({
+    return cachedLookup(this.editorMapCache, () =>
+      this.httpClient.request<Array<{ id: number; name: string }>>({
         method: 'GET',
         path: '/htmlEditor',
-      }).then(
-        (editors) => new Map(editors.map((e) => [e.id, e.name])),
-        () => new Map<number, string>(),
-      );
-    }
-    return this.editorMapPromise;
+      }).then((editors) => new Map(editors.map((e) => [e.id, e.name]))),
+    );
   }
 
   /**
@@ -1668,16 +1660,15 @@ export class ContentTypeResource {
    *
    * Caching matters because `GET /contenttype?excludeElements=true` returns every
    * content type on the instance, so an uncached fetch on every `create()` could
-   * be heavy. It is safe because the cache is gated on the global cache epoch
-   * (the same TTL + epoch idiom as `getTypeMap`/`getEditorMap`): a successful
-   * `create()` calls `invalidateAllCaches()`, bumping the epoch, so the very next
-   * create refetches and sees the name just created — two creates in a row can't
-   * race into a stale suffix.
+   * be heavy. It is safe because the cache is gated on the global cache epoch:
+   * a successful `create()` calls `invalidateAllCaches()`, bumping the epoch, so
+   * the very next create refetches and sees the name just created — two creates
+   * in a row can't race into a stale suffix.
    *
-   * Unlike `getEditorMap`, a fetch failure is **not** swallowed: if existing
-   * names can't be read, uniqueness can't be guaranteed, so the rejection
-   * propagates (per DECISIONS #123). The in-flight promise is cleared on
-   * rejection so a transient failure doesn't poison the cache for the TTL window.
+   * A fetch failure is **not** swallowed: if existing names can't be read,
+   * uniqueness can't be guaranteed, so the rejection propagates (per DECISIONS
+   * #123). The in-flight promise is cleared on rejection so a transient failure
+   * doesn't poison the cache for the TTL window.
    */
   private getExistingNames(): Promise<string[]> {
     if (!this.existingNamesPromise || Date.now() > this.existingNamesExpiresAt || this.existingNamesEpoch < getCacheEpoch()) {

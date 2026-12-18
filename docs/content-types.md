@@ -56,7 +56,7 @@ Each entry in `news.fields` can include:
 | `listName` | Resolved list name when `listId > 0`; otherwise `''` |
 | `useAsFilename` | Whether the field supplies the filename |
 | `config` | Repeater settings, including `contentTypeName`, `minRepeats`, and `maxRepeats` |
-| `editor` | HTML editor, such as `'TinyMCE'` or `'Standard Textarea'` |
+| `editor` | HTML editor, such as `'TinyMCE'` or `'Standard Textarea'`. Reading a content type throws if the instance's HTML editors can't be read. |
 
 ```typescript
 for (const [name, field] of Object.entries(news.fields)) {

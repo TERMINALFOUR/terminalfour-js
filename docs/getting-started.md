@@ -264,6 +264,8 @@ These caches are shared across the whole client, so reuse a single `T4Client` in
 
 Editing a content type through this client (`contentTypes.update()`, `ContentType.save()`, and so on) clears these caches for you, so your changes show up on the next read. Call `clearCache()` manually only for changes made outside this client instance.
 
+A lookup that fails, for example because of a timeout, is never cached. The call that needed it throws, and the next call tries again.
+
 ---
 
 **Next:** [Sections](./sections.md)

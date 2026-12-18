@@ -1,6 +1,7 @@
 import { HttpClient } from './http-client.js';
 import { LanguageOption } from './types.js';
-import { resolveLanguage, decodeHtmlEntities, DEFAULT_CACHE_TTL, getCacheEpoch } from './utils.js';
+import { resolveLanguage, decodeHtmlEntities, TtlValue } from './utils.js';
+import { cachedLookup } from './layout-lookups.js';
 
 /** A node in the media category tree */
 export interface MediaCategoryNode {
@@ -32,9 +33,7 @@ interface ConfigResponse {
  */
 export class MediaLibrary {
   private readonly httpClient: HttpClient;
-  private rootIdPromise: Promise<number> | null = null;
-  private rootIdExpiresAt = 0;
-  private rootIdEpoch = -1;
+  private readonly rootIdCache = new TtlValue<Promise<number>>();
 
   constructor(httpClient: HttpClient) {
     this.httpClient = httpClient;
@@ -83,17 +82,14 @@ export class MediaLibrary {
     return this.mapNode(rootNode);
   }
 
-  /** Fetches and caches the media library root section ID */
+  /** Fetches and caches the media library root section ID. A failed lookup is not cached. */
   private getRootId(): Promise<number> {
-    if (!this.rootIdPromise || Date.now() > this.rootIdExpiresAt || this.rootIdEpoch < getCacheEpoch()) {
-      this.rootIdExpiresAt = Date.now() + DEFAULT_CACHE_TTL;
-      this.rootIdEpoch = getCacheEpoch();
-      this.rootIdPromise = this.httpClient.request<ConfigResponse>({
+    return cachedLookup(this.rootIdCache, () =>
+      this.httpClient.request<ConfigResponse>({
         method: 'GET',
         path: '/config/mediaLibrary.section',
-      }).then((config) => Number(config.value));
-    }
-    return this.rootIdPromise;
+      }).then((config) => Number(config.value)),
+    );
   }
 
   /** Recursively maps API tree nodes to clean MediaCategoryNode objects */

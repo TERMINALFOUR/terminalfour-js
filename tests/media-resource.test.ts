@@ -210,6 +210,23 @@ describe('MediaResource', () => {
       expect(mediaTypeCalls).toHaveLength(1);
     });
 
+    it('retries the mediaType map after a failed lookup', async () => {
+      const lookupFailure = new Error('503 Service Unavailable');
+      let mediaTypeRequests = 0;
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+        if (opts.path === '/media/10928/smxx') return rawMediaResponse;
+        if (opts.path === '/mediaType') {
+          mediaTypeRequests += 1;
+          if (mediaTypeRequests === 1) throw lookupFailure;
+          return mediaTypes;
+        }
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+      await expect(resource.get(10928)).rejects.toBe(lookupFailure);
+      await expect(resource.get(10928)).resolves.toBeInstanceOf(MediaItem);
+      expect(mediaTypeRequests).toBe(2);
+    });
+
     it('does not expose _httpClient or _rawData in enumerable properties', async () => {
       setupGetMocks();
       const item = await resource.get(10928);

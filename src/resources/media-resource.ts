@@ -1,7 +1,8 @@
 import { HttpClient } from '../http-client.js';
 import { MediaItem, RawMediaDTO, MediaFileInput } from '../models/media-item.js';
 import { LanguageOption } from '../types.js';
-import { resolveLanguage, resolveFileToBlob, deriveFilename, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { resolveLanguage, resolveFileToBlob, deriveFilename, TtlValue, assertRequired, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { cachedLookup } from '../layout-lookups.js';
 
 /** Raw media type from GET /mediaType */
 interface RawMediaType {
@@ -48,9 +49,7 @@ export const MEDIA_UPDATE_OPTIONS = declareUpdateOptions<UpdateMediaData>({
 
 export class MediaResource {
   private readonly httpClient: HttpClient;
-  private mediaTypesPromise: Promise<RawMediaType[]> | null = null;
-  private mediaTypesExpiresAt = 0;
-  private mediaTypesEpoch = -1;
+  private readonly mediaTypesCache = new TtlValue<Promise<RawMediaType[]>>();
 
   constructor(httpClient: HttpClient) {
     this.httpClient = httpClient;
@@ -246,18 +245,15 @@ export class MediaResource {
   }
 
   /**
-   * Fetches and caches the media types.
+   * Fetches and caches the media types. A failed lookup is not cached.
    */
   private getMediaTypes(): Promise<RawMediaType[]> {
-    if (!this.mediaTypesPromise || Date.now() > this.mediaTypesExpiresAt || this.mediaTypesEpoch < getCacheEpoch()) {
-      this.mediaTypesExpiresAt = Date.now() + DEFAULT_CACHE_TTL;
-      this.mediaTypesEpoch = getCacheEpoch();
-      this.mediaTypesPromise = this.httpClient.request<RawMediaType[]>({
+    return cachedLookup(this.mediaTypesCache, () =>
+      this.httpClient.request<RawMediaType[]>({
         method: 'GET',
         path: '/mediaType',
-      });
-    }
-    return this.mediaTypesPromise;
+      }),
+    );
   }
 
   /** Extracts the media type ID from the raw elements */

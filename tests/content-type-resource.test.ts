@@ -3572,17 +3572,59 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
   });
 
   describe('reading element types and editors', () => {
-    it('reads an HTML editor as "Editor <id>" when the editor list cannot be read', async () => {
+    const htmlBodyContentType = () => rawContentType({
+      contentTypeElements: [rawElement(2, 'Body', { type: 3, contentTypeElementConfiguration: { editorID: TINYMCE_EDITOR_ID } })],
+    });
+
+    /** A route that fails its first request with `failure` and answers `answer()` after that. */
+    const failingOnceWith = (failure: Error, answer: () => unknown) => {
+      let requests = 0;
+      return () => {
+        requests += 1;
+        if (requests === 1) throw failure;
+        return answer();
+      };
+    };
+
+    it('reads an HTML editor missing from the editor list as "Editor <id>"', async () => {
       serve({
-        'GET /htmlEditor': rejectingWith('editors unavailable'),
-        [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType({
-          contentTypeElements: [rawElement(2, 'Body', { type: 3, contentTypeElementConfiguration: { editorID: TINYMCE_EDITOR_ID } })],
-        }),
+        'GET /htmlEditor': () => HTML_EDITORS.filter((editor) => editor.id !== TINYMCE_EDITOR_ID),
+        [`GET ${CONTENT_TYPE_PATH}`]: htmlBodyContentType,
       });
-
       const ct = await resource.get(CONTENT_TYPE_ID);
-
       expect(ct.fields.Body.editor).toBe(`Editor ${TINYMCE_EDITOR_ID}`);
+    });
+
+    it('rejects get() when the editor list cannot be read', async () => {
+      const lookupFailure = new Error('editors unavailable');
+      serve({
+        'GET /htmlEditor': () => { throw lookupFailure; },
+        [`GET ${CONTENT_TYPE_PATH}`]: htmlBodyContentType,
+      });
+      await expect(resource.get(CONTENT_TYPE_ID)).rejects.toBe(lookupFailure);
+    });
+
+    it('retries the editor list after a failed lookup', async () => {
+      serve({
+        'GET /htmlEditor': failingOnceWith(new Error('editors unavailable'), () => HTML_EDITORS),
+        [`GET ${CONTENT_TYPE_PATH}`]: htmlBodyContentType,
+      });
+      await rejectionOf(resource.get(CONTENT_TYPE_ID));
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      expect(ct.fields.Body.editor).toBe('TinyMCE');
+      expect(callsTo('GET', '/htmlEditor')).toHaveLength(2);
+    });
+
+    it('retries the element type list after a failed lookup', async () => {
+      const lookupFailure = new Error('types unavailable');
+      serve({
+        'GET /type/': failingOnceWith(lookupFailure, () => ELEMENT_TYPES),
+        [`GET ${CONTENT_TYPE_PATH}`]: htmlBodyContentType,
+      });
+      await expect(resource.get(CONTENT_TYPE_ID)).rejects.toBe(lookupFailure);
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      expect(ct.fields.Body.type).toBe('HTML');
+      expect(callsTo('GET', '/type/')).toHaveLength(2);
     });
 
     it('reads an element type ID missing from the type list as "Type <id>"', async () => {
