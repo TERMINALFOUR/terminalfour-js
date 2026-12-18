@@ -31,23 +31,31 @@ describe('LanguageResource', () => {
     serveInstance();
   });
 
+  /** The stored code that `code` matches. Terminalfour matches codes without case. */
+  function storedCodeOf(code: string): string | undefined {
+    return Object.keys(stored).find((storedCode) => storedCode.toLowerCase() === code.toLowerCase());
+  }
+
+  /** Serves the language endpoints as Terminalfour does: a read echoes the code in the path, and a write keeps the stored code. */
   function serveInstance(rules: () => unknown = () => LANGUAGE_RULES) {
     request.mockImplementation(async (options: RecordedCall) => {
       const code = options.path.split('/')[2];
+      const storedCode = code === undefined ? undefined : storedCodeOf(code);
       if (options.method === 'GET' && options.path === RULES_PATH) return rules();
       if (options.method === 'GET' && options.path === '/language') return Object.values(stored).map((language) => ({ ...language }));
       if (options.method === 'GET' && options.path.startsWith('/language/')) {
-        if (!stored[code]) throw new Error('No such language exists on the system');
-        return { ...stored[code], modified: false };
+        if (!storedCode) throw new Error('No such language exists on the system');
+        return { ...stored[storedCode], code, modified: false };
       }
       if (options.method === 'PUT' && options.path.startsWith('/language/')) {
         const { modified, ...language } = options.body as Record<string, unknown>;
-        stored[code] = language;
+        stored[storedCode ?? code] = { ...language, code: storedCode ?? code };
         return { ...language, modified };
       }
       if (options.method === 'DELETE' && options.path.startsWith('/language/')) {
-        const deleted = stored[code];
-        delete stored[code];
+        if (!storedCode) throw new Error('No such language exists on the system');
+        const deleted = stored[storedCode];
+        delete stored[storedCode];
         return deleted;
       }
       throw new Error(`Unexpected: ${options.method} ${options.path}`);
@@ -84,6 +92,11 @@ describe('LanguageResource', () => {
     it('trims the code', async () => {
       await resource.get('  es ');
       expect(request).toHaveBeenCalledWith(expect.objectContaining({ path: '/language/es' }));
+    });
+
+    it('matches the code without case and returns the code as stored', async () => {
+      const language = await resource.get('ES');
+      expect({ ...language }).toEqual(SPANISH);
     });
 
     it('keeps only the language values in JSON output', async () => {
@@ -191,6 +204,11 @@ describe('LanguageResource', () => {
       await resource.create({ code: 'de', name: 'German' });
       expect(calls('GET').filter((call) => call.path === RULES_PATH)).toHaveLength(1);
     });
+
+    it('shares one length rules request between concurrent creates', async () => {
+      await Promise.all([resource.create({ code: 'fr', name: 'French' }), resource.create({ code: 'de', name: 'German' })]);
+      expect(calls('GET').filter((call) => call.path === RULES_PATH)).toHaveLength(1);
+    });
   });
 
   describe('update()', () => {
@@ -200,6 +218,14 @@ describe('LanguageResource', () => {
         method: 'PUT', path: '/language/es', body: { ...SPANISH, disclaimer: 'No traducido', modified: true },
       }]);
       expect(language.disclaimer).toBe('No traducido');
+    });
+
+    it('matches the code without case and saves the language under its stored code', async () => {
+      const language = await resource.update('ES', { name: 'Español' });
+      expect(writes()).toEqual([{
+        method: 'PUT', path: '/language/es', body: { ...SPANISH, name: 'Español', modified: true },
+      }]);
+      expect(language.code).toBe('es');
     });
 
     it('trims the new name and charset', async () => {

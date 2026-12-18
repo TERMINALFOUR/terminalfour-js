@@ -4,19 +4,15 @@ import {
   assertMaxLength,
   assertNotEmptyIfPresent,
   assertRequired,
-  debugWarn,
   declareUpdateOptions,
   extractMaxLength,
-  getCacheEpoch,
-  TtlValue,
-  ValidationRuleSet,
+  ValidationRuleLoader,
 } from '../utils.js';
 
 /** Charset sent by `languages.create()` when none is given. */
 const DEFAULT_CHARSET = 'UTF-8';
 /** Codes go into the request path, so only these characters are accepted. */
 const LANGUAGE_CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
-const RULES_PATH = '/validationrule/language';
 
 /** A language configured on the instance. */
 export interface LanguageData {
@@ -86,38 +82,29 @@ function languagePath(code: string): string {
   return `/language/${code}`;
 }
 
+/** Whether two language codes match. Terminalfour matches codes without case. */
+function isSameCode(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
 /**
- * Reads and caches the length limits from `GET /validationrule/language` (5-minute TTL, cleared by
- * `clearCache()`). A failed read skips validation with a `debugWarn`, because the server enforces
- * the same limits.
+ * Checks language values against the length limits from `GET /validationrule/language`, read
+ * through a {@link ValidationRuleLoader} (cached, skipped when the rules can't be read).
  *
  * @internal
  */
 export class LanguageValidationRules {
-  private readonly cache = new TtlValue<ValidationRuleSet>();
+  private readonly loader: ValidationRuleLoader;
 
-  constructor(private readonly httpClient: HttpClient) {}
+  constructor(httpClient: HttpClient) {
+    this.loader = new ValidationRuleLoader(httpClient, 'language');
+  }
 
   /** Throws when a value is longer than the instance allows. */
   async assertLengths(language: LanguageData): Promise<void> {
-    const rules = await this.rules();
+    const rules = await this.loader.load();
     for (const field of Object.keys(LENGTH_LABELS) as Array<keyof LanguageData>) {
       assertMaxLength(language[field], extractMaxLength(rules, field), LENGTH_LABELS[field]);
-    }
-  }
-
-  private async rules(): Promise<ValidationRuleSet> {
-    const cached = this.cache.get();
-    if (cached) return cached;
-    const requestEpoch = getCacheEpoch();
-    try {
-      const rules = await this.httpClient.request<ValidationRuleSet>({ method: 'GET', path: RULES_PATH });
-      const value = rules && typeof rules === 'object' ? rules : {};
-      this.cache.set(value, requestEpoch);
-      return value;
-    } catch (error) {
-      debugWarn(`Failed to fetch validation rules from ${RULES_PATH}; skipping length validation`, error);
-      return {};
     }
   }
 }
@@ -173,7 +160,8 @@ export class Language implements LanguageData {
 
 /**
  * The instance's languages (`t4.languages`): list, read, create, update and delete. Language
- * codes are trimmed and may contain only letters, digits, `-` and `_`.
+ * codes are trimmed and may contain only letters, digits, `-` and `_`. Every method matches codes
+ * without case, as Terminalfour does, and a returned `Language` carries the code as stored.
  */
 export class LanguageResource {
   private readonly rules: LanguageValidationRules;
@@ -188,10 +176,18 @@ export class LanguageResource {
     return raw.map(toLanguageData);
   }
 
-  /** Reads one language by code. Returns a mutable `Language`. */
+  /**
+   * Reads one language by code, matched without case. Returns a mutable `Language` with the code as
+   * stored. The code is read from the list, because reading one language echoes the code as given.
+   */
   async get(code: string): Promise<Language> {
-    const raw = await this.httpClient.request<RawLanguage>({ method: 'GET', path: languagePath(normaliseLanguageCode(code)) });
-    return new Language(raw, this.httpClient, this.rules);
+    const requested = normaliseLanguageCode(code);
+    const [raw, languages] = await Promise.all([
+      this.httpClient.request<RawLanguage>({ method: 'GET', path: languagePath(requested) }),
+      this.list(),
+    ]);
+    const stored = languages.find((language) => isSameCode(language.code, requested));
+    return new Language({ ...raw, code: stored?.code ?? raw.code }, this.httpClient, this.rules);
   }
 
   /**
@@ -219,7 +215,10 @@ export class LanguageResource {
     return new Language(created ?? language, this.httpClient, this.rules);
   }
 
-  /** Updates a language's name, charset or disclaimer (immutable pattern). Returns the saved `Language`. */
+  /**
+   * Updates a language's name, charset or disclaimer (immutable pattern). The code is matched
+   * without case and the language is saved under its stored code. Returns the saved `Language`.
+   */
   async update(code: string, data: UpdateLanguageData): Promise<Language> {
     assertKnownKeys(data, LANGUAGE_UPDATE_OPTIONS, 'languages.update()');
     const language = await this.get(code);
@@ -231,9 +230,11 @@ export class LanguageResource {
   }
 
   /**
-   * Deletes a language. As in the Terminalfour UI, translated versions of content are removed
-   * from published pages on the next publish. They stay in Terminalfour but can't be edited
-   * until the language is added again.
+   * Deletes a language; the code is matched without case. As in the Terminalfour UI, translated
+   * versions of content are removed from published pages on the next publish. They stay in
+   * Terminalfour but can't be edited until the language is added again. The language is also
+   * removed from every channel that publishes it, and adding it back doesn't add it to those
+   * channels again.
    */
   async delete(code: string): Promise<void> {
     await this.httpClient.request<unknown>({ method: 'DELETE', path: languagePath(normaliseLanguageCode(code)) });
@@ -242,7 +243,7 @@ export class LanguageResource {
   /** Throws when the instance already has a language with this code. Codes are compared without case, as Terminalfour does. */
   private async assertCodeIsFree(code: string): Promise<void> {
     const existing = await this.list();
-    if (existing.some((language) => language.code.toLowerCase() === code.toLowerCase())) {
+    if (existing.some((language) => isSameCode(language.code, code))) {
       throw new Error(`Language "${code}" already exists`);
     }
   }
