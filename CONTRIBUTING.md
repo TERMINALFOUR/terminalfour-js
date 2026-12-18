@@ -10,17 +10,21 @@ service. Read the licence before you start.
 All contributions require a signed [CLA](./CLA.md).
 
 ## Getting Set Up
+Development needs Node.js 22.12 or later. The test suite and `npm run check:package` don't run on older versions, although the published SDK supports Node.js 18 and later.
 
 ```bash
 npm ci          # install dependencies
 npm run build   # compile ESM + CJS to dist/
+npm run check:package   # check the packed package (run after build)
 npm test        # run the vitest suite
 npm run lint    # run ESLint on src/, tests/ and eslint-rules/
 npm run test:coverage   # run the suite and check the coverage thresholds
 npm run typecheck:tests # type-check everything under tests/
 ```
 
-`npm run build`, `npm run test:coverage`, `npm run lint` and `npm run typecheck:tests` must all pass before you open a merge request. CI runs the same commands. Coverage thresholds live in `vitest.config.ts`; a change that lowers coverage below them fails, so add tests rather than lowering the numbers. The HTML report is written to `coverage/index.html`.
+`npm run build`, `npm run check:package`, `npm run test:coverage`, `npm run lint` and `npm run typecheck:tests` must all pass before you open a merge request. CI runs the same commands. Coverage thresholds live in `vitest.config.ts`; a change that lowers coverage below them fails, so add tests rather than lowering the numbers. The HTML report is written to `coverage/index.html`.
+
+`npm run check:package` checks what would be published rather than `src/`: `publint` checks `package.json` and the `exports` map, `attw` checks type resolution for each TypeScript module mode, and `scripts/smoke-test-package.mjs` installs the packed tarball in a temporary directory, loads it with `import` and `require()`, and type-checks a small consumer. It makes no network calls.
 
 Property-based tests (`tests/*.properties.test.ts`) use [fast-check](https://fast-check.dev/). CI runs them with a fixed seed and local runs use a random one, so a local run can find a case CI hasn't. A failure prints a `seed` and `path`; pass both to that test's `fc.assert(..., { seed, path })` to replay it.
 ## Reporting a Bug or Proposing a Change
