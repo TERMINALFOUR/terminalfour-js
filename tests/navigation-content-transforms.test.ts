@@ -366,13 +366,13 @@ describe('navigation content transforms', () => {
       expect(sent).toEqual(expected);
     });
 
-    it("keyword-search, with number-of-pieces sent as '' (known bug #126)", async () => {
+    it('keyword-search', async () => {
       const sent = await saveWithPropertiesRemoved(keywordSearch(), KEYWORD_CONTENT_TYPES);
       expect(sent).toEqual({
         'fetch-method': 'fetch-method-current', 'narrow-on-fulltext': 'no', 'template-list-get': '-1',
         'template-element-get': '', 'search-fetch-method': 'fetch-method-section', 'section': '0',
         'search-section': '0', 'template-element-for-search-section': '', 'level': '0', 'num-to-recurse': '0',
-        'template-list-search': '-1', 'template-element-search': '', 'number-of-pieces': '',
+        'template-list-search': '-1', 'template-element-search': '', 'number-of-pieces': '0',
         'order-by': 'order-name', 'order-by-date-element': 'no', 'order-by-date-element-name': '',
         'show-upcoming-content': 'no', 'show-hidden-sections': 'no', 'match-composite-keywords': 'no',
         'match-sub-items': 'no', 'cross-language-searching-enabled': 'no', 'cross-language-searching-languages': '',
