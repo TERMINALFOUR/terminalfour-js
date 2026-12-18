@@ -393,7 +393,7 @@ await t4.section(233).removeContentTypes([44]);
 
 `setContentTypes()` merges the supplied types with the existing configuration.
 
-`inherited: true` marks a content type the section gets from a parent section. Changes to the parent's content types carry through to it, and saving the section through the SDK doesn't change that. To stop a type following the parent, pass it to `setContentTypes()`: it becomes the section's own and stays when the parent removes it. `removeContentTypes()` throws for an inherited type and writes nothing; remove it from the section it is inherited from. Removing a type the section set itself, when a parent also passes it down, leaves it on the section as inherited.
+`inherited: true` marks a content type the section gets from a parent section. Changes to the parent's content types carry through to it, and saving the section through the SDK doesn't change that. To stop a type following the parent, pass it to `setContentTypes()`: it becomes the section's own and stays when the parent removes it. `removeContentTypes()` throws for an inherited type and writes nothing; remove it from the section it is inherited from. Removing a type the section set itself, when a parent also passes it down, leaves it on the section as inherited. IDs that aren't on the section are ignored; if none of them is, the section isn't saved.
 
 ## Publish
 

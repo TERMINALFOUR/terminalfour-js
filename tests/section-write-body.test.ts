@@ -12,6 +12,7 @@ const OWN_TYPE_ID = 363;
 const INHERITED_TYPE_ID = 44;
 const SECOND_INHERITED_TYPE_ID = 43;
 const NEW_TYPE_ID = 343;
+const TYPE_NOT_ON_SECTION_ID = 396;
 const BRANCH_SCOPE = 1;
 const SECTION_SCOPE = 0;
 const EDITOR_USER_ID = 30;
@@ -178,6 +179,14 @@ describe('removeContentTypes() with an inherited content type', () => {
     const { http, calls } = mockSectionApi();
     await new SectionRef(http, SECTION_ID, 'en').removeContentTypes([OWN_TYPE_ID]);
     expect(sentScopes(sectionWritesOf(calls)[0])).toEqual([]);
+  });
+});
+
+describe('removeContentTypes() with content types not on the section', () => {
+  it('writes nothing when none of them is on the section', async () => {
+    const { http, calls } = mockSectionApi();
+    await new SectionRef(http, SECTION_ID, 'en').removeContentTypes([TYPE_NOT_ON_SECTION_ID]);
+    expect(sectionWritesOf(calls)).toHaveLength(0);
   });
 });
 

@@ -929,7 +929,7 @@ export class SectionRef {
    * Removes content types set on this section, by ID. Throws before writing
    * when any of them is inherited from an ancestor, because it can only be
    * removed from the section it is inherited from. IDs not on the section are
-   * ignored.
+   * ignored, and when none of the IDs is on the section nothing is written.
    */
   async removeContentTypes(ids: number[], options?: LanguageOption): Promise<void> {
     if (!ids.length) {
@@ -950,10 +950,13 @@ export class SectionRef {
     assertNoInheritedContentTypes(this.sectionId, scopes, ids);
 
     const removeSet = new Set(ids);
+    const remaining = scopes.filter((s) => !removeSet.has(s.id));
+    if (remaining.length === scopes.length) return;
+
     await this.httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.sectionId}/${language}`,
-      body: toSectionWriteBody(section, { contentTypeScopes: scopes.filter((s) => !removeSet.has(s.id)) }),
+      body: toSectionWriteBody(section, { contentTypeScopes: remaining }),
     });
   }
 
