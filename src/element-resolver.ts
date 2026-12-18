@@ -152,6 +152,44 @@ function isMediaElementUpload(value: unknown): value is MediaElementUpload {
 }
 
 /**
+ * Checks if a value is a valid KeywordSelectorInput: an object whose `or` is
+ * an array of strings or `{ and: [string, ...] }` groups. Empty `or` lists and
+ * empty-string items are valid, empty `and` groups are not.
+ */
+function isKeywordSelectorInput(value: unknown): value is KeywordSelectorInput {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+
+  const or = (value as { or?: unknown }).or;
+  if (!Array.isArray(or)) {
+    return false;
+  }
+
+  for (const item of or) {
+    if (typeof item === 'string') {
+      continue;
+    }
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      return false;
+    }
+
+    const and = (item as { and?: unknown }).and;
+    if (!Array.isArray(and) || and.length === 0) {
+      return false;
+    }
+
+    for (const andItem of and) {
+      if (typeof andItem !== 'string') {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+/**
  * Resolves developer-friendly field values to T4 API element format.
  * Handles list lookups, date conversion, repeater building, etc.
  */
@@ -244,7 +282,7 @@ export class ElementResolver {
         return this.resolveGroupSelect(value);
 
       case 'Keyword Selector':
-        return this.resolveKeywordSelector(value, element.listId, language);
+        return this.resolveKeywordSelector(value, element.listId, language, element.alias || element.name);
 
       case 'Repeater':
         return value;
@@ -596,23 +634,30 @@ export class ElementResolver {
    * Keyword Selector — OR items comma-separated, AND groups with &&.
    * A plain string passes through unchanged, as it is either already formatted
    * or simple free text. Items not found in the list are sent as free text.
+   * Any other shape than a string or `{ or: [...] }` of strings and
+   * `{ and: [string, ...] }` groups throws before any list lookup.
    */
   private async resolveKeywordSelector(
     value: unknown,
     listId: number,
     language: string,
+    elementName: string,
   ): Promise<string> {
     if (typeof value === 'string') return value;
 
-    const input = value as KeywordSelectorInput;
-    if (!input?.or) return String(value);
+    if (!isKeywordSelectorInput(value)) {
+      throw new Error(
+        `Invalid Keyword Selector value for field "${elementName}". ` +
+          'Expected a string or { or: [...] }, where each item is a string or { and: [string, ...] }',
+      );
+    }
 
     const parts: string[] = [];
 
-    for (const item of input.or) {
+    for (const item of value.or) {
       if (typeof item === 'string') {
         parts.push(await this.resolveItemName(item, listId, language, undefined, true));
-      } else if (item && typeof item === 'object' && 'and' in item) {
+      } else {
         const andParts: string[] = [];
         for (const andItem of item.and) {
           andParts.push(await this.resolveItemName(andItem, listId, language, undefined, true));
