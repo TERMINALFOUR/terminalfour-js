@@ -19,11 +19,13 @@ describe('ContentTypeResource', () => {
 
   const LIST_PATH = '/contenttype?excludeElements=true';
   const SUMMARY_ONLY_MEMBERS = ['fields', 'save', 'addField', 'removeField', 'layouts', 'minUserLevel', 'workflow', 'sharedGroups', 'primaryGroup', 'directEdit'];
+
   const listedContentType = {
     id: 1, name: 'Article', alias: 'Article Alias', description: 'A news article',
     workflow: 7, sharedGroups: [{ id: 4 }, { id: 5 }],
     contentTypeElements: [{ name: 'Title', type: 1 }],
   };
+
   function mockListResponse(response: unknown[]) {
     (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
       if (opts.path === LIST_PATH) return response;
@@ -458,12 +460,15 @@ describe('ContentTypeResource', () => {
   });
 
   const LAYOUT_SYNTAX_TYPES = [{ id: 3, name: 'HTML/XML' }, { id: 4, name: 'JSON' }];
+
   const LAYOUT_PROCESSORS = [
     { id: 15, name: 'T4 Tag Content' },
     { id: 16, name: 'Handlebars Content' },
     { id: 17, name: 'Programmable Layout Content' },
   ];
+
   const LAYOUT_EXTENSIONS = [{ extension: 'html' }, { extension: 'json' }];
+
   const fullLayoutResponse = {
     id: 100, name: 'text/html', lastModified: 1776111621000,
     contentTypeID: 2, status: 0, channels: [], sectionIDs: [7897],
@@ -981,6 +986,7 @@ describe('ContentTypeResource', () => {
 
   describe('contentTypes.update() updateFields editor, useAsFilename and repeat limits', () => {
     const baseElement = { contentTypeID: 343, description: '', maxSize: 80, compulsory: false, listId: 0, shown: true, conditionalShown: true, binary: false };
+
     const ctWithTypedFields = () => ({
       ...fullContentType,
       contentTypeElements: [
@@ -991,7 +997,9 @@ describe('ContentTypeResource', () => {
           contentTypeElementConfiguration: { contentTypeId: 67, layout: 'text/html', minRepeats: 2, maxRepeats: 50 } },
       ],
     });
+
     const requestedMethods = () => (http.request as ReturnType<typeof vi.fn>).mock.calls.map((c: unknown[]) => (c[0] as { method: string }).method);
+
     const putBodyOf = () => {
       const putCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find((c: unknown[]) => (c[0] as { method: string }).method === 'PUT');
       return (putCall![0] as { body: unknown }).body;
@@ -1014,6 +1022,7 @@ describe('ContentTypeResource', () => {
       await ct.save({ wait: false });
       return putBodyOf();
     };
+
     const putBodyAfterUpdate = async (change: Record<string, unknown>) => {
       (http.request as ReturnType<typeof vi.fn>).mockClear();
       await resource.update(343, { updateFields: [change as never] }, { wait: false });
@@ -2501,8 +2510,10 @@ describe('ContentTypeResource length validation', () => {
     name: [{ msgTemplate: 'notBlank', required: true }, { msgTemplate: 'maxLength', maxLength: 100 }],
     description: [{ msgTemplate: 'maxLength', maxLength: 200, required: false }],
   };
+
   const EMOJI_COUNT_EXCEEDING_LIMIT = 51;
   const UTF16_UNITS_PER_EMOJI = 2;
+
   const TEMPLATE_ELEMENT_RULES = {
     name: [{ msgTemplate: 'maxLength', maxLength: 50, required: false }],
     description: [{ msgTemplate: 'maxLength', maxLength: 200, required: false }],
@@ -2534,6 +2545,7 @@ describe('ContentTypeResource length validation', () => {
     (http.request as ReturnType<typeof vi.fn>).mock.calls.some(
       (c: unknown[]) => (c[0] as { method: string; path: string }).method === 'POST' && (c[0] as { path: string }).path === '/contenttype',
     );
+
   const sentPut = () =>
     (http.request as ReturnType<typeof vi.fn>).mock.calls.some(
       (c: unknown[]) => (c[0] as { method: string }).method === 'PUT',
@@ -2730,10 +2742,12 @@ describe('ValidationRules', () => {
     name: [{ msgTemplate: 'maxLength', maxLength: 100 }],
     description: [{ msgTemplate: 'maxLength', maxLength: 200 }],
   };
+
   const TEMPLATE_ELEMENT_RULES = {
     name: [{ msgTemplate: 'maxLength', maxLength: 50 }],
     description: [{ msgTemplate: 'maxLength', maxLength: 200 }],
   };
+
   const ELEMENT_NAME_LIMIT = 50;
   const ELEMENT_DESCRIPTION_LIMIT = 200;
   const CONTENT_TYPE_NAME_LIMIT = 100;
@@ -2885,10 +2899,12 @@ describe('ValidationRules', () => {
     const RESPONSE_DELAY_MS = 20;
     const CONTENT_TYPE_PATH = '/validationrule/contenttype';
     const TEMPLATE_ELEMENT_PATH = '/validationrule/templateElement';
+
     const CONTENT_TYPE_RULES_V2 = {
       name: [{ msgTemplate: 'maxLength', maxLength: 150 }],
       description: [{ msgTemplate: 'maxLength', maxLength: 200 }],
     };
+
     const TEMPLATE_ELEMENT_RULES_V2 = {
       name: [{ msgTemplate: 'maxLength', maxLength: 75 }],
       description: [{ msgTemplate: 'maxLength', maxLength: 200 }],
@@ -3241,6 +3257,7 @@ describe('Repeater layout validation', () => {
   const LAYOUT_LIST_FAILURE = new Error('layout list unavailable');
   const LAYOUT_LIST_PATH_PATTERN = /^\/layout\/contenttype\/(\d+)\/en$/;
   const NAME_LOOKUP_PATH = '/contenttype?excludeElements=true';
+
   const HOST_CONTENT_TYPE = {
     id: HOST_TYPE_ID, name: 'Host', alias: 'Host', description: '',
     minAuthLevel: 2, workflow: 0, enableDirectEdit: true, sharedGroups: [],
@@ -3286,15 +3303,18 @@ describe('Repeater layout validation', () => {
 
   const recordedRequests = (): RecordedRequest[] =>
     (http.request as ReturnType<typeof vi.fn>).mock.calls.map((call: unknown[]) => call[0] as RecordedRequest);
+
   const layoutLookups = () => recordedRequests().filter((r) => LAYOUT_LIST_PATH_PATTERN.test(r.path));
   const writeRequests = () => recordedRequests().filter((r) => r.method === 'PUT' || r.method === 'POST');
   const nameLookups = () => recordedRequests().filter((r) => r.path === NAME_LOOKUP_PATH);
 
   const repeaterWithoutLayout = { contentTypeId: ITEM_TYPE_ID } as never;
+
   const repeaterWithLayout = (layout: string, contentTypeId = ITEM_TYPE_ID) =>
     ({ contentTypeId, layout, minRepeats: 0, maxRepeats: 5 }) as never;
 
   type EntryPoint = [label: string, fieldKind: string, attempt: (repeater: never) => Promise<unknown>];
+
   const entryPoints: EntryPoint[] = [
     ['ContentType.addField()', 'Field', async (repeater) => {
       const contentType = await resource.get(HOST_TYPE_ID);
@@ -3470,6 +3490,7 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
   const callsTo = (method: string, path: string) => recordedCalls().filter((c) => c.method === method && c.path === path);
   const sentBody = (method: string, path: string) => callsTo(method, path)[0].body as Record<string, unknown>;
   const sentElements = (method: string, path: string) => sentBody(method, path).contentTypeElements as Array<Record<string, unknown>>;
+
   const rejectingWith = (message: string) => () => {
     throw new Error(message);
   };

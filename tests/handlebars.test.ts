@@ -718,6 +718,7 @@ describe('Handlebars', () => {
 
   describe('config id caches', () => {
     const RESPONSE_DELAY_MS = 20;
+
     const KINDS = [
       {
         kind: 'helpers' as const,

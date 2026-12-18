@@ -819,6 +819,7 @@ describe('MediaResource', () => {
 
   describe('MediaItem.save() refresh', () => {
     const REPLACED_CSS_TEXT = 'body { color: blue; }\r\n';
+
     const STORED_BINARY_AFTER_SAVE = {
       ...rawMediaResponse,
       version: '2.0',
@@ -827,6 +828,7 @@ describe('MediaResource', () => {
       mediaURL: 'https://example.com/download/10928?v=2',
       thumbnailURL: 'https://example.com/thumbnail/10928?v=2',
     };
+
     const STORED_CSS_AFTER_SAVE = {
       ...rawCssMedia,
       version: '11.0',

@@ -112,12 +112,15 @@ describe('ContentType conditionals', () => {
 
     describe('groups that share a name', () => {
       const SHARED_NAME = 'Editors';
+
       const TWO_GROUPS_SAME_NAME = {
         groupAllowed: [31, 32].map((id) => ({ id, name: SHARED_NAME, membersCount: 1, enabled: true, ldap: false, children: [], groupChildren: [] })),
       };
+
       const groupRule = (id: number, groupId: string): RawConditional => ({
         ...STORED_CONDITIONAL, id, conditionType: 'USER', conditionRule: 'IN_GROUP', conditionValue: groupId, conditionElement: undefined,
       });
+
       function mockSharedGroups() {
         request.mockImplementation(async (options: { method: string; path: string }) => {
           if (options.path === '/type/') return ELEMENT_TYPES;
@@ -158,6 +161,7 @@ describe('ContentType conditionals', () => {
       const LANGUAGE = 'fr';
       const ENCODED_LIST = { id: 10, name: 'Sizes', items: [{ id: 100, name: 'Tom &amp; Jerry' }, { id: 101, name: 'Large' }] };
       const listConditional = { ...STORED_CONDITIONAL, conditionElement: 4, conditionValue: '100' };
+
       function mockFrenchList() {
         request.mockImplementation(async (options: { method: string; path: string }) => {
           if (options.path === '/type/') return ELEMENT_TYPES;
@@ -545,10 +549,12 @@ describe('ContentType conditionals', () => {
 
     describe('removing a renamed target', () => {
       const THREE_TARGETS: RawConditional = { ...STORED_CONDITIONAL, elements: [{ id: 9, elementId: 3 }, { id: 10, elementId: 4 }, { id: 11, elementId: 5 }] };
+
       const withExtra = () => rawContentType({
         conditionals: [THREE_TARGETS],
         contentTypeElements: [...stored.contentTypeElements, rawElement(5, 'Extra')],
       });
+
       async function renameNotesAndRemoveIt() {
         mockInstance(withExtra());
         const contentType = await resource.get(CONTENT_TYPE_ID);

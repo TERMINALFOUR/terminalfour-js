@@ -218,6 +218,7 @@ describe('SectionItem', () => {
   describe('save() length validation', () => {
     const storedLongName = 'x'.repeat(60);
     const rulesPath = '/validationrule/section';
+
     const rules = {
       name: [{ msgTemplate: 'maxLength', maxLength: 50 }],
       'file-name': [{ msgTemplate: 'maxLength', maxLength: 50 }],

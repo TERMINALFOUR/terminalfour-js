@@ -335,6 +335,7 @@ describe('ListResource', () => {
 
   describe('update() with items', () => {
     const LIST_ID = 71;
+
     const rawList = () => ({
       id: LIST_ID, name: 'Sizes', description: '', language: 'en',
       items: [
@@ -343,6 +344,7 @@ describe('ListResource', () => {
         { id: 3, name: 'Obsolete', value: 'o', sequence: 3, listId: LIST_ID, sublist: 0, isSelected: false },
       ],
     });
+
     const requestMock = () => http.request as ReturnType<typeof vi.fn>;
     const putCalls = () => requestMock().mock.calls.filter(([opts]) => opts.method === 'PUT');
     const putBody = () => putCalls()[0][0].body;

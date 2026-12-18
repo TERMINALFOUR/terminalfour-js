@@ -392,12 +392,14 @@ describe('PageLayoutResource instance lookups', () => {
    * so a passing test proves the value came from the instance lookup.
    */
   const DEFAULT_SYNTAX = [{ id: 7, name: 'HTML/XML' }, { id: 8, name: 'Javascript' }];
+
   /** Processor IDs that differ from any hardcoded default, for the same reason as `DEFAULT_SYNTAX`. */
   const DEFAULT_PROCESSORS = [
     { id: 21, name: 'T4 Tag Page' },
     { id: 42, name: 'Handlebars Page' },
     { id: 63, name: 'Programmable Layout Page' },
   ];
+
   const DEFAULT_LAYOUT = {
     id: 5, name: 'Homepage', description: '', headerCode: '', footerCode: '',
     stylesheetCode: '', fileExtension: '', syntaxType: 7, layoutProcessor: 21,
@@ -431,6 +433,7 @@ describe('PageLayoutResource instance lookups', () => {
 
   const find = (method: string, path?: string) =>
     calls.find((c) => c.method === method && (path === undefined || c.path === path));
+
   const countPath = (path: string) => calls.filter((c) => c.path === path).length;
 
   beforeEach(() => {

@@ -558,6 +558,7 @@ describe('NavigationResource validation and lookups', () => {
   describe('keyword-search', () => {
     const SEARCH_SECTION = 7805;
     const searchSectionRoute = { [`/hierarchy/${SEARCH_SECTION}/en`]: { id: SEARCH_SECTION } };
+
     const elementRoutes = {
       ...searchSectionRoute,
       '/contenttype/343': { contentTypeElements: CONTENT_TYPE_ELEMENTS },
@@ -775,6 +776,7 @@ describe('NavigationResource validation and lookups', () => {
   describe('pagination', () => {
     const CONTENT_TYPE_ID = 67;
     const SECTION = 233;
+
     const paginationRoutes = {
       [`/contenttype/${CONTENT_TYPE_ID}`]: { id: CONTENT_TYPE_ID },
       [`/hierarchy/${SECTION}/en`]: { id: SECTION },

@@ -164,10 +164,13 @@ describe('T4Client', () => {
       canPublishNow: true,
       canSaveAndApprove: true,
     };
+
     const rawContentType = { id: CONTENT_TYPE_ID, contentTypeElements: contentTemplate.contentType.contentTypeElements };
+
     const mediaTypes = [
       { id: 1, name: 'Image', permittedExtensions: 'gif,jpg,jpeg', permittedExtensionsFormatted: ['gif', 'jpg', 'jpeg'], binary: true },
     ];
+
     const rawMedia = {
       id: NEW_MEDIA_ID,
       name: 'Cat',
@@ -182,6 +185,7 @@ describe('T4Client', () => {
       elements: { 'Name#1:1': 'Cat', 'Description#2:1': 'A cat', 'MediaType#3:13': 1, 'Media#4:4': { preferredFilename: 'cat.jpg' } },
       contentType: { contentTypeElements: [] },
     };
+
     const createdContent = {
       id: 999,
       contentTypeID: CONTENT_TYPE_ID,

@@ -166,6 +166,7 @@ describe('ContentItem', () => {
 
   describe('dates', () => {
     const PUBLISH_TIMESTAMP = Date.parse('2026-12-01T00:00:00Z');
+
     const savedBody = () => {
       const saveCall = (http.request as RequestMock).mock.calls.find(
         ([opts]) => opts.method === 'POST' && opts.path.includes('/content/'),
@@ -1240,6 +1241,7 @@ describe('ContentItem – additional coverage', () => {
         owner: { id: 0, type: 'USER' },
         channels: [],
       };
+
       const elems: TemplateElement[] = [{ id: 19, name: 'Groups', alias: 'Group Select', type: 17, sequence: 1, listId: 0 }];
 
       beforeEach(() => {
@@ -1300,6 +1302,7 @@ describe('ContentItem – additional coverage', () => {
         },
       },
     ];
+
     const clearableDTO: ContentDTO = {
       id: 300,
       contentTypeID: 78,
@@ -1317,6 +1320,7 @@ describe('ContentItem – additional coverage', () => {
       owner: { id: 0, type: 'USER' },
       channels: [1],
     };
+
     const savedBody = () => {
       const saveCall = (http.request as RequestMock).mock.calls.find(
         ([opts]) => opts.method === 'POST' && opts.path.includes('/content/'),
@@ -1743,14 +1747,18 @@ describe('ContentItem – additional coverage', () => {
     const SOURCE_SECTION = 10;
     const OTHER_SECTION = 500;
     const SOURCE_NAME = 'Test Content Item';
+
     const sourceDto: ContentDTO = {
       id: 100, contentTypeID: 44, name: SOURCE_NAME, language: 'en',
       status: 0, elements: {}, version: '1.0', owner: { id: 0, type: 'USER' }, channels: [],
     };
+
     type Entry = { id: number; name: string };
+
     const asChildren = (entries: Entry[]) => ({
       children: entries.map((entry) => ({ content: entry })),
     });
+
     const copyDto = (entry: Entry): ContentDTO => ({ ...sourceDto, id: entry.id, name: entry.name });
     const SOURCE_CONTENT_TYPE = 44;
     const UNRELATED_ITEM_ID = 999;
@@ -2222,9 +2230,11 @@ describe('ContentItem – reading and saving edge cases', () => {
   const SAVE_PATH = `POST /content/${SECTION_ID}/${CONTENT_ID}/en`;
   const cascadingOuter = { id: 75, items: [{ id: 311, name: 'Soccer', value: 'soccer', listId: 75, sublist: 74 }] };
   const cascadingInner = { id: 74, items: [{ id: 309, name: 'Liverpool', value: 'liverpool', listId: 74, sublist: 0 }] };
+
   const groupTree = [
     { id: 31, name: 'CSV Redirects', groupChildren: [{ id: 41, name: 'Other Sub Group', groupChildren: [] }] },
   ];
+
   let http: HttpClient;
   let resolver: ElementResolver;
   let typeRegistry: TypeRegistry;
@@ -2327,6 +2337,7 @@ describe('ContentItem – reading and saving edge cases', () => {
   describe('group select values', () => {
     const DELAYED_RESPONSE_MS = 40;
     const QUICK_RESPONSE_MS = 5;
+
     const renamedGroupTree = [
       { id: 31, name: 'CSV Redirects', groupChildren: [{ id: 41, name: 'Renamed Group', groupChildren: [] }] },
     ];

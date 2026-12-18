@@ -347,10 +347,12 @@ describe('UserResource custom fields', () => {
   const USER_ID = 73;
   const CONTENT_TYPE_ID = 5;
   const NO_CUSTOM_FIELDS_ERROR = 'No user custom fields are configured on this Terminalfour instance';
+
   const baseUser = {
     id: USER_ID, username: 'j.smith', firstName: 'Jane', lastName: 'Smith',
     emailAddress: 'jane@example.com', userLevel: 2, defaultLanguage: 'en', enabled: true, groupUser: [],
   };
+
   const userWithCustomFields = {
     ...baseUser,
     userExtensibleObjectDto: {
@@ -358,16 +360,19 @@ describe('UserResource custom fields', () => {
       elements: { 'Name#1:1': 'Jane', 'Department#2:1': 'Support', 'Location#3:1': 'Dublin' },
     },
   };
+
   const userWithOnlyName = {
     ...baseUser,
     userExtensibleObjectDto: { contentTypeID: CONTENT_TYPE_ID, elements: { 'Name#1:1': 'Jane' } },
   };
+
   const template = {
     contentTypeElements: [
       { name: 'Department', alias: 'Department' },
       { name: 'Location', alias: 'Office' },
     ],
   };
+
   let http: HttpClient;
   let resource: UserResource;
   let request: ReturnType<typeof vi.fn>;
@@ -474,13 +479,16 @@ describe('UserResource field mapping and validation', () => {
   const USER_ID = 30;
   const UNKNOWN_AUTH_LEVEL = 7;
   const VALID_LEVELS = 'admin, power-user, moderator, contributor, visitor';
+
   const rawUser = {
     id: USER_ID, username: 'j.smith', firstName: 'Jane', lastName: 'Smith',
     emailAddress: 'jane@example.com', userLevel: 2, defaultLanguage: 'en', enabled: true, groupUser: [],
   };
+
   const validCreateData = {
     username: 'new.user', firstName: 'New', lastName: 'User', emailAddress: 'new@b.com', password: 'pass123',
   };
+
   let request: ReturnType<typeof vi.fn>;
   let resource: UserResource;
 
@@ -620,6 +628,7 @@ describe('UserResource field mapping and validation', () => {
 
   describe('custom field template', () => {
     const CONTENT_TYPE_ID = 5;
+
     const userWithElements = (elements: Record<string, unknown>) => ({
       ...rawUser,
       userExtensibleObjectDto: { contentTypeID: CONTENT_TYPE_ID, elements },
