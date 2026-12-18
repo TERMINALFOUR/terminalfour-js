@@ -61,11 +61,7 @@ export interface UserData {
   userLevel: string;
   enabled: boolean;
   accountLocked: boolean;
-  /**
-   * When the user last logged in, or `null` if they have never logged in.
-   * Needs Terminalfour 8.4.5 or later. Earlier versions don't report it, so it is
-   * `null` for every user there and doesn't mean the user has never logged in.
-   */
+  /** When the user last logged in. `null` if they have never logged in or the Terminalfour version doesn't report it. */
   lastLogin: Date | null;
 }
 
@@ -205,11 +201,7 @@ export class User {
   readonly groups: UserGroup[];
   /** Authentication methods configured for this user. */
   authMethods: AuthMethods;
-  /**
-   * When the user last logged in, or `null` if they have never logged in.
-   * Needs Terminalfour 8.4.5 or later. Earlier versions don't report it, so it is
-   * `null` for every user there and doesn't mean the user has never logged in.
-   */
+  /** When the user last logged in. `null` if they have never logged in or the Terminalfour version doesn't report it. */
   readonly lastLogin: Date | null;
   /**
    * Custom fields from the user extensible object. `null` when the instance has no user custom fields
