@@ -1896,6 +1896,18 @@ describe('ContentItem – additional coverage', () => {
       await expect((await sourceItem()).duplicate()).rejects.toThrow(/metadata or access control content of section 10/);
       expect(requestsWithMethod('COPY')).toHaveLength(0);
     });
+    it('raises a failed instance metadata type read before COPY when the section has no metadata type', async () => {
+      const configFailure = new Error('config unavailable');
+      mockSection(SOURCE_SECTION, [], []);
+      const answerRoutedRequest = (http.request as RequestMock).getMockImplementation()!;
+      (http.request as RequestMock).mockImplementation(async (opts: RecordedCall) => {
+        if (opts.path === '/config/hierarchy.metaDataContentType') throw configFailure;
+        return answerRoutedRequest(opts);
+      });
+      const error = await rejectionOf((await sourceItem()).duplicate());
+      expect(error.cause).toBe(configFailure);
+      expect(requestsWithMethod('COPY')).toHaveLength(0);
+    });
     it('copies an item whose content type differs from the section metadata and access control types', async () => {
       const copy = { id: 700, name: SOURCE_NAME };
       sectionOwnedContent = {

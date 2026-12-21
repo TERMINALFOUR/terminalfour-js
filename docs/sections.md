@@ -35,6 +35,7 @@ const section = await t4.section(233).get();
 | `mirrorOf` | `number \| null` | no | Source section ID when this section is a mirror; `null` otherwise |
 | `mirrorOfPath` | `string \| null` | no | Breadcrumb of the mirror source; `null` when not a mirror |
 | `customFields` | `Record<string, unknown> \| null` | yes | Resolved metadata content fields, or `null` |
+| `metaDataTypeId` | `number \| null` | no | ID of the content type `customFields` come from; `null` when the instance has no section metadata content type, or when it couldn't be read |
 
 ### Direct update
 
@@ -69,11 +70,29 @@ section.filename = 'new-file';
 section.archive = true;
 await section.save();
 ```
-`customFields` is `null` only when the instance has no section metadata content type configured at all. When a metadata type exists, `customFields` is an object (empty if no fields are set).
+`customFields` is `null` when the instance has no section metadata content type configured, or when the section has no metadata content yet. Otherwise it is an object (empty if no fields are set). Assigning `customFields` on a section with no metadata content yet creates that content on `save()`.
 
-The SDK will throw when no metadata content type is configured on the instance and you attempt add customFields.
+Saving `customFields` throws `Cannot save customFields: no Section Meta Data content type is configured on this T4 instance` when the instance has no metadata content type. The SDK checks this before it saves anything, so the section is left unchanged.
 
-The section and its custom fields are written in two steps: the section is saved first, then the custom fields. If the custom fields step fails (for example `Cannot save customFields: no Section Meta Data content type is configured on this T4 instance`), the section changes have already been saved and are not rolled back. This applies to both `update()` and `save()`.
+The section and its custom fields are written in two steps: the section is saved first, then the custom fields. If writing the custom fields fails (for example a field value is invalid), the section changes have already been saved and are not rolled back. This applies to both `update()` and `save()`.
+
+### Custom field types
+
+`metaDataTypeId` is the content type that holds the section's custom fields. Read it with `contentTypes.get()` to find out what kind of element each field is, for example to pick the right form control:
+
+```typescript
+const section = await t4.section(233).get();
+if (section.metaDataTypeId !== null) {
+  const metaDataType = await t4.contentTypes.get(section.metaDataTypeId);
+  for (const [name, field] of Object.entries(metaDataType.fields)) {
+    console.log(name, field.type); // e.g. 'Title' 'Plain Text', 'Banner' 'Media'
+  }
+}
+```
+
+The content type also has a `Name` field. `customFields` leaves it out because it holds the section name.
+
+`metaDataTypeId` is set on sections returned by `get()`, `update()`, `addSection()` and `duplicate()`. When a section has no metadata content type of its own, it falls back to the instance's section metadata content type, which is the type `save()` writes `customFields` with. If the SDK can't read the instance's section metadata content type, `get()` and `update()` still return the section, with `metaDataTypeId` set to `null`. `addSection()`, `duplicate()`, and `save()` or `update()` with changed `customFields` throw `Could not read the Section Meta Data content type from the instance configuration` before they change anything, with the original error as `cause`. Set `T4_DEBUG=1` to log the failure behind a `null`.
 
 `save()` writes only the custom fields you changed. Changing a list in place (`section.customFields.Tags.push('Events')`) counts as a change, as does assigning a new value.
 
@@ -112,7 +131,7 @@ const child = await t4.section(233).addSection({
 
 The new section inherits channels, page layouts, access control, and metadata types from its parent.
 
-When the instance has a section metadata content type configured, `addSection()` always creates a metadata content instance for the new section, whether or not you pass `customFields`.
+When the instance has a section metadata content type configured, `addSection()` always creates a metadata content instance for the new section, whether or not you pass `customFields`. When you pass `customFields` and no metadata content type is configured, it throws before the section is created.
 
 ### Delete, purge, or move
 

@@ -10,6 +10,7 @@ import { resolveLanguage, mapSectionTreeNode, ApiSectionTreeNode, flattenGroups,
 import { ContentResource } from './resources/content-resource.js';
 import { toSectionWriteBody, ownContentTypeScopes, SectionContentTypeScope } from './section-write-body.js';
 import { SectionItem } from './models/section-item.js';
+import { resolveMetaDataTypeId, resolveMetaDataTypeIdForRead } from './section-meta-data-type.js';
 import { SubsectionList } from './models/subsection-list.js';
 import { MediaCreateFn } from './element-resolver.js';
 import { ContentCache } from './content-cache.js';
@@ -224,29 +225,6 @@ function stripNameField(fields: Record<string, unknown> | null): Record<string, 
 }
 
 /**
- * Resolves the Section Meta Data content type ID.
- *
- * Prefers the section's own `metaData.type`, but falls back to the instance-level
- * configuration (`GET /config/hierarchy.metaDataContentType`) when the section has
- * none. This covers sections created before a metadata content type existed, or
- * created via the API without one, while a metadata content type is now configured
- * on the instance. Returns `0` when no metadata content type is configured anywhere.
- */
-export async function resolveMetaDataTypeId(httpClient: HttpClient, sectionMetaDataType: number): Promise<number> {
-  if (sectionMetaDataType > 0) return sectionMetaDataType;
-
-  try {
-    const config = await httpClient.request<{ name: string; type: string; value: string }>({
-      method: 'GET',
-      path: '/config/hierarchy.metaDataContentType',
-    });
-    return parseInt(config.value, 10) || 0;
-  } catch {
-    return 0;
-  }
-}
-
-/**
  * A section reference scoped to a specific section ID.
  * Provides content operations, section metadata, hierarchy navigation,
  * child section creation, and deletion — all from a single entry point.
@@ -327,18 +305,25 @@ export class SectionRef {
   /** Returns a mutable section object. Modify properties and call save() to persist. */
   async get(options?: LanguageOption): Promise<SectionItem> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
-    return this.load(language, { readCustomFields: true });
+    return this.load(language, { readMetaData: true });
   }
 
   /**
-   * Loads the section as a mutable {@link SectionItem}. With
-   * `readCustomFields: false` the metadata content is not fetched and the item's
-   * `customFields` is `null`, which is what `update()` needs: it assigns only the
-   * custom fields it was given and `save()` writes just those. A failed read of
-   * the metadata content is ignored, because that content may not exist yet,
-   * and `customFields` is then `null`.
+   * Loads the section as a mutable {@link SectionItem}. With `readMetaData: true`
+   * the metadata content is read into `customFields` and `metaDataTypeId` is
+   * resolved, falling back to the instance configuration. A failed read of that
+   * configuration leaves `metaDataTypeId` `null` instead of rejecting, so the
+   * section stays readable; `save()` reads it again and raises the failure
+   * before it writes `customFields`. A failed read of the metadata content is
+   * ignored, because that content may not exist yet, and `customFields` is then
+   * `null`.
+   *
+   * With `readMetaData: false` neither is read: `customFields` is `null` and
+   * `metaDataTypeId` is only the section's own type. That is what `update()`
+   * needs: it assigns only the custom fields it was given, and `save()` writes
+   * just those and resolves their content type itself, before any write.
    */
-  private async load(language: string, loadOptions: { readCustomFields: boolean }): Promise<SectionItem> {
+  private async load(language: string, loadOptions: { readMetaData: boolean }): Promise<SectionItem> {
     const raw = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${this.sectionId}/${language}`,
@@ -346,7 +331,7 @@ export class SectionRef {
 
     let customFields: Record<string, unknown> | null = null;
     const meta = raw.metaData as { id?: number; type?: number; enabled?: boolean } | undefined;
-    if (loadOptions.readCustomFields && meta?.enabled && meta.id) {
+    if (loadOptions.readMetaData && meta?.enabled && meta.id) {
       try {
         const metaContent = new ContentResource(this.httpClient, this.sectionId, this.defaultLanguage, this.mediaCreateFn, this.cache);
         const item = await metaContent.get(meta.id, { language });
@@ -355,7 +340,8 @@ export class SectionRef {
       }
     }
 
-    return new SectionItem(raw, this.httpClient, language, customFields, this.mediaCreateFn);
+    const metaDataTypeId = loadOptions.readMetaData ? await resolveMetaDataTypeIdForRead(this.httpClient, meta?.type) : undefined;
+    return new SectionItem(raw, this.httpClient, language, customFields, this.mediaCreateFn, metaDataTypeId);
   }
 
   /** Returns the list of channels associated with this section. */
@@ -970,9 +956,11 @@ export class SectionRef {
    * section-create flow. Its Name element is set to the section name, and other
    * elements stay blank unless `customFields` are provided. The content type
    * comes from the parent's `metaData.type`, falling back to the instance-level
-   * configuration when the parent has none. The item is created through a
-   * `ContentResource` on the new section so list values, section links and file
-   * uploads get full element resolution.
+   * configuration when the parent has none. It is resolved before the section is
+   * created, so a failed configuration read, or `customFields` on an instance
+   * without a metadata content type, creates nothing. The item is created
+   * through a `ContentResource` on the new section so list values, section links
+   * and file uploads get full element resolution.
    */
   async addSection(data: Omit<AddSectionData, 'parentId'>, options?: LanguageOption): Promise<SectionItem> {
     assertRequired(data.name, 'Section name');
@@ -988,6 +976,11 @@ export class SectionRef {
 
     const accessControlType = parentSection.accessControl?.type ?? 0;
     const metaDataTypeId = parentSection.metaData?.type ?? 0;
+    const metaContentTypeId = await resolveMetaDataTypeId(this.httpClient, metaDataTypeId);
+    const hasCustomFields = data.customFields && Object.keys(data.customFields).length > 0;
+    if (metaContentTypeId === null && hasCustomFields) {
+      throw new Error('Cannot set customFields: no Section Meta Data content type is configured on this T4 instance');
+    }
 
     const channels = (parentSection.channels ?? []).map((ch) => ({
       id: ch.id,
@@ -1047,9 +1040,7 @@ export class SectionRef {
     const newSectionId = raw.id;
 
     let customFields: Record<string, unknown> | null = null;
-    const hasCustomFields = data.customFields && Object.keys(data.customFields).length > 0;
-    const metaContentTypeId = await resolveMetaDataTypeId(this.httpClient, metaDataTypeId);
-    if (metaContentTypeId) {
+    if (metaContentTypeId !== null) {
       const metadataContentResource = new ContentResource(this.httpClient, newSectionId, this.defaultLanguage, this.mediaCreateFn, this.cache);
 
       const metaItem = await metadataContentResource.create({
@@ -1059,15 +1050,13 @@ export class SectionRef {
         status: 'pending',
       });
       customFields = stripNameField(metaItem.fields ?? null);
-    } else if (hasCustomFields) {
-      throw new Error('Cannot set customFields: no Section Meta Data content type is configured on this T4 instance');
     }
 
     const childRaw = await this.httpClient.request<ApiSectionDTO>({
       method: 'GET',
       path: `/hierarchy/${newSectionId}/${language}`,
     });
-    return new SectionItem(childRaw, this.httpClient, language, customFields, this.mediaCreateFn);
+    return new SectionItem(childRaw, this.httpClient, language, customFields, this.mediaCreateFn, metaContentTypeId);
   }
 
   /**
@@ -1235,6 +1224,9 @@ export class SectionRef {
    * - The new branch root is fetched after parsing, which also validates the
    *   parsed ID: a bad parse fails with a 404 instead of returning a bogus
    *   `SectionItem`.
+   * - The metadata content type is resolved from the source before the copy,
+   *   so a failed configuration read stops the duplicate before it starts. The
+   *   copy's own `metaData.type` wins when it has one.
    *
    * @param destinationParentId The section the duplicated branch is placed under.
    * @param options Duplication settings — see {@link DuplicateOptions} (content
@@ -1261,6 +1253,7 @@ export class SectionRef {
     assertSectionNotMirrored(this.httpClient, this.sectionId, source, 'section', fetchedAtEpoch);
 
     await assertSectionNotMirroredCached(this.httpClient, destinationParentId, language, 'section');
+    const sourceMetaDataTypeId = await resolveMetaDataTypeId(this.httpClient, source.metaData?.type);
 
     const contentMap = { ignore: 'IGNORE', duplicate: 'DUPLICATE', mirror: 'MIRROR' } as const;
     const body: {
@@ -1294,7 +1287,9 @@ export class SectionRef {
       method: 'GET',
       path: `/hierarchy/${newSectionId}/${language}`,
     });
-    return new SectionItem(newRaw, this.httpClient, language, null, this.mediaCreateFn);
+    const copyMetaDataType = newRaw.metaData?.type ?? 0;
+    const metaDataTypeId = copyMetaDataType > 0 ? copyMetaDataType : sourceMetaDataTypeId;
+    return new SectionItem(newRaw, this.httpClient, language, null, this.mediaCreateFn, metaDataTypeId);
   }
 
   /**
@@ -1305,6 +1300,9 @@ export class SectionRef {
    * pattern accept the same options, apply the same validation and write the
    * same request. Options you leave out keep their stored values, and only the
    * `customFields` you pass are changed. Returns the freshly read SectionItem.
+   * When `customFields` are passed, their metadata content type is resolved
+   * before the write, so a failed read of the instance configuration leaves the
+   * section unchanged.
    */
   async update(
     data: UpdateSectionData,
@@ -1313,7 +1311,7 @@ export class SectionRef {
     assertKnownKeys(data, SECTION_UPDATE_OPTIONS, 'section.update()');
     assertNotEmptyIfPresent(data.name, 'Section name');
     const language = resolveLanguage(options?.language, this.defaultLanguage);
-    const section = await this.load(language, { readCustomFields: false });
+    const section = await this.load(language, { readMetaData: false });
     applySectionUpdate(section, data);
     await section.save();
     return this.get(options);

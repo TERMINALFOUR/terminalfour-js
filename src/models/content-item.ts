@@ -2,7 +2,7 @@ import { ContentDTO } from '../types.js';
 import { HttpClient } from '../http-client.js';
 import { ElementResolver, TemplateElement, ResolveContext, isClearValue, RepeaterInput } from '../element-resolver.js';
 import { TypeRegistry } from '../type-registry.js';
-import { resolveMetaDataTypeId } from '../section-ref.js';
+import { resolveMetaDataTypeId } from '../section-meta-data-type.js';
 import { formatFileSize, parseElementKey, mapStatus, flattenGroups, STATUS_CODES, AUTH_LEVEL_MAP, debugWarn, DEFAULT_CACHE_TTL, getCacheEpoch, assertRequired, assertSectionNotMirroredCached, parseDateInput, isOlderThanEntry } from '../utils.js';
 
 /** Terminalfour content can only be owned by a user; groups can only be given edit rights. */
@@ -1060,8 +1060,8 @@ export class ContentItem {
       method: 'GET',
       path: `/hierarchy/${this._sectionId}/${this.language}`,
     });
-    const metaDataTypeId = await resolveMetaDataTypeId(this._httpClient, section.metaData?.type ?? 0);
-    const sectionOwnedTypeIds = [metaDataTypeId, section.accessControl?.type ?? 0].filter((typeId) => typeId > 0);
+    const metaDataTypeId = await resolveMetaDataTypeId(this._httpClient, section.metaData?.type);
+    const sectionOwnedTypeIds = [metaDataTypeId ?? 0, section.accessControl?.type ?? 0].filter((typeId) => typeId > 0);
     const isSectionOwned =
       this.id === section.metaData?.id ||
       this.id === section.accessControl?.id ||

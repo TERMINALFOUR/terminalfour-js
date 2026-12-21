@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SectionItem } from '../src/models/section-item.js';
 import { HttpClient } from '../src/http-client.js';
 import { invalidateAllCaches } from '../src/utils.js';
-import { ELEMENT_TYPES } from './helpers.js';
+import { ELEMENT_TYPES, RecordedCall, rejectionOf } from './helpers.js';
 import type { ApiSectionDTO } from '../src/types.js';
 
 function mockHttpClient() {
@@ -212,6 +212,41 @@ describe('SectionItem', () => {
       const http = mockHttpClient();
       const item = new SectionItem(rawSection, http, 'en', null);
       expect(item.customFields).toBeNull();
+    });
+  });
+
+  describe('metaDataTypeId', () => {
+    const SECTION_META_DATA_TYPE_ID = 75;
+    const INSTANCE_META_DATA_TYPE_ID = 81;
+    const rawWithMetaDataType: ApiSectionDTO = {
+      ...rawSection,
+      metaData: { id: 0, type: SECTION_META_DATA_TYPE_ID, enabled: true, active: true },
+    };
+
+    it('uses the resolved metadata content type it was given', () => {
+      const item = new SectionItem(rawSection, mockHttpClient(), 'en', null, null, INSTANCE_META_DATA_TYPE_ID);
+      expect(item.metaDataTypeId).toBe(INSTANCE_META_DATA_TYPE_ID);
+    });
+
+    it('is null when it was resolved as not configured', () => {
+      const item = new SectionItem(rawWithMetaDataType, mockHttpClient(), 'en', null, null, null);
+      expect(item.metaDataTypeId).toBeNull();
+    });
+
+    it("defaults to the section's own metadata type", () => {
+      const item = new SectionItem(rawWithMetaDataType, mockHttpClient(), 'en');
+      expect(item.metaDataTypeId).toBe(SECTION_META_DATA_TYPE_ID);
+    });
+
+    it('defaults to null when the section has no metadata type', () => {
+      const item = new SectionItem(rawSection, mockHttpClient(), 'en');
+      expect(item.metaDataTypeId).toBeNull();
+    });
+
+    it('survives spreads and JSON.stringify()', () => {
+      const item = new SectionItem(rawWithMetaDataType, mockHttpClient(), 'en');
+      expect({ ...item }.metaDataTypeId).toBe(SECTION_META_DATA_TYPE_ID);
+      expect(JSON.parse(JSON.stringify(item)).metaDataTypeId).toBe(SECTION_META_DATA_TYPE_ID);
     });
   });
 
@@ -580,38 +615,56 @@ describe('SectionItem', () => {
       expect(item.customFields?.Title).toBe('Updated');
     });
 
-    it('should throw when no metadata type is configured system-wide', async () => {
+    it('throws before writing the section when no metadata type is configured system-wide', async () => {
       const rawNoMeta = { ...rawSection };
       const http = mockHttpClient();
-      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
-        if (opts.method === 'PUT' && opts.path === '/hierarchy/233/en') return undefined;
+      const calls: RecordedCall[] = [];
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+        calls.push(opts);
         if (opts.path === '/config/hierarchy.metaDataContentType') return { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '0' };
         return undefined;
       });
-
       const item = new SectionItem(rawNoMeta, http, 'en', null);
+      item.name = 'Renamed';
       item.customFields = { Title: 'Test' };
-
-      await expect(item.save()).rejects.toThrow('Cannot save customFields');
-    });
-
-    it('reports a failed metadata config read as not configured, after the section PUT (known bug #141)', async () => {
-      const http = mockHttpClient();
-      const calls: Array<{ method: string; path: string }> = [];
-      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
-        calls.push(opts);
-        if (opts.path === '/config/hierarchy.metaDataContentType') throw new Error('403 Forbidden');
-        return undefined;
-      });
-
-      const item = new SectionItem(rawSection, http, 'en', null);
-      item.customFields = { Title: 'Test' };
-
       await expect(item.save()).rejects.toThrow(
         'Cannot save customFields: no Section Meta Data content type is configured on this T4 instance',
       );
-      expect(calls.filter((c) => c.method === 'PUT' && c.path === '/hierarchy/233/en')).toHaveLength(1);
+      expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+    });
+
+    it('raises a failed metadata config read before writing the section', async () => {
+      const http = mockHttpClient();
+      const calls: RecordedCall[] = [];
+      const configFailure = new Error('config unavailable');
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+        calls.push(opts);
+        if (opts.path === '/config/hierarchy.metaDataContentType') throw configFailure;
+        return undefined;
+      });
+      const item = new SectionItem(rawSection, http, 'en', null);
+      item.name = 'Renamed';
+      item.customFields = { Title: 'Test' };
+      const error = await rejectionOf(item.save());
+      expect(error.message).toBe('Could not read the Section Meta Data content type from the instance configuration');
+      expect(error.cause).toBe(configFailure);
+      expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
       expect(calls.filter((c) => c.path.startsWith('/content'))).toHaveLength(0);
+    });
+
+    it('does not read the metadata config when customFields are unchanged', async () => {
+      const http = mockHttpClient();
+      const calls: RecordedCall[] = [];
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: RecordedCall) => {
+        calls.push(opts);
+        if (opts.path === '/config/hierarchy.metaDataContentType') throw new Error('config unavailable');
+        return undefined;
+      });
+      const item = new SectionItem(rawSection, http, 'en', { Title: 'Same' });
+      item.show = false;
+      await item.save();
+      expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+      expect(calls.filter((c) => c.path === '/config/hierarchy.metaDataContentType')).toHaveLength(0);
     });
 
     it('should fall back to the instance metadata type when the section has none', async () => {
