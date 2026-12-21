@@ -18,6 +18,7 @@ import {
   readConditionals,
   resolveTemporaryElementIds,
 } from '../content-type-conditionals.js';
+import { ValidationRuleLoader } from '../utils.js';
 import { CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES, LayoutLookups, LayoutOptions, LayoutProcessor, resolveFileExtension, resolveProcessorId, resolveSyntaxId } from '../layout-lookups.js';
 import { cachedLookup } from '../layout-lookups.js';
 
@@ -71,11 +72,6 @@ const SYSTEM_CONTENT_TYPE = 30;
 /** Anything carrying a name and description, so content types, fields and raw element input can all be length-validated. */
 export type NamedDescribed = { name?: string | null; description?: string | null };
 
-/** The in-flight rules request of one endpoint, and the cache epoch it started in. */
-interface PendingRules {
-  pending: { promise: Promise<ValidationRuleSet>; epoch: number } | null;
-}
-
 /**
  * Fetches and caches the T4 length-validation rules for content types and
  * template elements.
@@ -83,10 +79,8 @@ interface PendingRules {
  * T4 limits the length of a content type's name/description and an element's
  * name/description, and rejects an over-length value with an opaque 500 (issue
  * #35). The limits come from `GET /validationrule/contenttype` and
- * `GET /validationrule/templateElement`; they are instance-wide and effectively
- * static, so each response is cached in a `TtlValue` (the same TTL + global
- * cache-epoch mechanism as every other SDK cache, so `clearCache()` invalidates
- * it).
+ * `GET /validationrule/templateElement`, each read and cached by a
+ * {@link ValidationRuleLoader}.
  *
  * One instance is created per `ContentTypeResource` and threaded into every
  * `ContentType` so saves and field edits validate against the same cache. A
@@ -97,23 +91,21 @@ interface PendingRules {
  * a legitimate change — the server remains the backstop.
  */
 export class ValidationRules {
-  private readonly httpClient: HttpClient;
-  private readonly contentTypeCache = new TtlValue<ValidationRuleSet>();
-  private readonly templateElementCache = new TtlValue<ValidationRuleSet>();
-  private readonly contentTypeRequest: PendingRules = { pending: null };
-  private readonly templateElementRequest: PendingRules = { pending: null };
+  private readonly contentTypeRules: ValidationRuleLoader;
+  private readonly templateElementRules: ValidationRuleLoader;
   constructor(httpClient: HttpClient) {
-    this.httpClient = httpClient;
+    this.contentTypeRules = new ValidationRuleLoader(httpClient, 'contenttype');
+    this.templateElementRules = new ValidationRuleLoader(httpClient, 'templateElement');
   }
 
   /** Length-validation rules for a content type's own name/description. */
   contentType(): Promise<ValidationRuleSet> {
-    return this.load('/validationrule/contenttype', this.contentTypeCache, this.contentTypeRequest);
+    return this.contentTypeRules.load();
   }
 
   /** Length-validation rules for a template element's name/description. */
   templateElement(): Promise<ValidationRuleSet> {
-    return this.load('/validationrule/templateElement', this.templateElementCache, this.templateElementRequest);
+    return this.templateElementRules.load();
   }
 
   /**
@@ -159,37 +151,6 @@ export class ValidationRules {
   private assertElementAgainst(element: NamedDescribed, rules: ValidationRuleSet): void {
     assertMaxLength(element.name, extractMaxLength(rules, 'name'), `Element "${element.name}" name`);
     assertMaxLength(element.description, extractMaxLength(rules, 'description'), `Element "${element.name}" description`);
-  }
-
-  /**
-   * Returns the cached rule set, or fetches it once (deduping concurrent calls
-   * via the in-flight promise). A request started before `clearCache()` is not
-   * shared with callers that start after it. On any error the result is an empty
-   * rule set so callers skip validation rather than block the write.
-   */
-  private load(path: string, cache: TtlValue<ValidationRuleSet>, request: PendingRules): Promise<ValidationRuleSet> {
-    const cached = cache.get();
-    if (cached) return Promise.resolve(cached);
-    const requestEpoch = getCacheEpoch();
-    if (request.pending?.epoch === requestEpoch) return request.pending.promise;
-    const release = () => {
-      if (request.pending?.promise === promise) request.pending = null;
-    };
-    const promise: Promise<ValidationRuleSet> = this.httpClient
-      .request<ValidationRuleSet>({ method: 'GET', path })
-      .then((rules) => {
-        const value = rules && typeof rules === 'object' ? rules : {};
-        cache.set(value, requestEpoch);
-        release();
-        return value;
-      })
-      .catch((error) => {
-        debugWarn(`Failed to fetch validation rules from ${path}; skipping length validation`, error);
-        release();
-        return {} as ValidationRuleSet;
-      });
-    request.pending = { promise, epoch: requestEpoch };
-    return promise;
   }
 }
 

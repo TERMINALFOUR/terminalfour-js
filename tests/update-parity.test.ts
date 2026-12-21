@@ -13,6 +13,7 @@ import { NAVIGATION_UPDATE_OPTIONS } from '../src/resources/navigation-resource.
 import { MEDIA_CATEGORY_UPDATE_OPTIONS } from '../src/media-category-ref.js';
 import { HANDLEBARS_UPDATE_OPTIONS } from '../src/handlebars.js';
 import { CHANNEL_UPDATE_OPTIONS } from '../src/resources/channel-resource.js';
+import { LANGUAGE_UPDATE_OPTIONS } from '../src/resources/language-resource.js';
 
 interface ParitySpec {
   mutableClass: string;
@@ -102,6 +103,11 @@ const specs: ParitySpec[] = [
     updateOptions: CHANNEL_UPDATE_OPTIONS,
     mutatorOptions: { rootSectionId: 'rootSection' },
     notMutations: ['publish'],
+  },
+  {
+    mutableClass: 'Language',
+    sourceFile: 'src/resources/language-resource.ts',
+    updateOptions: LANGUAGE_UPDATE_OPTIONS,
   },
 ];
 

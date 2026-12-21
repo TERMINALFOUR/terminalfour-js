@@ -12,6 +12,7 @@ import { MediaTypeResource } from '../src/resources/media-type-resource.js';
 import { NavigationResource } from '../src/resources/navigation-resource.js';
 import { MediaCategoryRef } from '../src/media-category-ref.js';
 import { Handlebars } from '../src/handlebars.js';
+import { LanguageResource } from '../src/resources/language-resource.js';
 
 const UNKNOWN_OPTION = 'bogusOption';
 const UNKNOWN_OPTION_DATA = { [UNKNOWN_OPTION]: true } as never;
@@ -74,6 +75,12 @@ const updateCalls: UpdateCall[] = [
     context: 'lists.update()',
     supportedOption: 'sharedGroups',
     invoke: (http) => new ListResource(http, LANGUAGE).update(RESOURCE_ID, UNKNOWN_OPTION_DATA),
+  },
+  {
+    label: 'languages.update()',
+    context: 'languages.update()',
+    supportedOption: 'disclaimer',
+    invoke: (http) => new LanguageResource(http).update('en', UNKNOWN_OPTION_DATA),
   },
   {
     label: 'groups.update()',

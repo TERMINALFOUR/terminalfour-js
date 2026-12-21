@@ -779,6 +779,66 @@ export class TtlValue<V> {
 }
 
 /**
+ * Minimal structural shape of the HttpClient needed by {@link ValidationRuleLoader}, declared
+ * structurally so utils.ts stays a dependency-free leaf module.
+ */
+interface ValidationRuleClient {
+  request<T>(options: { method: string; path: string }): Promise<T>;
+}
+
+/**
+ * Reads and caches the length limits of one entity from `GET /validationrule/{entity}`.
+ *
+ * The rules are instance-wide and effectively static, so the response is cached in a `TtlValue`
+ * (5-minute TTL, invalidated by `clearCache()`). Concurrent callers share one in-flight request,
+ * and a request started before `clearCache()` is not shared with callers that start after it.
+ *
+ * A failed request or a response without a body resolves to an empty rule set, so callers skip
+ * validation rather than block the write: the server enforces the same limits. A failure is not
+ * cached, so the next call reads the rules again.
+ *
+ * Where a loader lives is up to the caller: one per resource, or one per `HttpClient` when the
+ * resource objects are short-lived.
+ */
+export class ValidationRuleLoader {
+  private readonly path: string;
+  private readonly cache = new TtlValue<ValidationRuleSet>();
+  private pending: { promise: Promise<ValidationRuleSet>; epoch: number } | null = null;
+
+  constructor(private readonly httpClient: ValidationRuleClient, entity: string) {
+    this.path = `/validationrule/${entity}`;
+  }
+
+  /** Returns the cached rule set, or reads it once and caches it. */
+  load(): Promise<ValidationRuleSet> {
+    const cached = this.cache.get();
+    if (cached) return Promise.resolve(cached);
+    const requestEpoch = cacheEpoch;
+    if (this.pending?.epoch === requestEpoch) return this.pending.promise;
+    const promise: Promise<ValidationRuleSet> = this.httpClient
+      .request<ValidationRuleSet>({ method: 'GET', path: this.path })
+      .then((rules) => {
+        const value = rules && typeof rules === 'object' ? rules : {};
+        this.cache.set(value, requestEpoch);
+        this.releasePending(promise);
+        return value;
+      })
+      .catch((error: unknown) => {
+        debugWarn(`Failed to fetch validation rules from ${this.path}; skipping length validation`, error);
+        this.releasePending(promise);
+        return {};
+      });
+    this.pending = { promise, epoch: requestEpoch };
+    return promise;
+  }
+
+  /** Forgets the in-flight request once it settles, unless a newer one has replaced it. */
+  private releasePending(promise: Promise<ValidationRuleSet>): void {
+    if (this.pending?.promise === promise) this.pending = null;
+  }
+}
+
+/**
  * Minimal structural shape of the HttpClient needed by the mirror guard.
  * Declared structurally (rather than importing HttpClient) to keep utils.ts a
  * dependency-free leaf module and avoid a circular import.

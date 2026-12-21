@@ -82,6 +82,7 @@ Construct the client in server-side code and return only the data the browser ne
 | **Users** | list, get, create, update, delete, auth methods, custom fields |
 | **Page Layouts** | list, get, create, update, delete |
 | **Channels** | list, get, create, update, delete, publish, microsites |
+| **Languages** | list, get, create, update, delete |
 | **Media** | get, create, update, delete, purge (auto-detects type, handles binary and text) |
 | **Media Categories** | get, create, update, delete, purge, move, list items, subcategories |
 | **Media Library** | full category tree |
@@ -107,6 +108,7 @@ Start with [Getting Started](./docs/getting-started.md), then use the resource g
 - [Media](./docs/media.md): items, categories, library trees, and uploads
 - [Media Types](./docs/media-types.md): definitions, extensions, and layouts
 - [Channels](./docs/channels.md): create, update, delete, microsites and publishing
+- [Languages](./docs/languages.md): the instance's languages, for channels and language pickers
 - [Navigation](./docs/navigation.md): all navigation object types, including A to Z, Breadcrumbs, and Site Map
 - [Handlebars](./docs/handlebars.md): custom helpers and partials
 - [Error Handling](./docs/error-handling.md): `T4ApiError`, debugging, and cache management
