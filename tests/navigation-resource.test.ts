@@ -2466,6 +2466,31 @@ describe('NavigationResource', () => {
       expect(props['pagination-enabled'].value).toBe('yes');
     });
 
+    it("sends number-of-pieces '0' when numToDisplay is omitted", async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.path === '/hierarchy/233/en') return { id: 233 };
+        if (opts.path.startsWith('/contenttype/')) return { id: 343, contentTypeElements: [] };
+        if (opts.method === 'POST') return kwResponse;
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+
+      await resource.create({
+        type: 'keyword-search', name: 'KW',
+        properties: {
+          keywordContentTypeId: 343,
+          contentFetchMethod: 'section',
+          searchSection: 233,
+        },
+      });
+
+      const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
+      );
+      const body = (postCall![0] as { body: Record<string, unknown> }).body;
+      const props = body.properties as Record<string, { value: string }>;
+      expect(props['number-of-pieces'].value).toBe('0');
+    });
+
     it('includes search-content-element-name at top level when searchSectionElement is set', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
         if (opts.path.startsWith('/contenttype/')) return { id: 343, contentTypeElements: [{ name: 'FindItems', alias: 'FindItems', type: 14 }] };
