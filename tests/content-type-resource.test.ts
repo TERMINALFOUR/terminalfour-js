@@ -19,7 +19,7 @@ describe('ContentTypeResource', () => {
   });
 
   const LIST_PATH = '/contenttype?excludeElements=true';
-  const SUMMARY_ONLY_MEMBERS = ['fields', 'save', 'addField', 'removeField', 'layouts', 'minUserLevel', 'workflow', 'sharedGroups', 'primaryGroup', 'directEdit'];
+  const SUMMARY_ONLY_MEMBERS = ['fields', 'save', 'addField', 'removeField', 'layouts', 'minUserLevel', 'workflow', 'sharedGroups', 'primaryGroup', 'directEdit', 'canRemoveOrRenameElements'];
   const listedContentType = {
     id: 1, name: 'Article', alias: 'Article Alias', description: 'A news article',
     workflow: 7, sharedGroups: [{ id: 4 }, { id: 5 }],
@@ -35,7 +35,7 @@ describe('ContentTypeResource', () => {
     mockListResponse([listedContentType]);
     const result = await resource.list();
     expect(result).toEqual([{
-      id: 1, name: 'Article Alias', description: 'A news article',
+      id: 1, name: 'Article Alias', description: 'A news article', isSystem: false,
     }]);
   });
   it.each(SUMMARY_ONLY_MEMBERS)('list() items have no %s', async (member) => {
@@ -3418,7 +3418,9 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
   const NAMES_PATH = '/contenttype?excludeElements=true';
   const SECTION_META_CONFIG_PATH = '/config/hierarchy.metaDataContentType';
   const CREDENTIALS_PATH = '/userSearch/credentials';
-  const SECTION_META_CONFIG = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '75' };
+  const SECTION_META_TYPE_ID = 75;
+  const EXTENDED_USER_TYPE_ID = 420;
+  const SECTION_META_CONFIG = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: String(SECTION_META_TYPE_ID) };
   const NO_WAIT = { wait: false } as const;
   const TINYMCE_EDITOR_ID = 5;
   const STANDARD_TEXTAREA_EDITOR_ID = 2;
@@ -3516,15 +3518,133 @@ describe('ContentTypeResource lookups, fallbacks and guards', () => {
       expect(elements.find((el) => el.id === 2)).toMatchObject({ alias: 'Title', maxSize: 500 });
     });
 
-    it('saves the copy on a system content type without looking up exempt types', async () => {
-      serve({ [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType, [`PUT ${SYSTEM_CONTENT_TYPE_PATH}`]: () => undefined });
+    it('saves the copy on a system content type that does not allow removing or renaming elements', async () => {
+      serve({
+        [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType,
+        [`GET ${SECTION_META_CONFIG_PATH}`]: () => SECTION_META_CONFIG,
+        [`GET ${CREDENTIALS_PATH}`]: () => ({ userExtensibleObjectID: EXTENDED_USER_TYPE_ID }),
+        [`PUT ${SYSTEM_CONTENT_TYPE_PATH}`]: () => undefined,
+      });
       const ct = await resource.get(SYSTEM_CONTENT_TYPE_ID);
-
       ct.fields.Title = { ...ct.fields.Title, maxSize: 500 };
       await ct.save(NO_WAIT);
-
-      expect(callsTo('GET', SECTION_META_CONFIG_PATH)).toHaveLength(0);
+      expect(ct.canRemoveOrRenameElements).toBe(false);
       expect(sentElements('PUT', SYSTEM_CONTENT_TYPE_PATH).find((el) => el.id === 2)).toMatchObject({ maxSize: 500 });
+    });
+  });
+
+  describe('system content type flags', () => {
+    const REGULAR_CATEGORY = 10;
+    const SYSTEM_CATEGORY = 30;
+    const exemptLookups = () => ({
+      [`GET ${SECTION_META_CONFIG_PATH}`]: () => SECTION_META_CONFIG,
+      [`GET ${CREDENTIALS_PATH}`]: () => ({ userExtensibleObjectID: EXTENDED_USER_TYPE_ID }),
+    });
+    const exemptLookupCalls = () => callsTo('GET', SECTION_META_CONFIG_PATH).length + callsTo('GET', CREDENTIALS_PATH).length;
+    const systemTypeWithId = (id: number) => () => ({ ...systemContentType(), id });
+    const flagsOf = (ct: { isSystem: boolean; canRemoveOrRenameElements: boolean }) => ({ isSystem: ct.isSystem, canRemoveOrRenameElements: ct.canRemoveOrRenameElements });
+
+    it('marks which listed content types are system types', async () => {
+      serve({
+        [`GET ${NAMES_PATH}`]: () => [
+          { id: 1, name: 'Article', description: '', type: REGULAR_CATEGORY },
+          { id: SYSTEM_CONTENT_TYPE_ID, name: 'System CT', description: '', type: SYSTEM_CATEGORY },
+          { id: 2, name: 'Untyped', description: '' },
+        ],
+      });
+      const listed = await resource.list();
+      expect(listed.map((summary) => [summary.id, summary.isSystem])).toEqual([[1, false], [SYSTEM_CONTENT_TYPE_ID, true], [2, false]]);
+    });
+
+    it('lets a regular content type remove and rename elements without looking up exempt types', async () => {
+      serve({ [`GET ${CONTENT_TYPE_PATH}`]: () => rawContentType() });
+      const ct = await resource.get(CONTENT_TYPE_ID);
+      expect(flagsOf(ct)).toEqual({ isSystem: false, canRemoveOrRenameElements: true });
+      expect(exemptLookupCalls()).toBe(0);
+    });
+
+    it('does not let a system content type remove or rename elements', async () => {
+      serve({ [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType, ...exemptLookups() });
+      expect(flagsOf(await resource.get(SYSTEM_CONTENT_TYPE_ID))).toEqual({ isSystem: true, canRemoveOrRenameElements: false });
+    });
+
+    it.each([
+      ['Section Meta Data', SECTION_META_TYPE_ID],
+      ['Extended User', EXTENDED_USER_TYPE_ID],
+    ])('lets the %s system content type remove and rename elements', async (_label, typeId) => {
+      serve({ [`GET /contenttype/${typeId}`]: systemTypeWithId(typeId), ...exemptLookups() });
+      expect(flagsOf(await resource.get(typeId))).toEqual({ isSystem: true, canRemoveOrRenameElements: true });
+    });
+
+    it('reads the exempt content types once for several gets', async () => {
+      serve({ [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType, [`GET /contenttype/${SECTION_META_TYPE_ID}`]: systemTypeWithId(SECTION_META_TYPE_ID), ...exemptLookups() });
+      await resource.get(SYSTEM_CONTENT_TYPE_ID);
+      await resource.get(SECTION_META_TYPE_ID);
+      expect(callsTo('GET', SECTION_META_CONFIG_PATH)).toHaveLength(1);
+      expect(callsTo('GET', CREDENTIALS_PATH)).toHaveLength(1);
+    });
+
+    it('reads the exempt content types again after the cache is cleared', async () => {
+      serve({ [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType, ...exemptLookups() });
+      await resource.get(SYSTEM_CONTENT_TYPE_ID);
+      invalidateAllCaches();
+      await resource.get(SYSTEM_CONTENT_TYPE_ID);
+      expect(callsTo('GET', SECTION_META_CONFIG_PATH)).toHaveLength(2);
+    });
+
+    it('does not let a system content type remove or rename elements when the exempt types cannot be read, and reads them again next time', async () => {
+      let lookupFails = true;
+      serve({
+        [`GET /contenttype/${SECTION_META_TYPE_ID}`]: systemTypeWithId(SECTION_META_TYPE_ID),
+        [`GET ${SECTION_META_CONFIG_PATH}`]: () => {
+          if (lookupFails) throw new Error('config unavailable');
+          return SECTION_META_CONFIG;
+        },
+        [`GET ${CREDENTIALS_PATH}`]: () => ({ userExtensibleObjectID: EXTENDED_USER_TYPE_ID }),
+      });
+      expect((await resource.get(SECTION_META_TYPE_ID)).canRemoveOrRenameElements).toBe(false);
+      lookupFails = false;
+      expect((await resource.get(SECTION_META_TYPE_ID)).canRemoveOrRenameElements).toBe(true);
+    });
+
+    it.each([
+      ['Extended User', EXTENDED_USER_TYPE_ID, SECTION_META_CONFIG_PATH],
+      ['Section Meta Data', SECTION_META_TYPE_ID, CREDENTIALS_PATH],
+    ])('lets the %s system content type remove and rename elements when the other exempt type cannot be read', async (_label, typeId, failingPath) => {
+      serve({
+        [`GET /contenttype/${typeId}`]: systemTypeWithId(typeId),
+        ...exemptLookups(),
+        [`GET ${failingPath}`]: rejectingWith('forbidden'),
+      });
+      expect((await resource.get(typeId)).canRemoveOrRenameElements).toBe(true);
+    });
+
+    it('reads only the exempt type that could not be read again next time', async () => {
+      let credentialsFail = true;
+      serve({
+        [`GET /contenttype/${EXTENDED_USER_TYPE_ID}`]: systemTypeWithId(EXTENDED_USER_TYPE_ID),
+        ...exemptLookups(),
+        [`GET ${CREDENTIALS_PATH}`]: () => {
+          if (credentialsFail) throw new Error('credentials unavailable');
+          return { userExtensibleObjectID: EXTENDED_USER_TYPE_ID };
+        },
+      });
+      expect((await resource.get(EXTENDED_USER_TYPE_ID)).canRemoveOrRenameElements).toBe(false);
+      credentialsFail = false;
+      expect((await resource.get(EXTENDED_USER_TYPE_ID)).canRemoveOrRenameElements).toBe(true);
+      expect(callsTo('GET', SECTION_META_CONFIG_PATH)).toHaveLength(1);
+      expect(callsTo('GET', CREDENTIALS_PATH)).toHaveLength(2);
+    });
+
+    it('blocks removing an element exactly when canRemoveOrRenameElements is false', async () => {
+      serve({ [`GET ${SYSTEM_CONTENT_TYPE_PATH}`]: systemContentType, [`GET /contenttype/${SECTION_META_TYPE_ID}`]: systemTypeWithId(SECTION_META_TYPE_ID), [`PUT /contenttype/${SECTION_META_TYPE_ID}`]: () => undefined, ...exemptLookups() });
+      const blocked = await resource.get(SYSTEM_CONTENT_TYPE_ID);
+      const allowed = await resource.get(SECTION_META_TYPE_ID);
+      blocked.removeField('Title');
+      allowed.removeField('Title');
+      await expect(blocked.save(NO_WAIT)).rejects.toThrow(/system content type/);
+      await allowed.save(NO_WAIT);
+      expect(callsTo('PUT', `/contenttype/${SECTION_META_TYPE_ID}`)).toHaveLength(1);
     });
   });
 

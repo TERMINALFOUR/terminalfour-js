@@ -30,6 +30,7 @@ const LANGUAGE = 'en';
 const minimalContentTypeData = {
   id: 1, name: 'Type', description: '', minUserLevel: 'editor', workflow: 0,
   directEdit: true, sharedGroups: [], primaryGroup: 0, fields: {},
+  isSystem: false, canRemoveOrRenameElements: true,
 } as never;
 
 const updateCalls: UpdateCall[] = [

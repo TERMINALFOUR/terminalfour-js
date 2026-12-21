@@ -23,7 +23,7 @@ for (const contentType of types) {
 }
 ```
 
-`list()` returns lightweight summaries (`ContentTypeSummary`) with only `id`, `name` and `description`. Summaries have no `fields`, `minUserLevel`, `workflow`, `sharedGroups`, `primaryGroup` or `directEdit`, and cannot be saved or have fields added or removed. Use `get(id)` to read those or edit a content type.
+`list()` returns lightweight summaries (`ContentTypeSummary`) with only `id`, `name`, `description` and `isSystem` (whether it's a [system content type](#system-content-types)). Summaries have no `fields`, `canRemoveOrRenameElements`, `minUserLevel`, `workflow`, `sharedGroups`, `primaryGroup` or `directEdit`, and cannot be saved or have fields added or removed. Use `get(id)` to read those or edit a content type.
 
 ### Get a content type
 
@@ -42,6 +42,8 @@ The returned `ContentType` includes these main properties:
 | `directEdit` | Direct edit setting |
 | `primaryGroup` | Owning group ID (`0` = none) |
 | `sharedGroups` | Shared group IDs. Cannot contain `primaryGroup`. |
+| `isSystem` | Whether it's a [system content type](#system-content-types) |
+| `canRemoveOrRenameElements` | Whether elements can be removed or renamed. `false` for system content types other than Section Metadata and Extended User |
 | `fields` | Field definitions keyed by name |
 
 Each entry in `news.fields` can include:
@@ -482,6 +484,19 @@ On a system content type you can still:
 - Change the content type's `description` and any element's `description`
 
 Two system content types are exempt from the element removal and renaming guard, because removing and renaming their elements is safe: the **Section Metadata** content type and the **Extended User** content type. On those two, removal and renaming work exactly like a regular content type.
+
+Check `isSystem` and `canRemoveOrRenameElements` before offering these changes, for example in an editor:
+
+```typescript
+const contentType = await t4.contentTypes.get(id);
+const canDelete = !contentType.isSystem;
+const canEditConditionals = !contentType.isSystem;
+const canRemoveFields = contentType.canRemoveOrRenameElements;
+```
+
+`isSystem` is also on every `list()` entry. `get()` looks up the Section Metadata and Extended User content types separately and reuses each result for five minutes (`t4.clearCache()` clears it). If one of them can't be looked up, that content type has `canRemoveOrRenameElements: false` and its removals and renames stay blocked. The other one isn't affected.
+
+`canRemoveOrRenameElements` is set when the content type is read, and `save()` uses that value. After a failed lookup, retrying `save()` on the same object is still blocked. Call `get()` again to repeat the lookup, then make the change on the new object. `update()` reads the content type each time, so retrying `update()` is enough.
 
 The check runs when you call `save()` or `update()`, not when you call `removeField()`. Because `removeField()` only stages the change in memory, nothing is sent to T4 when the guard blocks a save.
 

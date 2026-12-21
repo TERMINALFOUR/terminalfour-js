@@ -352,6 +352,7 @@ function mapContentTypeSummary(raw: ApiContentType): ContentTypeSummary {
     id: raw.id,
     name: decodeHtmlEntities(raw.alias || raw.name),
     description: decodeHtmlEntities(raw.description ?? ''),
+    isSystem: raw.type === SYSTEM_CONTENT_TYPE,
   };
 }
 
@@ -408,6 +409,7 @@ function mapContentType(raw: ApiContentType, typeMap: Map<number, string>, edito
       directEdit: raw.enableDirectEdit ?? true,
       conditionals: [],
       fields: fieldsRecord,
+      canRemoveOrRenameElements: raw.type !== SYSTEM_CONTENT_TYPE,
     },
     rawData: raw,
   };
@@ -884,6 +886,15 @@ export class ContentType implements ContentTypeData {
   readonly id: number;
   name: string;
   description: string;
+  /** Whether this is a system content type, managed by Terminalfour. */
+  readonly isSystem: boolean;
+  /**
+   * Whether elements can be removed or renamed. `save()` throws on a removal or rename
+   * when this is `false`. Set when the content type is read, so after a failed lookup
+   * read it again with `get()` rather than retrying `save()`. Adding elements and
+   * changing their `description` or `maxSize` work on every content type.
+   */
+  readonly canRemoveOrRenameElements: boolean;
   minUserLevel: string;
   workflow: number;
   sharedGroups: number[];
@@ -912,7 +923,6 @@ export class ContentType implements ContentTypeData {
   private readonly _httpClient!: HttpClient;
   private _rawData!: ApiContentType;
   private _removedElementIds!: Set<number>;
-  private _exemptSystemTypeIdsCache!: Set<number> | null;
   private readonly _validationRules!: ValidationRules;
   private _conditionalsBaseline!: ConditionalsBaseline;
   private _conditionalList!: ContentTypeConditional[];
@@ -932,6 +942,8 @@ export class ContentType implements ContentTypeData {
     this.id = data.id;
     this.name = data.name;
     this.description = data.description;
+    this.isSystem = data.isSystem;
+    this.canRemoveOrRenameElements = data.canRemoveOrRenameElements;
     this.minUserLevel = data.minUserLevel;
     this.workflow = data.workflow;
     this.sharedGroups = data.sharedGroups;
@@ -941,7 +953,6 @@ export class ContentType implements ContentTypeData {
     Object.defineProperty(this, '_httpClient', { value: httpClient, enumerable: false });
     Object.defineProperty(this, '_rawData', { value: rawData ?? ({} as ApiContentType), enumerable: false, writable: true });
     Object.defineProperty(this, '_removedElementIds', { value: new Set(), enumerable: false, writable: true });
-    Object.defineProperty(this, '_exemptSystemTypeIdsCache', { value: null, enumerable: false, writable: true });
     Object.defineProperty(this, '_validationRules', { value: validationRules ?? new ValidationRules(httpClient), enumerable: false });
     Object.defineProperty(this, '_conditionalList', { value: data.conditionals ?? [], enumerable: false, writable: true });
     Object.defineProperty(this, '_conditionalsAssigned', { value: false, enumerable: false, writable: true });
@@ -1255,64 +1266,21 @@ export class ContentType implements ContentTypeData {
   }
 
   /**
-   * Resolves the set of system content type IDs where removing and renaming
-   * elements is permitted: the Section Meta Data content type and the Extended
-   * User content type. Cached per instance; only called when a removal or rename
-   * is attempted on a system content type.
-   */
-  private async _getExemptSystemTypeIds(): Promise<Set<number>> {
-    if (this._exemptSystemTypeIdsCache) return this._exemptSystemTypeIdsCache;
-
-    const ids = new Set<number>();
-
-    try {
-      const config = await this._httpClient.request<{ name: string; type: string; value: string }>({
-        method: 'GET',
-        path: '/config/hierarchy.metaDataContentType',
-      });
-      const sectionMetaId = parseInt(config.value, 10);
-      if (sectionMetaId > 0) ids.add(sectionMetaId);
-    } catch (error) {
-      debugWarn('Failed to resolve Section Meta Data content type ID', error);
-    }
-
-    try {
-      const credentials = await this._httpClient.request<{ userExtensibleObjectID?: number | null }>({
-        method: 'GET',
-        path: '/userSearch/credentials',
-      });
-      const userExtId = credentials.userExtensibleObjectID;
-      if (typeof userExtId === 'number' && userExtId > 0) ids.add(userExtId);
-    } catch (error) {
-      debugWarn('Failed to resolve Extended User content type ID', error);
-    }
-
-    this._exemptSystemTypeIdsCache = ids;
-    return ids;
-  }
-
-  /**
    * Guards against removing or renaming elements on system content types.
    *
    * System content types (`type === 30`) may have elements added, and their
    * descriptions and maxSize changed, but removing or renaming existing elements
-   * is unsafe. Two system content types are exempt: the Section Meta Data content
-   * type and the Extended User content type.
+   * is unsafe, so it is blocked unless `canRemoveOrRenameElements` says otherwise
+   * (the Section Meta Data and Extended User content types).
    *
    * Detects renames by comparing each field's current name against the name/alias
-   * of its matched raw element. Only performs network calls when a removal or
-   * rename is actually attempted on a system content type.
+   * of its matched raw element.
    */
-  private async _guardSystemContentTypeElementChanges(rawElements: ApiContentTypeElement[]): Promise<void> {
-    if (this._rawData.type !== SYSTEM_CONTENT_TYPE) return;
-
+  private _guardSystemContentTypeElementChanges(rawElements: ApiContentTypeElement[]): void {
+    if (this._rawData.type !== SYSTEM_CONTENT_TYPE || this.canRemoveOrRenameElements) return;
     const removedNames = this._collectRemovedElementNames();
     const renames = this._collectRenamedElements(rawElements);
-
     if (removedNames.length === 0 && renames.length === 0) return;
-
-    const exemptIds = await this._getExemptSystemTypeIds();
-    if (exemptIds.has(this.id)) return;
 
     if (removedNames.length > 0) {
       throw new Error(
@@ -1394,7 +1362,7 @@ export class ContentType implements ContentTypeData {
 
     let rawElements = structuredClone((this._rawData.contentTypeElements ?? []) as Array<ApiContentTypeElement>);
 
-    await this._guardSystemContentTypeElementChanges(rawElements);
+    this._guardSystemContentTypeElementChanges(rawElements);
 
     const renamedElements = this._renamedElements();
     const conditionalsWrite = await this._buildConditionalsWrite(renamedElements);
@@ -1741,6 +1709,8 @@ export class ContentType implements ContentTypeData {
  * Provides listing and retrieval of content type definitions.
  */
 export class ContentTypeResource {
+  private readonly sectionMetaTypeIdCache = new TtlValue<Promise<number | null>>();
+  private readonly extendedUserTypeIdCache = new TtlValue<Promise<number | null>>();
   private readonly httpClient: HttpClient;
   private readonly defaultLanguage: string;
   private readonly validationRules: ValidationRules;
@@ -1915,7 +1885,61 @@ export class ContentTypeResource {
       createConditionalLookups(this.httpClient, this.defaultLanguage),
     );
     result.data.conditionals = conditionals;
-    return new ContentType(result.data, this.httpClient, result.rawData, this.validationRules, this.layoutLookups, baseline, this.defaultLanguage);
+    const data = result.data.isSystem
+      ? { ...result.data, canRemoveOrRenameElements: await this.isExemptSystemType(raw.id) }
+      : result.data;
+    return new ContentType(data, this.httpClient, result.rawData, this.validationRules, this.layoutLookups, baseline, this.defaultLanguage);
+  }
+
+  /**
+   * Whether a system content type allows removing and renaming elements: true only for
+   * the Section Meta Data and Extended User content types. The two are looked up and
+   * cached separately, so a failed lookup only loses its own exemption.
+   */
+  private async isExemptSystemType(contentTypeId: number): Promise<boolean> {
+    const exemptIds = await Promise.all([
+      this.exemptTypeIdOrNull(this.sectionMetaTypeIdCache, () => this.readSectionMetaTypeId(), 'Section Meta Data'),
+      this.exemptTypeIdOrNull(this.extendedUserTypeIdCache, () => this.readExtendedUserTypeId(), 'Extended User'),
+    ]);
+    return exemptIds.includes(contentTypeId);
+  }
+
+  /**
+   * Reads one exempt content type ID through its cache. A failed lookup reads as `null`
+   * with a debug warning, so that type stays blocked, and is not cached, so the next
+   * `get()` reads it again.
+   */
+  private async exemptTypeIdOrNull(
+    cache: TtlValue<Promise<number | null>>,
+    load: () => Promise<number | null>,
+    label: string,
+  ): Promise<number | null> {
+    try {
+      return await cachedLookup(cache, load);
+    } catch (error) {
+      debugWarn(`Failed to resolve the ${label} content type ID`, error);
+      return null;
+    }
+  }
+
+  /** Reads the Section Meta Data content type ID, or `null` when none is configured. */
+  private async readSectionMetaTypeId(): Promise<number | null> {
+    const config = await this.httpClient.request<{ name: string; type: string; value: string }>({
+      method: 'GET',
+      path: '/config/hierarchy.metaDataContentType',
+    });
+    const id = parseInt(config.value, 10);
+    return id > 0 ? id : null;
+  }
+
+  /** Reads the Extended User content type ID, or `null` when none is configured. */
+  private async readExtendedUserTypeId(): Promise<number | null> {
+    const credentials = await this.httpClient.request<{ userExtensibleObjectID?: number | null }>({
+      method: 'GET',
+      path: '/userSearch/credentials',
+    });
+    const id = credentials.userExtensibleObjectID;
+    return typeof id === 'number' && id > 0 ? id : null;
   }
 
   /**
