@@ -149,6 +149,13 @@ await t4.section(500).delete({ mandatory: true });
 
 `delete()` removes the whole section across **all languages** — the endpoint is not language-scoped, so there is no `language` option (passing one would be misleading).
 
+`delete()` doesn't change the section's child sections. Only the section you delete becomes inactive; its children keep their status, for example approved. Because of that, `purge()` on one of those children throws (`Only inactive sections can be purged`). To remove the whole branch, call `purge()` on the deleted section: it removes the section and all of its child sections.
+
+```typescript
+await t4.section(500).delete();
+await t4.section(500).purge();    // also removes every child section of 500
+```
+
 `move()` refuses when the destination is a mirror (a read-only section), since content placed there couldn't be edited or moved back out.
 
 ### Mirror a branch

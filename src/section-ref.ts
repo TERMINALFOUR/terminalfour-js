@@ -1074,6 +1074,10 @@ export class SectionRef {
    * section across all languages. There is intentionally no `language` option,
    * so callers aren't misled into thinking a single language can be deleted.
    *
+   * Child sections are not deactivated: they keep their status (for example
+   * approved), so {@link purge} on a child throws. Purging this section
+   * afterwards removes it together with all of its child sections.
+   *
    * @param options.mandatory Force the delete even when content links to this
    *   section (default `false` — the server rejects such a delete).
    */
@@ -1087,6 +1091,12 @@ export class SectionRef {
   /**
    * Permanently removes this section. The section must be inactive first.
    * Call delete() before purge() if the section is still active.
+   *
+   * Purging also removes all of this section's child sections, whatever their
+   * status. {@link delete} leaves those children with their own status, so a
+   * child of a deleted section can't be purged on its own; purge the parent.
+   *
+   * @throws Error when the section is not inactive.
    */
   async purge(options?: LanguageOption): Promise<void> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
