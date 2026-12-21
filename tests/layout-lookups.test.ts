@@ -87,7 +87,7 @@ describe('content layout syntax, processor and extension', () => {
       if (opts.path === '/type/') return ELEMENT_TYPES;
       if (opts.path === '/htmlEditor') return HTML_EDITORS;
       if (opts.path === `/contenttype/${CONTENT_TYPE_ID}`) return { id: CONTENT_TYPE_ID, name: 'All', alias: 'all', contentTypeElements: [] };
-      if (opts.path === '/contenttype/?excludeElements=true') return [{ id: 2, name: 'Content Layout', type: 30 }];
+      if (opts.path === '/config/contentType.layoutContentType') return { name: 'contentType.layoutContentType', type: 'contentType', value: '2' };
       if (opts.path === '/contenttype/2') return LAYOUT_CONTENT_TYPE;
       if (opts.path === `/layout/contenttype/${CONTENT_TYPE_ID}/en`) return [{ id: LAYOUT_ID, name: LAYOUT_NAME, lastModified: 0 }];
       if (opts.path === '/syntaxType') return SYNTAX_TYPES;

@@ -501,6 +501,8 @@ await t4.contentTypes.delete(systemTypeId);
 
 Access layouts through `layouts` on a `ContentType`. Layout operations use names; layout IDs are not exposed.
 
+Layout operations find the Content Layout content type through your instance configuration, so they keep working when that content type has been renamed. The SDK reads this setting once per five minutes for each client, and `t4.clearCache()` clears it. If the configuration doesn't name a Content Layout content type, layout operations throw `The instance configuration doesn't name a Content Layout content type (...)`. If the configuration can't be read, the error is `Could not read the Content Layout content type from the instance configuration` with the original error as `error.cause`.
+
 ### List and read layouts
 
 ```typescript
