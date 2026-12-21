@@ -4,6 +4,7 @@ import { ApiSectionDTO } from '../types.js';
 import { ContentResource } from '../resources/content-resource.js';
 import { MediaCreateFn } from '../element-resolver.js';
 import { validateSectionFieldLengths } from '../section-ref.js';
+import { toSectionWriteBody } from '../section-write-body.js';
 
 /**
  * Deep-copies customFields so later in-place edits to lists, dates and repeater
@@ -109,7 +110,7 @@ export class SectionItem {
     await this._httpClient.request<void>({
       method: 'PUT',
       path: `/hierarchy/${this.id}/${this._language}`,
-      body: updated,
+      body: toSectionWriteBody(updated),
     });
 
     this._rawData = {
