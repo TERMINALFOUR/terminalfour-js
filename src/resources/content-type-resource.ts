@@ -284,6 +284,46 @@ function isSameList(left: ContentTypeConditional[], right: ContentTypeConditiona
   return left.length === right.length && left.every((conditional, index) => conditional === right[index]);
 }
 
+/** The element every content type starts with. It becomes the filename field when the filename field is removed. */
+const NAME_ELEMENT = 'Name';
+
+/** The element ID behind a field, or `undefined` for a field built without one. */
+function elementIdOf(field: ContentTypeFieldDef): number | undefined {
+  return (field as unknown as { _elementId?: number })._elementId;
+}
+
+/**
+ * Returns `field` when it can be the filename field, and throws when it has only the temporary
+ * ID of a field that isn't stored yet. Terminalfour replaces the temporary IDs of new elements
+ * but stores the filename element ID as sent, so it would point at no element.
+ */
+function assertStoredFilenameField(field: ContentTypeFieldDef): ContentTypeFieldDef {
+  const elementId = elementIdOf(field);
+  if (elementId === undefined || elementId >= 0) return field;
+  throw new Error(
+    `Cannot make "${field.name}" the filename field until it is saved. ` +
+    'Save the content type first (after a save with { wait: false }, read it again with contentTypes.get()), ' +
+    'then set useAsFilename: true on it.',
+  );
+}
+
+/**
+ * The marked field the filename field moves to. The stored filename field stays marked until a save
+ * clears it, so a marked field other than `storedId` wins over it; the stored field is returned only
+ * when no other field is marked. Throws when several other fields are marked, because the UI allows
+ * one and field order doesn't say which was marked last.
+ */
+function markedFilenameField(fields: ContentTypeFieldDef[], storedId: number | undefined): ContentTypeFieldDef | undefined {
+  const marked = fields.filter((field) => field.useAsFilename);
+  const moved = marked.filter((field) => elementIdOf(field) !== storedId);
+  if (moved.length <= 1) return moved[0] ?? marked[0];
+  const names = moved.map((field) => `"${field.name}"`).join(', ');
+  throw new Error(
+    `Only one field can be the filename field, but these are marked: ${names}. ` +
+    'Set useAsFilename: false on all but one of them.',
+  );
+}
+
 /** Returns the friendly name of a raw element (alias wins, decoded). */
 function rawElementName(el: ApiContentTypeElement): string {
   return decodeHtmlEntities(el.alias || el.name);
@@ -381,7 +421,7 @@ function preserveUnreadConditionals(rawConditionals: RawConditional[] | undefine
 /** The fields that conditionals can refer to, with the element IDs they were read or created with. */
 function conditionalElementsOf(fields: Record<string, ContentTypeFieldDef>): ConditionalElement[] {
   return Object.values(fields).flatMap((field) => {
-    const id = (field as unknown as { _elementId?: number })._elementId;
+    const id = elementIdOf(field);
     return id === undefined ? [] : [{ id, name: field.name, type: field.type, listId: field.listId }];
   });
 }
@@ -1152,7 +1192,7 @@ export class ContentType implements ContentTypeData {
     const field = this.fields[fieldName];
     if (!field) throw new Error(`Field "${fieldName}" not found on this content type`);
 
-    const elementId = (field as unknown as { _elementId?: number })._elementId;
+    const elementId = elementIdOf(field);
     if (elementId !== undefined) {
       this._removedElementIds.add(elementId);
       this._removedElementNames.set(elementId, field.name);
@@ -1256,7 +1296,7 @@ export class ContentType implements ContentTypeData {
   private _collectRenamedElements(rawElements: ApiContentTypeElement[]): Array<{ from: string; to: string }> {
     const renames: Array<{ from: string; to: string }> = [];
     for (const field of Object.values(this.fields)) {
-      const elementId = (field as unknown as { _elementId?: number })._elementId;
+      const elementId = elementIdOf(field);
       if (elementId === undefined) continue;
       const rawEl = rawElements.find((el) => el.id === elementId);
       if (!rawEl) continue;
@@ -1280,7 +1320,10 @@ export class ContentType implements ContentTypeData {
    *   can be retried with the same edits.
    * - Removing or renaming an element of a system content type throws before anything is sent.
    * - A field `editor` of `null` removes the element's HTML editor configuration.
-   * - When several fields are marked `useAsFilename`, the last one wins and the others are cleared.
+   * - Marking a field `useAsFilename` moves the filename field to it and clears the others on save.
+   *   Marking more than one field besides the current filename field throws.
+   * - The filename field can be moved to another field but not unmarked, as in the Terminalfour UI.
+   *   Removing it makes the `Name` field the filename field unless another field is marked.
    * - After the PUT, all caches are invalidated because cached definitions and type maps are now stale.
    *   The settle wait runs after that, so it reads fresh data.
    */
@@ -1288,6 +1331,7 @@ export class ContentType implements ContentTypeData {
     assertRequired(this.name, 'Content type name');
     assertGroupsValid(this.primaryGroup, this.sharedGroups);
     assertFieldOptionsMatchFieldTypes(this.fields);
+    const filenameField = this._filenameFieldToSave();
     await this._validationRules.assertContentType(this, Object.values(this.fields));
 
     const settlePredicate = this._buildSettlePredicate();
@@ -1311,7 +1355,7 @@ export class ContentType implements ContentTypeData {
     const editorFieldsToSync: Array<{ field: ContentTypeFieldDef; rawEl: ApiContentTypeElement }> = [];
 
     for (const field of Object.values(this.fields)) {
-      const elementId = (field as unknown as { _elementId?: number })._elementId;
+      const elementId = elementIdOf(field);
       const rawEl = elementId !== undefined
         ? rawElements.find((el) => (el.id as number) === elementId)
         : rawElements.find((el) => {
@@ -1373,15 +1417,13 @@ export class ContentType implements ContentTypeData {
       updated.conditionals = conditionalsWrite.raw;
     }
 
-    const filenameFields = Object.values(this.fields).filter((f) => f.useAsFilename);
-    if (filenameFields.length > 0) {
-      const chosen = filenameFields[filenameFields.length - 1];
-      const elementId = (chosen as unknown as { _elementId?: number })._elementId;
+    if (filenameField) {
+      const elementId = elementIdOf(filenameField);
       if (elementId !== undefined) {
         updated.elementIdforFilename = elementId;
       }
       for (const f of Object.values(this.fields)) {
-        f.useAsFilename = f === chosen;
+        f.useAsFilename = f === filenameField;
       }
     }
 
@@ -1416,6 +1458,39 @@ export class ContentType implements ContentTypeData {
   }
 
   /**
+   * The field to save as the filename field, or `undefined` to send the stored filename element
+   * unchanged. Follows the UI's single-choice control and runs before any request:
+   * - A field marked `useAsFilename` other than the stored filename field becomes the filename
+   *   field, wherever it sits in field order. Marking several such fields throws. The field must
+   *   already be stored.
+   * - The stored filename field can't be unmarked without marking another field.
+   * - When the stored filename field is removed, the `Name` field takes over.
+   * - A content type with no filename field (stored as `0`) keeps none.
+   */
+  private _filenameFieldToSave(): ContentTypeFieldDef | undefined {
+    const fields = Object.values(this.fields);
+    const storedId = this._rawData.elementIdforFilename;
+    const marked = markedFilenameField(fields, storedId);
+    if (marked) return assertStoredFilenameField(marked);
+    if (storedId === undefined) return undefined;
+    const stored = fields.find((field) => elementIdOf(field) === storedId);
+    if (stored) {
+      throw new Error(
+        `"${stored.name}" is the filename field and can't be unmarked. ` +
+        'Set useAsFilename: true on another Plain Text field to move it.',
+      );
+    }
+    const removedName = this._removedElementNames.get(storedId);
+    if (removedName === undefined) return undefined;
+    const nameField = this.fields[NAME_ELEMENT];
+    if (nameField) return nameField;
+    throw new Error(
+      `Cannot remove "${removedName}": it is the filename field and this content type has no Name field to take over. ` +
+      'Set useAsFilename: true on another Plain Text field in the same save.',
+    );
+  }
+
+  /**
    * The names of elements removed in this save that an earlier write sent and whose stored ID was
    * never confirmed. A draft discarded before its first write was never sent, so it can't match.
    */
@@ -1445,7 +1520,7 @@ export class ContentType implements ContentTypeData {
     const adopted = new Map<number, number>();
     const storedElements = (stored.contentTypeElements ?? []) as ApiContentTypeElement[];
     for (const field of Object.values(this.fields)) {
-      const temporaryId = (field as unknown as { _elementId?: number })._elementId;
+      const temporaryId = elementIdOf(field);
       if (temporaryId === undefined || temporaryId >= 0 || retiredUnconfirmedNames.has(field.name)) continue;
       const match = storedElements.find((el) => (
         el.id !== undefined && !storedIdsBeforeSave.has(el.id) && ![...adopted.values()].includes(el.id) && rawElementName(el) === field.name
@@ -1473,7 +1548,7 @@ export class ContentType implements ContentTypeData {
     const originalById = new Map((this._rawData.contentTypeElements ?? []).map((el) => [el.id, el]));
     const renames = new Map<string, string>();
     for (const field of Object.values(this.fields)) {
-      const elementId = (field as unknown as { _elementId?: number })._elementId;
+      const elementId = elementIdOf(field);
       const original = elementId === undefined ? undefined : originalById.get(elementId);
       if (original && rawElementName(original) !== field.name) {
         renames.set(rawElementName(original), field.name);
@@ -1486,7 +1561,7 @@ export class ContentType implements ContentTypeData {
   private _elementIdsInUse(): number[] {
     const stored = (this._rawData.contentTypeElements ?? []).flatMap((el) => (el.id === undefined ? [] : [el.id]));
     const added = Object.values(this.fields).flatMap((field) => {
-      const elementId = (field as unknown as { _elementId?: number })._elementId;
+      const elementId = elementIdOf(field);
       return elementId === undefined ? [] : [elementId];
     });
     return [...stored, ...added];
@@ -1516,7 +1591,7 @@ export class ContentType implements ContentTypeData {
   private _temporaryElementNames(): Map<number, string> {
     const names = new Map<number, string>();
     for (const field of Object.values(this.fields)) {
-      const elementId = (field as unknown as { _elementId?: number })._elementId;
+      const elementId = elementIdOf(field);
       if (elementId !== undefined && elementId < 0) names.set(elementId, field.name);
     }
     return names;
@@ -1582,7 +1657,7 @@ export class ContentType implements ContentTypeData {
     const addedNames: string[] = [];
     const renamedElements: Array<{ id: number; name: string }> = [];
     for (const field of Object.values(this.fields)) {
-      const elementId = (field as unknown as { _elementId?: number })._elementId;
+      const elementId = elementIdOf(field);
       if (elementId === undefined || elementId < 0 || !originalById.has(elementId)) {
         addedNames.push(field.name);
       } else if (rawElementName(originalById.get(elementId)!) !== field.name) {
