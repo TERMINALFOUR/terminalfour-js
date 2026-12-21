@@ -16,6 +16,7 @@ const mockTemplate = {
       { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0, maxSize: 80 },
       { id: 2, name: 'Title', alias: 'Title', type: 1, sequence: 2, listId: 0, maxSize: 200 },
       { id: 10, name: 'Select Box', alias: 'Select Box', type: 7, sequence: 3, listId: 1 },
+      { id: 11, name: 'Keywords', alias: 'Keywords', type: 18, sequence: 4, listId: 1 },
     ],
   },
   channels: [1, 3],
@@ -29,6 +30,7 @@ const mockRawContentType = {
     { id: 1, name: 'Name', alias: 'Name', type: 1, sequence: 1, listId: 0 },
     { id: 2, name: 'Title', alias: 'My Title', type: 1, sequence: 2, listId: 0 },
     { id: 10, name: 'Select Box', alias: 'Select Box', type: 7, sequence: 3, listId: 1 },
+    { id: 11, name: 'Keywords', alias: 'Keywords', type: 18, sequence: 4, listId: 1 },
   ],
 };
 
@@ -338,6 +340,22 @@ describe('ContentResource', () => {
     it('allows field value within maxSize', async () => {
       const okTitle = 'x'.repeat(200);
       await resource.create({ type: 44, name: 'Test', fields: { 'Title': okTitle } });
+    });
+
+    it('rejects a Keyword Selector value without "or" and sends no content POST', async () => {
+      await expect(
+        resource.create({
+          type: 44,
+          name: 'Test',
+          fields: { Keywords: { and: ['Large', 'Small'] } as never },
+        }),
+      ).rejects.toThrow('Keywords');
+
+      const posts = (http.request as ReturnType<typeof vi.fn>).mock.calls.filter((c: unknown[]) => {
+        const o = c[0] as { method: string; path: string };
+        return o.method === 'POST' && o.path.startsWith('/content/');
+      });
+      expect(posts).toHaveLength(0);
     });
   });
 

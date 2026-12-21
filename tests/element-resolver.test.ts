@@ -708,6 +708,126 @@ describe('ElementResolver', () => {
     });
   });
 
+  describe('keyword selector validation', () => {
+    const KEYWORD_ERROR = 'Invalid Keyword Selector value for field "Keywords"';
+    const SECRET = 'SecretKeywordValue';
+    const keywordElement = () => makeElement({ type: 18, listId: 1, name: 'Keywords', alias: 'Keywords' });
+    const requestsBesidesTypeLookup = () =>
+      (http.request as ReturnType<typeof vi.fn>).mock.calls
+        .map(([opts]) => opts as { method: string; path: string })
+        .filter((opts) => opts.path !== '/type/')
+        .map((opts) => `${opts.method} ${opts.path}`);
+    const rejectionMessage = async (value: unknown): Promise<string> => {
+      try {
+        await resolver.resolveValue(value, keywordElement(), 'en');
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return '';
+    };
+
+    const malformedValues: Array<[string, unknown]> = [
+      ['an object without "or" ({ and: [...] })', { and: ['Large', 'Small'] }],
+      ['an empty object', {}],
+      ['"or" as a string', { or: 'Large' }],
+      ['"or" as null', { or: null }],
+      ['"or" as an object', { or: { and: ['Large'] } }],
+      ['a number in "or"', { or: [42] }],
+      ['a boolean in "or"', { or: [true] }],
+      ['null in "or"', { or: [null] }],
+      ['an array in "or"', { or: [['Large']] }],
+      ['an object without "and" in "or"', { or: [{}] }],
+      ['"and" as a string', { or: [{ and: 'Large' }] }],
+      ['"and" as null', { or: [{ and: null }] }],
+      ['"and" as an object', { or: [{ and: {} }] }],
+      ['a number in "and"', { or: [{ and: [42] }] }],
+      ['null in "and"', { or: [{ and: ['Large', null] }] }],
+      ['an object in "and"', { or: [{ and: [{ and: ['Large'] }] }] }],
+      ['a valid item next to a malformed one', { or: ['Large', 42] }],
+      ['a top-level array', ['Large', 'Small']],
+      ['a top-level number', 42],
+      ['a top-level boolean', true],
+      ['an empty "and" group', { or: [{ and: [] }] }],
+      ['an empty "and" group next to other items', { or: ['Large', { and: [] }, 'Small'] }],
+      ['a sparse "or" array', { or: new Array(1) }],
+      ['a sparse "and" array', { or: [{ and: new Array(1) }] }],
+    ];
+
+    it.each(malformedValues)('rejects %s with an error naming the field', async (_label, value) => {
+      await expect(resolver.resolveValue(value, keywordElement(), 'en')).rejects.toThrow(KEYWORD_ERROR);
+    });
+
+    it.each(malformedValues)('sends no list or write request for %s', async (_label, value) => {
+      await expect(resolver.resolveValue(value, keywordElement(), 'en')).rejects.toThrow(KEYWORD_ERROR);
+      expect(requestsBesidesTypeLookup()).toEqual([]);
+    });
+
+    it('describes the accepted shapes in the error', async () => {
+      const message = await rejectionMessage({ and: ['Large', 'Small'] });
+      expect(message).toContain('{ or: [...] }');
+      expect(message).toContain('{ and: [string, ...] }');
+    });
+
+    it('uses the element name when the alias is empty', async () => {
+      const el = makeElement({ type: 18, listId: 1, name: 'Keywords', alias: '' });
+      await expect(resolver.resolveValue({ and: ['Large'] }, el, 'en'))
+        .rejects.toThrow('Invalid Keyword Selector value for field "Keywords"');
+    });
+
+    it.each([
+      ['an object without "or"', { and: [SECRET] }],
+      ['"or" as a string', { or: SECRET }],
+      ['"and" as a string', { or: [{ and: SECRET }] }],
+      ['a top-level array', [SECRET]],
+      ['a number in "or"', { or: [123456789] }],
+      ['a top-level number', 123456789],
+    ])('does not echo the received value for %s', async (_label, value) => {
+      const message = await rejectionMessage(value);
+      expect(message).toContain(KEYWORD_ERROR);
+      expect(message).not.toContain(SECRET);
+      expect(message).not.toContain('123456789');
+    });
+
+    it('throws the validation error, not a TypeError, for a number in "and"', async () => {
+      const error = await resolver
+        .resolveValue({ or: [{ and: [42] }] }, keywordElement(), 'en')
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(TypeError);
+      expect((error as Error).message).toContain(KEYWORD_ERROR);
+    });
+
+    it('keeps "{ or: [] }" resolving to an empty string without a list request', async () => {
+      expect(await resolver.resolveValue({ or: [] }, keywordElement(), 'en')).toBe('');
+      expect(requestsBesidesTypeLookup()).toEqual([]);
+    });
+
+    it('keeps a plain string passing through', async () => {
+      expect(await resolver.resolveValue('already formatted', keywordElement(), 'en')).toBe('already formatted');
+    });
+
+    it('keeps OR items resolving to list item IDs', async () => {
+      expect(await resolver.resolveValue({ or: ['Large', 'Small'] }, keywordElement(), 'en')).toBe('1:1,1:2');
+    });
+
+    it('keeps AND groups joined with "&&"', async () => {
+      const input = { or: [{ and: ['Large', 'Small'] }] };
+      expect(await resolver.resolveValue(input, keywordElement(), 'en')).toBe('1:1&&1:2');
+    });
+
+    it('keeps free text and items already in "listId:itemId" form', async () => {
+      const input = { or: ['1:2', 'Custom', { and: ['2:5', 'Other free text'] }] };
+      expect(await resolver.resolveValue(input, keywordElement(), 'en')).toBe('1:2,Custom,2:5&&Other free text');
+    });
+
+    it('keeps accepting empty-string items so a read-back value can be saved', async () => {
+      expect(await resolver.resolveValue({ or: [''] }, keywordElement(), 'en')).toBe('');
+      expect(await resolver.resolveValue({ or: ['Large', '', 'Small'] }, keywordElement(), 'en')).toBe('1:1,,1:2');
+      expect(await resolver.resolveValue({ or: [{ and: ['Large', ''] }] }, keywordElement(), 'en')).toBe('1:1&&');
+      expect(await resolver.resolveValue({ or: [{ and: [''] }] }, keywordElement(), 'en')).toBe('');
+    });
+  });
+
   describe('group select with single value (not array)', () => {
     it('converts to string', async () => {
       const el = makeElement({ type: 17 });
