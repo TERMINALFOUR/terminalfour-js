@@ -188,7 +188,7 @@ await t4.section(8820).update({ name: 'x' });
 //        Edit the source section instead.
 ```
 
-Blocked on a mirror: `update`, `addSection`, `setPageLayouts`, `setMetaDatas`, `setEditRights`, `removeEditRights`, `setContentTypes`, `removeContentTypes`, `SectionItem.save()`, and all content writes in the section (`content.create`/`update`/`delete`/`purge`/`approveAll`, and a content item's `save`/`approve`/`move`/`duplicate`).
+Blocked on a mirror: `update`, `addSection`, `setPageLayouts`, `setMetaDatas`, `setEditRights`, `removeEditRights`, `setOwner`, `setContentTypes`, `removeContentTypes`, `SectionItem.save()`, and all content writes in the section (`content.create`/`update`/`delete`/`purge`/`approveAll`, and a content item's `save`/`approve`/`move`/`duplicate`).
 
 Still allowed: `delete()` and `purge()` (how you remove a mirror), `move()`, `publish()`, and all reads. Detect a mirror via `mirrorOf` (see [Read and update a section](#read-and-update-a-section)).
 
@@ -338,6 +338,23 @@ const owner = await t4.section(233).owner();
 `type` is the user's level: `'admin'`, `'power-user'`, `'moderator'`, `'contributor'`, or `'visitor'`.
 
 `owner()` returns `null` when the section has no owner. Owners are set per language, so pass `{ language }` to read another language's owner. A section doesn't inherit its parent's owner.
+
+Set or clear the owner with `setOwner()`. It changes one language at a time; other languages keep their own owner.
+
+```typescript
+await t4.section(233).setOwner(30);                      // user 30 owns section 233 in the default language
+await t4.section(233).setOwner(30, { language: 'es' });  // the Spanish owner
+await t4.section(233).setOwner(null);                    // remove the owner
+```
+
+`setOwner()` checks that the user exists before saving, so it needs an API key that can read users, such as an administrator key. It throws when the user doesn't exist or the ID isn't a positive whole number. Disabled users can be owners.
+
+A section can only have an owner in a language it has a name in. To set the owner in another language, name the section in that language first:
+
+```typescript
+await t4.section(233).update({ name: 'Noticias' }, { language: 'es' });
+await t4.section(233).setOwner(30, { language: 'es' });
+```
 
 ### Metadata
 
