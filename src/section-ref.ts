@@ -63,14 +63,14 @@ interface OwnerDTO {
   type: string;
 }
 
-/** User details from GET /user/{id} */
+/** User details from GET /user/{id}. The level is `userLevel`; only group member lists call it `authLevel`. */
 interface UserDTO {
   id: number;
   username: string;
   firstName: string;
   lastName: string;
   emailAddress: string;
-  authLevel?: number;
+  userLevel: number;
 }
 
 /** Meta tag definition from GET /meta */
@@ -510,13 +510,18 @@ export class SectionRef {
     });
   }
 
-  /** Returns the owner information for this section, including user details. */
-  async owner(options?: LanguageOption): Promise<Owner> {
+  /**
+   * Returns the section's owner in the given language, including user details, or
+   * `null` when the section has no owner in that language. Owners are per language,
+   * and a section doesn't inherit its parent's owner.
+   */
+  async owner(options?: LanguageOption): Promise<Owner | null> {
     const language = resolveLanguage(options?.language, this.defaultLanguage);
     const ownerDto = await this.httpClient.request<OwnerDTO>({
       method: 'GET',
       path: `/section/${this.sectionId}/${language}/owner`,
     });
+    if (!ownerDto.id) return null;
 
     const user = await this.httpClient.request<UserDTO>({
       method: 'GET',
@@ -525,7 +530,7 @@ export class SectionRef {
 
     return {
       id: ownerDto.id,
-      type: AUTH_LEVEL_MAP[user.authLevel ?? 2] ?? `unknown (${user.authLevel})`,
+      type: AUTH_LEVEL_MAP[user.userLevel] ?? `unknown (${user.userLevel})`,
       username: user.username,
       firstName: user.firstName,
       lastName: user.lastName,

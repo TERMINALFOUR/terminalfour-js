@@ -150,14 +150,14 @@ async function reverseKeywordValue(
   return { or: result };
 }
 
-/** User details from GET /user/{id} */
+/** User details from GET /user/{id}. The level is `userLevel`; only group member lists call it `authLevel`. */
 interface UserDTO {
   id: number;
   username: string;
   firstName: string;
   lastName: string;
   emailAddress: string;
-  authLevel?: number;
+  userLevel: number;
 }
 
 /** Per-client cache for group lookup, keyed by HttpClient instance */
@@ -219,7 +219,7 @@ async function reverseContentOwner(
 
     return {
       id: user.id,
-      type: AUTH_LEVEL_MAP[user.authLevel ?? 2] ?? `unknown (${user.authLevel})`,
+      type: AUTH_LEVEL_MAP[user.userLevel] ?? `unknown (${user.userLevel})`,
       username: user.username,
       firstName: user.firstName,
       lastName: user.lastName,

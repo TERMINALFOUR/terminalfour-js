@@ -504,7 +504,9 @@ describe('SectionRef', () => {
 
   describe('owner()', () => {
     const ownerDto = { id: 30, type: 'USER' };
-    const userDto = { id: 30, username: 'j.smith', firstName: 'Jane', lastName: 'Smith', emailAddress: 'jane@example.com', authLevel: 2 };
+    const ADMIN_LEVEL = 0;
+    const UNMAPPED_LEVEL = 7;
+    const userDto = { id: 30, username: 'j.smith', firstName: 'Jane', lastName: 'Smith', emailAddress: 'jane@example.com', userLevel: ADMIN_LEVEL };
 
     it('fetches owner and resolves user details', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
@@ -514,10 +516,9 @@ describe('SectionRef', () => {
       });
 
       const result = await ref.owner();
-
       expect(result).toEqual({
         id: 30,
-        type: 'contributor',
+        type: 'admin',
         username: 'j.smith',
         firstName: 'Jane',
         lastName: 'Smith',
@@ -525,17 +526,23 @@ describe('SectionRef', () => {
       });
     });
 
-    it('reports a user without an authLevel as a contributor (known bug #146)', async () => {
-      const { authLevel: _omitted, ...userWithoutAuthLevel } = userDto;
+    it('reads an unmapped user level as unknown', async () => {
       (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
         if (opts.path === '/section/233/en/owner') return ownerDto;
-        if (opts.path === '/user/30') return userWithoutAuthLevel;
+        if (opts.path === '/user/30') return { ...userDto, userLevel: UNMAPPED_LEVEL };
         throw new Error(`Unexpected: ${opts.path}`);
       });
-
       const result = await ref.owner();
+      expect(result?.type).toBe(`unknown (${UNMAPPED_LEVEL})`);
+    });
 
-      expect(result.type).toBe('contributor');
+    it('returns null for a section with no owner, without reading user 0', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/section/233/en/owner') return { id: 0, type: 'USER' };
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+      expect(await ref.owner()).toBeNull();
+      expect(http.request).toHaveBeenCalledTimes(1);
     });
 
     it('uses language override for owner endpoint', async () => {

@@ -132,7 +132,7 @@ describe('GroupResource', () => {
         members: [{ id: 30, username: 'admin', firstName: 'Admin', lastName: 'User', authLevel: 0, emailAddress: 'a@b.com' }],
       };
       if (opts.method === 'GET' && opts.path === '/user/61') return {
-        id: 61, username: 'editor', firstName: 'Editor', lastName: 'Person', authLevel: 1, emailAddress: 'e@b.com',
+        id: 61, username: 'editor', firstName: 'Editor', lastName: 'Person', userLevel: 1, emailAddress: 'e@b.com',
       };
       if (opts.method === 'PUT') return undefined;
       throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
@@ -145,9 +145,9 @@ describe('GroupResource', () => {
     const putCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
       (c: unknown[]) => (c[0] as { method: string }).method === 'PUT',
     );
-    const members = (putCall![0] as { body: { members: Array<{ id: number }> } }).body.members;
+    const members = (putCall![0] as { body: { members: Array<{ id: number; authLevel: number }> } }).body.members;
     expect(members).toHaveLength(2);
-    expect(members.map((m: { id: number }) => m.id)).toContain(61);
+    expect(members.find((m) => m.id === 61)?.authLevel).toBe(1);
   });
 
   it('Group.addMembers() updates the public members array after save', async () => {
@@ -158,7 +158,7 @@ describe('GroupResource', () => {
         members: [{ id: 30, username: 'admin', firstName: 'Admin', lastName: 'User', authLevel: 0, emailAddress: 'a@b.com' }],
       };
       if (opts.method === 'GET' && opts.path === '/user/61') return {
-        id: 61, username: 'editor', firstName: 'Editor', lastName: 'Person', authLevel: 2, emailAddress: 'e@b.com',
+        id: 61, username: 'editor', firstName: 'Editor', lastName: 'Person', userLevel: 1, emailAddress: 'e@b.com',
       };
       if (opts.method === 'PUT') return undefined;
       throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
@@ -173,7 +173,7 @@ describe('GroupResource', () => {
     expect(group.members).toHaveLength(2);
     expect(group.members.find(m => m.id === 61)).toBeDefined();
     expect(group.members.find(m => m.id === 61)!.username).toBe('editor');
-    expect(group.members.find(m => m.id === 61)!.userLevel).toBe('contributor');
+    expect(group.members.find(m => m.id === 61)!.userLevel).toBe('moderator');
   });
 
   it('Group.removeMembers() updates the public members array after save', async () => {
@@ -246,7 +246,7 @@ describe('GroupResource', () => {
     const GROUP_ID = 1;
     const EXISTING_MEMBER = { id: 30, username: 'admin', firstName: 'Admin', lastName: 'User', authLevel: 0, emailAddress: 'a@b.com' };
     const SECOND_MEMBER = { id: 31, username: 'second', firstName: 'Second', lastName: 'User', authLevel: 2, emailAddress: 's@b.com' };
-    const NEW_USER = { id: 61, username: 'editor', firstName: 'Editor', lastName: 'Person', authLevel: 2, emailAddress: 'e@b.com' };
+    const NEW_USER = { id: 61, username: 'editor', firstName: 'Editor', lastName: 'Person', userLevel: 2, emailAddress: 'e@b.com' };
     const requestMock = () => http.request as ReturnType<typeof vi.fn>;
     const putCalls = () => requestMock().mock.calls.filter(([opts]) => opts.method === 'PUT');
     const putBody = () => putCalls()[0][0].body;
@@ -362,12 +362,14 @@ describe('GroupResource', () => {
     const PLACEHOLDER_ID = 0;
     const REAL_ID = 42;
     const GROUP_NAME = 'New Group';
-    const ADMIN_USER = { id: 38, username: 'admin', firstName: 'Admin', lastName: 'Admin', authLevel: 0, emailAddress: 'a@b.com' };
+    const ADMIN_LEVEL = 0;
+    const ADMIN_USER = { id: 38, username: 'admin', firstName: 'Admin', lastName: 'Admin', userLevel: ADMIN_LEVEL, emailAddress: 'a@b.com' };
+    const ADMIN_MEMBER = { id: 38, username: 'admin', firstName: 'Admin', lastName: 'Admin', authLevel: ADMIN_LEVEL, emailAddress: 'a@b.com' };
 
     function rawGroup(id: number) {
       return {
         id, name: GROUP_NAME, description: 'Desc', membersCount: 1, enabled: true, ldap: false,
-        children: [], groupChildren: [], emailAddress: 'g@b.com', members: [ADMIN_USER],
+        children: [], groupChildren: [], emailAddress: 'g@b.com', members: [ADMIN_MEMBER],
       };
     }
 
@@ -402,7 +404,7 @@ describe('GroupResource', () => {
       await resource.create({ name: GROUP_NAME, members: [38] });
 
       const post = calls.find((c) => c.method === 'POST' && c.path === '/group');
-      expect((post?.body as { members: Array<{ id: number }> }).members[0].id).toBe(38);
+      expect((post?.body as { members: Array<{ id: number; authLevel: number }> }).members[0]).toMatchObject({ id: 38, authLevel: ADMIN_LEVEL });
     });
 
     it('throws when the created group cannot be found in the list', async () => {
