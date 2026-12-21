@@ -741,11 +741,17 @@ describe('Handlebars', () => {
 
     type Kind = (typeof KINDS)[number];
 
+    /** A config page answer holding one integer option, or the error a failed request throws. */
+    function configOption(name: string, value: string | Error) {
+      if (value instanceof Error) throw value;
+      return { options: [{ name, type: 'integer', value }] };
+    }
+
     function mockConfigIds(
       k: Kind,
       opts: {
-        sectionIds?: string[];
-        contentTypeIds?: string[];
+        sectionIds?: Array<string | Error>;
+        contentTypeIds?: Array<string | Error>;
         delayMs?: number;
         delayPath?: string;
       } = {},
@@ -761,26 +767,10 @@ describe('Handlebars', () => {
         if (delayMs > 0 && req.path === opts.delayPath) await delay(delayMs);
 
         if (req.method === 'POST' && req.path === k.sectionPath) {
-          return {
-            options: [
-              {
-                name: k.sectionOption,
-                type: 'integer',
-                value: nth(sectionIds, n),
-              },
-            ],
-          };
+          return configOption(k.sectionOption, nth(sectionIds, n));
         }
         if (req.method === 'POST' && req.path === k.ctPath) {
-          return {
-            options: [
-              {
-                name: k.ctOption,
-                type: 'integer',
-                value: nth(contentTypeIds, n),
-              },
-            ],
-          };
+          return configOption(k.ctOption, nth(contentTypeIds, n));
         }
         if (req.method === 'GET' && /^\/hierarchy\/\d+\/en\/contents/.test(req.path)) {
           return {
@@ -831,6 +821,22 @@ describe('Handlebars', () => {
         expect(fetchesOf(calls, k.sectionPath)).toHaveLength(2);
         const getPaths = calls.filter((c) => c.method === 'GET').map((c) => c.path);
         expect(getPaths.some((p) => p.startsWith(`/hierarchy/${k.sectionIds[1]}/en/contents`))).toBe(true);
+      });
+
+      it('retries the section id after a failed lookup', async () => {
+        const lookupFailure = new Error('503 Service Unavailable');
+        const calls = mockConfigIds(k, { sectionIds: [lookupFailure, k.sectionIds[0]] });
+        await expect(resource().list()).rejects.toBe(lookupFailure);
+        await expect(resource().list()).resolves.toHaveLength(1);
+        expect(fetchesOf(calls, k.sectionPath)).toHaveLength(2);
+      });
+
+      it('retries the content type id after a failed lookup', async () => {
+        const lookupFailure = new Error('503 Service Unavailable');
+        const calls = mockConfigIds(k, { contentTypeIds: [lookupFailure, k.contentTypeIds[0]] });
+        await expect(resource().create({ name: 'newItem', code: 'a' })).rejects.toBe(lookupFailure);
+        await expect(resource().create({ name: 'newItem', code: 'a' })).resolves.toBeDefined();
+        expect(fetchesOf(calls, k.ctPath)).toHaveLength(2);
       });
 
       it('re-fetches the content type id after invalidateAllCaches()', async () => {

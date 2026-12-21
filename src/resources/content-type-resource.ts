@@ -18,6 +18,7 @@ import {
   resolveTemporaryElementIds,
 } from '../content-type-conditionals.js';
 import { CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES, LayoutLookups, LayoutOptions, LayoutProcessor, resolveFileExtension, resolveProcessorId, resolveSyntaxId } from '../layout-lookups.js';
+import { cachedLookup } from '../layout-lookups.js';
 
 /** Raw content type element from the API response */
 interface ApiContentTypeElement {
@@ -292,6 +293,22 @@ function rawElementName(el: ApiContentTypeElement): string {
 /** True if the raw content type has an element matching `name` (alias or name). */
 function rawHasElement(raw: ApiContentType, name: string): boolean {
   return (raw.contentTypeElements ?? []).some((el) => rawElementName(el) === name);
+}
+
+/** True when an HTML element of the raw content type has an editor set, the only case that reads the editor names. */
+function hasHtmlEditorSet(raw: ApiContentType, typeMap: Map<number, string>): boolean {
+  return (raw.contentTypeElements ?? []).some(
+    (el) => el.contentTypeElementConfiguration?.editorID != null && resolveTypeName(el.type, typeMap) === 'HTML',
+  );
+}
+
+/** Resolves an editor name, ignoring case, to its ID. Throws listing the valid editors when it isn't one. */
+function resolveEditorId(name: string, editorMap: Map<number, string>): number {
+  for (const [id, editorName] of editorMap) {
+    if (editorName.toLowerCase() === name.toLowerCase()) return id;
+  }
+  const valid = Array.from(editorMap.values()).map((editorName) => `"${editorName}"`).join(', ');
+  throw new Error(`Unknown editor "${name}". Valid options: ${valid}`);
 }
 
 function resolveTypeName(type: unknown, typeMap: Map<number, string>): string {
@@ -1615,16 +1632,10 @@ export class ContentTypeResource {
   private readonly httpClient: HttpClient;
   private readonly defaultLanguage: string;
   private readonly validationRules: ValidationRules;
-  private typeMapPromise: Promise<Map<number, string>> | null = null;
-  private typeMapExpiresAt = 0;
-  private typeMapEpoch = -1;
-  private editorMapPromise: Promise<Map<number, string>> | null = null;
-  private editorMapExpiresAt = 0;
-  private editorMapEpoch = -1;
+  private readonly typeMapCache = new TtlValue<Promise<Map<number, string>>>();
+  private readonly editorMapCache = new TtlValue<Promise<Map<number, string>>>();
+  private readonly existingNamesCache = new TtlValue<Promise<string[]>>();
   private readonly layoutLookups: LayoutLookups;
-  private existingNamesPromise: Promise<string[]> | null = null;
-  private existingNamesExpiresAt = 0;
-  private existingNamesEpoch = -1;
 
   constructor(httpClient: HttpClient, defaultLanguage = 'en') {
     this.httpClient = httpClient;
@@ -1633,33 +1644,28 @@ export class ContentTypeResource {
     this.layoutLookups = new LayoutLookups(httpClient, CONTENT_LAYOUT_PROCESSOR_TYPE, CONTENT_PROCESSOR_NAMES);
   }
 
-  /** Fetches and caches element type ID → name map from GET /type/ */
+  /** Fetches and caches element type ID → name map from GET /type/. A failed lookup is not cached. */
   private getTypeMap(): Promise<Map<number, string>> {
-    if (!this.typeMapPromise || Date.now() > this.typeMapExpiresAt || this.typeMapEpoch < getCacheEpoch()) {
-      this.typeMapExpiresAt = Date.now() + DEFAULT_CACHE_TTL;
-      this.typeMapEpoch = getCacheEpoch();
-      this.typeMapPromise = this.httpClient.request<Array<{ id: number; name: string }>>({
+    return cachedLookup(this.typeMapCache, () =>
+      this.httpClient.request<Array<{ id: number; name: string }>>({
         method: 'GET',
         path: '/type/',
-      }).then((types) => new Map(types.map((t) => [t.id, t.name])));
-    }
-    return this.typeMapPromise;
+      }).then((types) => new Map(types.map((t) => [t.id, t.name]))),
+    );
   }
 
-  /** Fetches and caches HTML editor ID → name map from GET /htmlEditor */
+  /**
+   * Fetches and caches HTML editor ID → name map from GET /htmlEditor. A failed
+   * lookup is raised and not cached: an empty map would read every HTML field's
+   * editor as `Editor <id>`, which a later `save()` then rejects as unknown.
+   */
   private getEditorMap(): Promise<Map<number, string>> {
-    if (!this.editorMapPromise || Date.now() > this.editorMapExpiresAt || this.editorMapEpoch < getCacheEpoch()) {
-      this.editorMapExpiresAt = Date.now() + DEFAULT_CACHE_TTL;
-      this.editorMapEpoch = getCacheEpoch();
-      this.editorMapPromise = this.httpClient.request<Array<{ id: number; name: string }>>({
+    return cachedLookup(this.editorMapCache, () =>
+      this.httpClient.request<Array<{ id: number; name: string }>>({
         method: 'GET',
         path: '/htmlEditor',
-      }).then(
-        (editors) => new Map(editors.map((e) => [e.id, e.name])),
-        () => new Map<number, string>(),
-      );
-    }
-    return this.editorMapPromise;
+      }).then((editors) => new Map(editors.map((e) => [e.id, e.name]))),
+    );
   }
 
   /**
@@ -1668,32 +1674,23 @@ export class ContentTypeResource {
    *
    * Caching matters because `GET /contenttype?excludeElements=true` returns every
    * content type on the instance, so an uncached fetch on every `create()` could
-   * be heavy. It is safe because the cache is gated on the global cache epoch
-   * (the same TTL + epoch idiom as `getTypeMap`/`getEditorMap`): a successful
-   * `create()` calls `invalidateAllCaches()`, bumping the epoch, so the very next
-   * create refetches and sees the name just created — two creates in a row can't
-   * race into a stale suffix.
+   * be heavy. It is safe because the cache is gated on the global cache epoch:
+   * a successful `create()` calls `invalidateAllCaches()`, bumping the epoch, so
+   * the very next create refetches and sees the name just created — two creates
+   * in a row can't race into a stale suffix.
    *
-   * Unlike `getEditorMap`, a fetch failure is **not** swallowed: if existing
-   * names can't be read, uniqueness can't be guaranteed, so the rejection
-   * propagates (per DECISIONS #123). The in-flight promise is cleared on
-   * rejection so a transient failure doesn't poison the cache for the TTL window.
+   * A fetch failure is **not** swallowed: if existing names can't be read,
+   * uniqueness can't be guaranteed, so the rejection propagates (per DECISIONS
+   * #123). A rejected read is evicted, so a transient failure doesn't poison the
+   * cache for the TTL window.
    */
   private getExistingNames(): Promise<string[]> {
-    if (!this.existingNamesPromise || Date.now() > this.existingNamesExpiresAt || this.existingNamesEpoch < getCacheEpoch()) {
-      this.existingNamesExpiresAt = Date.now() + DEFAULT_CACHE_TTL;
-      this.existingNamesEpoch = getCacheEpoch();
-      this.existingNamesPromise = this.httpClient.request<ApiContentType[]>({
+    return cachedLookup(this.existingNamesCache, () =>
+      this.httpClient.request<ApiContentType[]>({
         method: 'GET',
         path: '/contenttype?excludeElements=true',
-      })
-        .then((types) => types.map((ct) => decodeHtmlEntities(ct.alias || ct.name)))
-        .catch((error) => {
-          this.existingNamesPromise = null;
-          throw error;
-        });
-    }
-    return this.existingNamesPromise;
+      }).then((types) => types.map((ct) => decodeHtmlEntities(ct.alias || ct.name))),
+    );
   }
 
   /**
@@ -1761,24 +1758,28 @@ export class ContentTypeResource {
    * Retrieves a single content type definition by ID.
    */
   async get(id: number): Promise<ContentType> {
-    const [raw, typeMap, editorMap] = await Promise.all([
+    const [raw, typeMap] = await Promise.all([
       this.httpClient.request<ApiContentType>({ method: 'GET', path: `/contenttype/${id}` }),
       this.getTypeMap(),
-      this.getEditorMap(),
     ]);
-    return this.buildContentType(raw, typeMap, editorMap);
+    return this.buildContentType(raw, typeMap);
   }
 
   /**
    * Builds a `ContentType` from a raw definition, resolving list names and reading
    * its conditionals into friendly names.
+   *
+   * Without `editorMap`, the editor list is read only when an HTML element has an
+   * editor set, so a failed `GET /htmlEditor` doesn't block reading a content type
+   * that shows no editor.
    */
   private async buildContentType(
     raw: ApiContentType,
     typeMap: Map<number, string>,
-    editorMap: Map<number, string>,
+    editorMap?: Map<number, string>,
   ): Promise<ContentType> {
-    const result = mapContentType(raw, typeMap, editorMap);
+    const editors = editorMap ?? (hasHtmlEditorSet(raw, typeMap) ? await this.getEditorMap() : undefined);
+    const result = mapContentType(raw, typeMap, editors);
     await this.resolveListNames([result.data]);
     const { conditionals, baseline } = await readConditionals(
       raw.conditionals,
@@ -1882,6 +1883,9 @@ export class ContentTypeResource {
    *
    * - A `Name` element is always added as the first element. It is used as the
    *   filename unless another element sets `useAsFilename`.
+   * - The editor list is read before the POST when any element is HTML, and the
+   *   returned content type reads its editors from that list, so a failed editor
+   *   read can't make `create()` throw after the content type exists.
    * - All caches are invalidated after the POST, because a new content type may affect cached lookups.
    * - Without conditionals, it waits until the new content type and the given element names are
    *   readable from the server before resolving.
@@ -1959,7 +1963,7 @@ export class ContentTypeResource {
     const conditionalElements: ConditionalElement[] = [{ id: 1, name: 'Name', type: 'Plain Text', listId: 0 }];
 
     let elementIdForFilename = 1;
-    let editorMapForCreate: Map<string, { id: number; name: string }> | null = null;
+    let editorMap: Map<number, string> | undefined;
     const repeaterLayoutChecks: RepeaterLayoutCheck[] = [];
 
     for (let i = 0; i < data.elements.length; i++) {
@@ -2016,20 +2020,9 @@ export class ContentTypeResource {
         };
       }
 
-      if (isHtml && el.editor) {
-        if (!editorMapForCreate) {
-          const editors = await this.httpClient.request<Array<{ id: number; name: string }>>({
-            method: 'GET',
-            path: '/htmlEditor',
-          });
-          editorMapForCreate = new Map(editors.map((e) => [e.name.toLowerCase(), e]));
-        }
-        const match = editorMapForCreate.get(el.editor.toLowerCase());
-        if (!match) {
-          const valid = Array.from(editorMapForCreate.values()).map((e) => `"${e.name}"`).join(', ');
-          throw new Error(`Unknown editor "${el.editor}". Valid options: ${valid}`);
-        }
-        elDef.contentTypeElementConfiguration = { editorID: match.id };
+      if (isHtml) {
+        editorMap ??= await this.getEditorMap();
+        if (el.editor) elDef.contentTypeElementConfiguration = { editorID: resolveEditorId(el.editor, editorMap) };
       }
 
       contentTypeElements.push(elDef);
@@ -2074,7 +2067,6 @@ export class ContentTypeResource {
     invalidateAllCaches();
 
     const expectedNames = data.elements.map((el) => el.name);
-    const editorMap = await this.getEditorMap();
     if (conditionals.length > 0) {
       const createdRaw = await this.readCreatedWithConditionals(raw.id, uniqueName, expectedNames, conditionals, temporaryNames, options);
       return this.buildContentType(createdRaw, typeMap, editorMap);
