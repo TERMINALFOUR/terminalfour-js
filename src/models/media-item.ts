@@ -157,7 +157,8 @@ export class MediaItem {
 
   private readonly _httpClient!: HttpClient;
   private _rawData!: RawMediaDTO;
-  private _fieldKeyMap: Map<string, string>;
+  /** Lower-cased field name → the field's name as read and its raw element key. */
+  private _fieldKeyMap: Map<string, { friendlyName: string; rawKey: string }>;
   private _lastStoredContent!: string | null;
   private readonly _mediaTypeNameLookup!: MediaTypeNameLookup | null;
 
@@ -195,6 +196,8 @@ export class MediaItem {
    * changing or deleting a field value in place) or `file` while `save()` is still running
    * are kept, not overwritten by the refresh, and are sent by the next `save()`.
    *
+   * @throws Error before any request when `fields` holds a name that is not a field of this
+   * media item, listing the valid field names.
    * @throws Error with the original error as `cause` if the update succeeded but the re-read
    * failed or did not return a complete copy of this media item.
    */
@@ -208,8 +211,12 @@ export class MediaItem {
 
     const elementsObj: Record<string, unknown> = {};
     for (const [friendlyName, value] of Object.entries(sent.fields)) {
-      const rawKey = this._fieldKeyMap.get(friendlyName.toLowerCase());
-      if (rawKey) elementsObj[rawKey] = value;
+      const field = this._fieldKeyMap.get(friendlyName.toLowerCase());
+      if (!field) {
+        const validNames = [...this._fieldKeyMap.values()].map((known) => `"${known.friendlyName}"`).join(', ');
+        throw new Error(`Unknown field "${friendlyName}" on this media type. Valid fields are: ${validNames}`);
+      }
+      elementsObj[field.rawKey] = value;
     }
 
     const hasFileReplacement = sent.file !== null;
@@ -429,7 +436,7 @@ export class MediaItem {
       const friendlyName = templateEl?.alias || parsed.name;
 
       this.fields[friendlyName] = value;
-      this._fieldKeyMap.set(friendlyName.toLowerCase(), rawKey);
+      this._fieldKeyMap.set(friendlyName.toLowerCase(), { friendlyName, rawKey });
     }
   }
 }

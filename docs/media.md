@@ -100,7 +100,7 @@ const stylesheet = await t4.media.create({
 
 ### Direct update
 
-Unknown options throw before any request is sent. Supported options: `name`, `description`, `mediaTypeId`, `fields`, `file`, `content`, `syntaxType`.
+Unknown options throw before any request is sent. Supported options: `name`, `description`, `mediaTypeId`, `fields`, `file`, `content`, `syntaxType`. A name in `fields` that is not a field of the media item also throws before any request, and the error lists the valid field names. This applies to `save()` as well.
 
 ```typescript
 await t4.media.update(10928, {
