@@ -2314,7 +2314,7 @@ export class NavigationResource {
 
     if (method === 'section') {
       if (!input.section) throw new Error('section is required when detailMethod is "section"');
-      await this.validateSectionExists(input.section);
+      await this.validateSectionExists(input.section, 'section');
       section = input.section;
     } else if (input.section && input.section > 0) {
       throw new Error('section can only be set when detailMethod is "section"');
@@ -2360,7 +2360,7 @@ export class NavigationResource {
     }
 
     if (input.displaySpecificBranch && input.specificBranchId) {
-      await this.validateSectionExists(input.specificBranchId);
+      await this.validateSectionExists(input.specificBranchId, 'specificBranchId');
     }
     if (input.specificBranchId && !input.displaySpecificBranch) {
       throw new Error('specificBranchId can only be set when displaySpecificBranch is true');
@@ -2407,7 +2407,7 @@ export class NavigationResource {
 
     if (startSection === 'specific') {
       if (!input.section) throw new Error('section is required when startSection is "specific"');
-      await this.validateSectionExists(input.section);
+      await this.validateSectionExists(input.section, 'section');
     } else if (input.section) {
       throw new Error('section can only be set when startSection is "specific"');
     }
@@ -2487,7 +2487,7 @@ export class NavigationResource {
 
     if (fetchMethod === 'branch' || fetchMethod === 'section') {
       if (!input.section) throw new Error(`section is required when fetchMethod is "${fetchMethod}"`);
-      await this.validateSectionExists(input.section);
+      await this.validateSectionExists(input.section, 'section');
     } else if (input.section && input.section > 0) {
       throw new Error('section can only be set when fetchMethod is "branch" or "section"');
     }
@@ -2535,7 +2535,7 @@ export class NavigationResource {
 
     if (keywordFetchMethod === 'section') {
       if (!input.keywordSection) throw new Error('keywordSection is required when keywordFetchMethod is "section"');
-      await this.validateSectionExists(input.keywordSection);
+      await this.validateSectionExists(input.keywordSection, 'keywordSection');
     } else if (input.keywordSection && input.keywordSection > 0) {
       throw new Error('keywordSection can only be set when keywordFetchMethod is "section"');
     }
@@ -2552,7 +2552,7 @@ export class NavigationResource {
         throw new Error('Cannot set both searchSection and searchSectionElement. Use one or the other.');
       }
       if (input.searchSection) {
-        await this.validateSectionExists(input.searchSection);
+        await this.validateSectionExists(input.searchSection, 'searchSection');
       }
       if (input.searchSectionElement && input.keywordContentTypeId && input.keywordContentTypeId > 0) {
         const elements = await this.getContentTypeElements(input.keywordContentTypeId);
@@ -2754,7 +2754,7 @@ export class NavigationResource {
 
     if (fetchMethod === 'section') {
       if (!input.section) throw new Error('section is required when fetchMethod is "section"');
-      await this.validateSectionExists(input.section);
+      await this.validateSectionExists(input.section, 'section');
     }
 
     if (fetchMethod === 'child') {
@@ -2790,7 +2790,7 @@ export class NavigationResource {
   /** Builds properties for Top Stories with section validation. */
   private async buildTopStoriesProperties(input: TopStoriesProperties): Promise<Record<string, { value: string }>> {
     if (!input.section) throw new Error('section is required for Top Stories navigation');
-    await this.validateSectionExists(input.section);
+    await this.validateSectionExists(input.section, 'section');
 
     return {
       'section': { value: String(input.section) },
@@ -2864,20 +2864,20 @@ export class NavigationResource {
         break;
       case 'branch':
         if (!input.section) throw new Error('section is required when fetchMethod is "branch"');
-        await this.validateSectionExists(input.section);
+        await this.validateSectionExists(input.section, 'section');
         section = input.section;
         numToRecurse = input.numToRecurse ?? 0;
         break;
       case 'branch-at-level':
         if (!input.section) throw new Error('section is required when fetchMethod is "branch-at-level"');
-        await this.validateSectionExists(input.section);
+        await this.validateSectionExists(input.section, 'section');
         section = input.section;
         level = input.level ?? 0;
         numToRecurse = input.numToRecurse ?? 0;
         break;
       case 'section':
         if (!input.section) throw new Error('section is required when fetchMethod is "section"');
-        await this.validateSectionExists(input.section);
+        await this.validateSectionExists(input.section, 'section');
         section = input.section;
         break;
     }
@@ -2908,7 +2908,7 @@ export class NavigationResource {
     const enableContentCount = input.enableContentCount ?? false;
 
     if (startSection > 0) {
-      await this.validateSectionExists(startSection);
+      await this.validateSectionExists(startSection, 'startSection');
     }
 
     if (!enableContentCount) {
@@ -3061,7 +3061,7 @@ export class NavigationResource {
         await this.validateMediaExists(branch.stylesheet, `branches[${i}].stylesheet`);
 
         if (branch.rootSection != null) {
-          await this.validateSectionExists(branch.rootSection);
+          await this.validateSectionExists(branch.rootSection, `branches[${i}].rootSection`);
         }
 
         result[`style-sheet-${n}`] = { value: String(branch.stylesheet) };
@@ -3086,14 +3086,14 @@ export class NavigationResource {
   }
 
   /** Validates that a section exists by ID. */
-  private async validateSectionExists(id: number): Promise<void> {
+  private async validateSectionExists(id: number, fieldName: string): Promise<void> {
     try {
       await this.httpClient.request<unknown>({
         method: 'GET',
         path: `/hierarchy/${id}/en`,
       });
     } catch {
-      throw new Error(`Invalid rootSection: section ${id} not found`);
+      throw new Error(`Invalid ${fieldName}: section ${id} not found`);
     }
   }
 
