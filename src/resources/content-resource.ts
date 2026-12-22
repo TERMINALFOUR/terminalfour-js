@@ -260,6 +260,13 @@ export class ContentResource {
       context,
     );
 
+    for (const element of template.contentType.contentTypeElements) {
+      const key = `${element.name}#${element.id}:${element.type}`;
+      if (key in elements) continue;
+      if ((await this.typeRegistry.getNameById(element.type)) === 'Repeater') {
+        elements[key] = [];
+      }
+    }
     const statusName = data.status ?? 'pending';
     const statusCode = STATUS_CODES[statusName] ?? 1;
 

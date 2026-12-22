@@ -316,6 +316,49 @@ describe('ContentResource', () => {
       expect(opts.path).toContain('233');
     });
 
+    describe('Repeater left out of fields', () => {
+      const repeaterTemplate = {
+        ...mockTemplate,
+        contentType: {
+          ...mockTemplate.contentType,
+          contentTypeElements: [
+            ...mockTemplate.contentType.contentTypeElements,
+            { id: 20, name: 'Slides', alias: 'Slides', type: 19, sequence: 4, listId: 0 },
+          ],
+        },
+      };
+
+      async function createBody(fields: Record<string, unknown>) {
+        const base = (http.request as ReturnType<typeof vi.fn>).getMockImplementation() as (
+          opts: { method: string; path: string },
+        ) => Promise<unknown>;
+        (http.request as ReturnType<typeof vi.fn>).mockImplementation(
+          async (opts: { method: string; path: string }) => (
+            opts.path === '/content/type/44/233' ? repeaterTemplate : base(opts)
+          ),
+        );
+        await resource.create({ type: 44, name: 'X', fields });
+        const call = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+          (c: unknown[]) => {
+            const o = c[0] as { method: string; path: string };
+            return o.method === 'POST' && o.path === '/content/233/en';
+          },
+        );
+        return (call![0] as { body: { elements: Record<string, unknown> } }).body;
+      }
+
+      it('sends an empty array for a Repeater that is not given', async () => {
+        const body = await createBody({ Title: 'x' });
+        expect(body.elements['Slides#20:19']).toEqual([]);
+      });
+
+      it('keeps the Repeater value when it is given', async () => {
+        const slides = [{ name: 'Slide 1', fields: {} }];
+        const body = await createBody({ Title: 'x', Slides: slides });
+        expect(body.elements['Slides#20:19']).toEqual(slides);
+      });
+    });
+
     it('throws descriptive error when field name does not match any element', async () => {
       await expect(
         resource.create({ type: 44, name: 'Bad Item', fields: { 'Nonexistent Field': 'value' } }),
