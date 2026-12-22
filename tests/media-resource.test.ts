@@ -294,6 +294,41 @@ describe('MediaResource', () => {
       expect(elements['Photo Credit#14:1']).toBe('New Credit');
     });
 
+    it('throws on an unknown field name, listing the valid fields, and sends no POST', async () => {
+      setupSaveMocks();
+      const item = await resource.get(10928);
+      item.fields['Typo'] = 'x';
+
+      await expect(item.save()).rejects.toThrow(
+        'Unknown field "Typo" on this media type. Valid fields are: "Photo Credit", "keywords"',
+      );
+      const writeCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
+      );
+      expect(writeCall).toBeUndefined();
+    });
+
+    it('throws on an internal element name given as a field', async () => {
+      setupSaveMocks();
+      const item = await resource.get(10928);
+      item.fields['syntax'] = 2;
+
+      await expect(item.save()).rejects.toThrow('Unknown field "syntax" on this media type');
+    });
+
+    it('matches a field name in any letter case', async () => {
+      setupSaveMocks();
+      const item = await resource.get(10928);
+      item.fields['photo credit'] = 'Lower Case Credit';
+      await item.save();
+
+      const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
+      );
+      const elements = JSON.parse((postCall![0] as { formData: FormData }).formData.get('elements') as string);
+      expect(elements['Photo Credit#14:1']).toBe('Lower Case Credit');
+    });
+
     it('does not include file fields when file is null', async () => {
       setupSaveMocks();
       const item = await resource.get(10928);
@@ -398,6 +433,23 @@ describe('MediaResource', () => {
         (c: unknown[]) => (c[0] as { method: string }).method === 'POST' && (c[0] as { path: string }).path.includes('/media/category/'),
       );
       expect(postCall).toBeDefined();
+    });
+
+    it('throws on an unknown field name and sends no POST', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { method: string; path: string }) => {
+        if (opts.path === '/media/10928/smxx') return rawMediaResponse;
+        if (opts.path === '/mediaType') return mediaTypes;
+        if (opts.path.includes('/media/category/')) return undefined;
+        throw new Error(`Unexpected: ${opts.method} ${opts.path}`);
+      });
+
+      await expect(resource.update(10928, { fields: { Typo: 'x' } })).rejects.toThrow(
+        'Unknown field "Typo" on this media type. Valid fields are: "Photo Credit", "keywords"',
+      );
+      const writeCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
+      );
+      expect(writeCall).toBeUndefined();
     });
 
     it('accepts file for replacement', async () => {
