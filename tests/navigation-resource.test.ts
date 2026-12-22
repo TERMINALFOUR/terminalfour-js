@@ -776,7 +776,7 @@ describe('NavigationResource', () => {
           defaultStylesheet: 11299,
           branches: [{ stylesheet: 4767, rootSection: 99999 }],
         },
-      })).rejects.toThrow('Invalid rootSection: section 99999 not found');
+      })).rejects.toThrow('Invalid branches[0].rootSection: section 99999 not found');
     });
   });
 
@@ -1042,6 +1042,19 @@ describe('NavigationResource', () => {
         type: 'pagination', name: 'Pag',
         properties: { contentTypeId: 67, fetchMethod: 'section' },
       })).rejects.toThrow('section is required when fetchMethod is "section"');
+    });
+
+    it('names section when the section does not exist', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/contenttype/67') return { id: 67 };
+        if (opts.path === '/hierarchy/99999/en') throw new Error('Not found');
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+
+      await expect(resource.create({
+        type: 'pagination', name: 'Pag',
+        properties: { contentTypeId: 67, fetchMethod: 'section', section: 99999 },
+      })).rejects.toThrow('Invalid section: section 99999 not found');
     });
 
     it('validates section and allows numToRecurse for branch-at-level', async () => {
@@ -1544,7 +1557,7 @@ describe('NavigationResource', () => {
       await expect(resource.create({
         type: 'top-stories', name: 'TS',
         properties: { section: 99999 },
-      })).rejects.toThrow('Invalid rootSection: section 99999 not found');
+      })).rejects.toThrow('Invalid section: section 99999 not found');
     });
 
     it('transforms properties on read', async () => {
@@ -1594,6 +1607,18 @@ describe('NavigationResource', () => {
       expect(props['levels'].value).toBe('0');
       expect(props['show_relative_child_sections'].value).toBe('no');
       expect(props['enable_content_count'].value).toBe('no');
+    });
+
+    it('names startSection when the start section does not exist', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/hierarchy/99999/en') throw new Error('Not found');
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+
+      await expect(resource.create({
+        type: 'site-map', name: 'Site Map',
+        properties: { startSection: 99999 },
+      })).rejects.toThrow('Invalid startSection: section 99999 not found');
     });
 
     it('validates section when non-zero', async () => {
@@ -2003,6 +2028,18 @@ describe('NavigationResource', () => {
       expect(props['level'].value).toBe('2');
       expect(props['numtorecurse'].value).toBe('3');
       expect(props['link-display-type'].value).toBe('link-display-ul');
+    });
+
+    it('names specificBranchId when the specific branch does not exist', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/hierarchy/99999/en') throw new Error('Not found');
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+
+      await expect(resource.create({
+        type: 'link-menu', name: 'Nav',
+        properties: { menuType: 'children', displaySpecificBranch: true, specificBranchId: 99999 },
+      })).rejects.toThrow('Invalid specificBranchId: section 99999 not found');
     });
 
     it('creates children with specific branch validation', async () => {
@@ -2534,6 +2571,33 @@ describe('NavigationResource', () => {
         type: 'keyword-search', name: 'KW',
         properties: { contentFetchMethod: 'section', searchSection: 1, searchSectionElement: 'Foo' },
       })).rejects.toThrow('Cannot set both searchSection and searchSectionElement');
+    });
+
+    it('names keywordSection when the keyword section does not exist', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/hierarchy/99999/en') throw new Error('Not found');
+        if (opts.path.startsWith('/hierarchy/')) return { id: 233 };
+        if (opts.path.startsWith('/contenttype/')) return { id: 343, contentTypeElements: [] };
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+
+      await expect(resource.create({
+        type: 'keyword-search', name: 'KW',
+        properties: { keywordFetchMethod: 'section', keywordSection: 99999, keywordContentTypeId: 343, contentFetchMethod: 'section', searchSection: 233 },
+      })).rejects.toThrow('Invalid keywordSection: section 99999 not found');
+    });
+
+    it('names searchSection when the search section does not exist', async () => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/hierarchy/99999/en') throw new Error('Not found');
+        if (opts.path.startsWith('/contenttype/')) return { id: 343, contentTypeElements: [] };
+        throw new Error(`Unexpected: ${opts.path}`);
+      });
+
+      await expect(resource.create({
+        type: 'keyword-search', name: 'KW',
+        properties: { keywordContentTypeId: 343, contentFetchMethod: 'section', searchSection: 99999 },
+      })).rejects.toThrow('Invalid searchSection: section 99999 not found');
     });
 
     it('transforms properties on read', async () => {
