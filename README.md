@@ -109,6 +109,7 @@ Start with [Getting Started](./docs/getting-started.md), then use the resource g
 - [Channels](./docs/channels.md): create, update, delete, microsites and publishing
 - [Navigation](./docs/navigation.md): all navigation object types, including A to Z, Breadcrumbs, and Site Map
 - [Handlebars](./docs/handlebars.md): custom helpers and partials
+- [PXL Filters](./docs/pxl-filters.md): CRUD for PXL filters, gated on PXL being enabled
 - [Error Handling](./docs/error-handling.md): `T4ApiError`, debugging, and cache management
 - [TypeScript Reference](./docs/typescript.md): exported types and interfaces
 

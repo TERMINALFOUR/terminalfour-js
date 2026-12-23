@@ -118,7 +118,7 @@ await t4.section(482).update({ name: '   ' });
 // Error: Section name cannot be empty
 ```
 
-This covers content types, content items, sections, lists, groups, page layouts, media, media types, media categories, navigation objects, and Handlebars helpers/partials.
+This covers content types, content items, sections, lists, groups, page layouts, media, media types, media categories, navigation objects, Handlebars helpers/partials, and PXL filters.
 
 ## Unknown update options
 
@@ -151,8 +151,8 @@ You still need to clear the cache manually when configuration changes **outside*
 t4.clearCache();
 ```
 
-This clears cached content type templates, list values, element types, meta tags, group trees, and media types immediately.
+This clears cached content type templates, list values, element types, meta tags, group trees, media types, and whether PXL is enabled immediately.
 
 ---
 
-**Previous:** [Handlebars](./handlebars.md) · **Next:** [TypeScript Reference](./typescript.md)
+**Previous:** [PXL Filters](./pxl-filters.md) · **Next:** [TypeScript Reference](./typescript.md)

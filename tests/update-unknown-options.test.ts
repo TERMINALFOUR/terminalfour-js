@@ -12,6 +12,7 @@ import { MediaTypeResource } from '../src/resources/media-type-resource.js';
 import { NavigationResource } from '../src/resources/navigation-resource.js';
 import { MediaCategoryRef } from '../src/media-category-ref.js';
 import { Handlebars } from '../src/handlebars.js';
+import { PxlFilterResource } from '../src/resources/pxl-filter-resource.js';
 
 const UNKNOWN_OPTION = 'bogusOption';
 const UNKNOWN_OPTION_DATA = { [UNKNOWN_OPTION]: true } as never;
@@ -128,6 +129,12 @@ const updateCalls: UpdateCall[] = [
     context: 'handlebars.partials.update()',
     supportedOption: 'code',
     invoke: (http) => new Handlebars(http).partials.update(RESOURCE_ID, UNKNOWN_OPTION_DATA),
+  },
+  {
+    label: 'pxlFilters.update()',
+    context: 'pxlFilters.update()',
+    supportedOption: 'filterUrl',
+    invoke: (http) => new PxlFilterResource(http).update(RESOURCE_ID, UNKNOWN_OPTION_DATA),
   },
 ];
 

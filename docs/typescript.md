@@ -31,6 +31,8 @@ import {
   Handlebars,
   HandlebarsItem,
   HandlebarsContentResource,
+  PxlFilter,
+  PxlFilterResource,
   OrderedList,      // base class of ContentList and SubsectionList
   ContentList,      // returned by section(id).content.list()
   SubsectionList,   // returned by section(id).subsections()
@@ -134,6 +136,11 @@ import type {
   // Page layouts
   PageLayoutSummary,
   PageLayoutProcessor, // 't4-tags' | 'handlebars' | 'programmable-layouts'
+
+  // PXL filters
+  PxlFilterSummary,
+  CreatePxlFilterData,
+  UpdatePxlFilterData,
 
   // Handlebars
   HandlebarsItemSummary,

@@ -14,6 +14,7 @@ import { UserResource } from './resources/user-resource.js';
 import { PageLayoutResource } from './resources/page-layout-resource.js';
 import { MediaTypeResource } from './resources/media-type-resource.js';
 import { NavigationResource } from './resources/navigation-resource.js';
+import { PxlFilterResource } from './resources/pxl-filter-resource.js';
 import { Handlebars } from './handlebars.js';
 import { ContentCache } from './content-cache.js';
 import { InstanceConfig, InstanceConfigLoader } from './instance-config.js';
@@ -38,6 +39,7 @@ export class T4Client {
   readonly pageLayouts: PageLayoutResource;
   readonly mediaTypes: MediaTypeResource;
   readonly navigation: NavigationResource;
+  readonly pxlFilters: PxlFilterResource;
   readonly handlebars: Handlebars;
 
   private readonly httpClient: HttpClient;
@@ -80,6 +82,7 @@ export class T4Client {
     this.pageLayouts = new PageLayoutResource(this.httpClient);
     this.mediaTypes = new MediaTypeResource(this.httpClient);
     this.navigation = new NavigationResource(this.httpClient);
+    this.pxlFilters = new PxlFilterResource(this.httpClient);
     this.handlebars = new Handlebars(this.httpClient);
     this.instanceConfigLoader = new InstanceConfigLoader(this.httpClient);
 
@@ -115,7 +118,8 @@ export class T4Client {
    * Clears all internal caches across the entire SDK, forcing fresh data
    * on the next API call. This invalidates every cache — content type
    * templates, list lookups, media types, meta tags, group trees, element
-   * type definitions, page layout metadata, and media library root IDs.
+   * type definitions, page layout metadata, media library root IDs, and
+   * whether PXL is enabled.
    *
    * Use when external changes (e.g. content type modifications, list updates)
    * need to be picked up mid-session.

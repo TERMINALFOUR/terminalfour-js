@@ -146,4 +146,4 @@ await t4.handlebars.partials.purge('footer');  // permanent removal
 
 ---
 
-**Previous:** [Navigation](./navigation.md) · **Next:** [Error Handling](./error-handling.md)
+**Previous:** [Navigation](./navigation.md) · **Next:** [PXL Filters](./pxl-filters.md)
