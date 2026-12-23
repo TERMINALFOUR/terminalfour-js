@@ -107,6 +107,21 @@ interface UploadResponse {
   name: string;
 }
 
+/** Fewest characters POST /upload/ accepts before the extension: it names a server-side temporary file after them. */
+const MIN_UPLOAD_NAME_LENGTH = 3;
+
+/**
+ * Throws when POST /upload/ would reject `filename` with a bare 500 because the part before
+ * the extension is shorter than {@link MIN_UPLOAD_NAME_LENGTH}, so the caller gets a clear error.
+ */
+function assertUploadableFilename(filename: string): void {
+  const extensionStart = filename.lastIndexOf('.');
+  const baseName = extensionStart > 0 ? filename.slice(0, extensionStart) : filename;
+  if (baseName.length < MIN_UPLOAD_NAME_LENGTH) {
+    throw new Error(`File name "${filename}" must have at least ${MIN_UPLOAD_NAME_LENGTH} characters before the extension`);
+  }
+}
+
 /** Input for inline media upload within a Media element */
 export interface MediaElementUpload {
   file: string | Blob | { file: string | Blob; filename?: string };
@@ -644,6 +659,7 @@ export class ElementResolver {
     if (!isFileInput(value)) return value;
 
     const filename = deriveFilename(value);
+    assertUploadableFilename(filename);
     const blob = await resolveFileToBlob(value.file);
 
     const formData = new FormData();
