@@ -46,6 +46,14 @@ const META_DATA_ELEMENTS = [
 ];
 const META_DATA_CONFIG = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '75' };
 const NO_META_DATA_CONFIG = { name: 'hierarchy.metaDataContentType', type: 'contentType', value: '' };
+const NESTED_MICROSITE_CHANNELS = [
+  { id: 1, microSites: [
+    { id: 6, name: 'Micro', microSites: [
+      { id: 60, name: 'Nested micro', microSites: [{ id: 600, name: 'Deeply nested micro' }] },
+    ] },
+  ] },
+  { id: 2, microSites: [{ id: 7, name: 'Alumni', microSites: [] }] },
+];
 
 type Routes = Record<string, unknown>;
 type PostedProperties = Record<string, { value?: string }>;
@@ -292,6 +300,24 @@ describe('NavigationResource validation and lookups', () => {
         { microSite: 8 },
         'Invalid microSite ID 8. Valid microsite IDs are: 6, 7',
         { '/channel': [{ id: 1 }, { id: 2, microSites: [{ id: 6, name: 'Events' }, { id: 7, name: 'Alumni', microSites: [] }] }] },
+      );
+    });
+
+    it.each([
+      ['a microsite of a microsite', 60],
+      ['a microsite three levels down', 600],
+    ])('accepts %s', async (_label, microSite) => {
+      await createNav('a-to-z', { microSite }, { '/channel': NESTED_MICROSITE_CHANNELS });
+
+      expect(postedValues()['sel_micro_site']).toBe(String(microSite));
+    });
+
+    it('lists the microsite IDs at every depth when the microSite is not one of them', async () => {
+      await expectCreateRejects(
+        'a-to-z',
+        { microSite: 8 },
+        'Invalid microSite ID 8. Valid microsite IDs are: 6, 60, 600, 7',
+        { '/channel': NESTED_MICROSITE_CHANNELS },
       );
     });
 
