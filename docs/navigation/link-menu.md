@@ -100,6 +100,6 @@ await t4.navigation.create({
 - Set `level` and `numToRecurse` only for `'branch-at-level'`.
 - Set `subNavigationType` for `'branch-at-level'` only when `numToRecurse` is greater than 1. You can also set it for `'siblings-and-children'`.
 - Set `displaySpecificBranch`, `showSiblingsIfNoChildren`, and `showAncestorsIfNoChildren` only for `'children'`.
-- Set `specificBranchId` only when `displaySpecificBranch` is `true`. The SDK validates the section ID.
+- Set `specificBranchId` only when `displaySpecificBranch` is `true`, and always set it then. The SDK validates the section ID.
 
 [Back to Navigation](../navigation.md)
