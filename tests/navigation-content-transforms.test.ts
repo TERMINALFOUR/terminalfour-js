@@ -306,15 +306,10 @@ describe('navigation content transforms', () => {
       ['publish-to-one-file', publishOneFile, PUBLISH_ONE_FILE_VALUES, undefined],
       ['top-content', topContent, TOP_CONTENT_VALUES, undefined],
       ['keyword-search', keywordSearch, KEYWORD_SEARCH_VALUES, KEYWORD_CONTENT_TYPES],
+      ['link-menu', linkMenu, LINK_MENU_VALUES, undefined],
     ])('%s sends back the values it was read with', async (_type, build, values, contentTypes) => {
       const sent = await saveWithChanges(build(), {}, contentTypes);
       expect(sent).toEqual(valuesAsSaved(values));
-    });
-
-    it('link-menu sends back the values it was read with, except link-display-type (known bug #136)', async () => {
-      const sent = await saveWithChanges(linkMenu(), {});
-      const { 'link-display-type': _linkDisplayType, ...comparableValues } = valuesAsSaved(LINK_MENU_VALUES);
-      expect(sent).toMatchObject(comparableValues);
     });
 
     it('sends each property under its original key with attribute and navigation id', async () => {
@@ -869,6 +864,27 @@ describe('navigation content transforms', () => {
 
       expect(properties.numToRecurse).toBe(1);
       expect(properties).not.toHaveProperty('subNavigationType');
+    });
+
+    it.each([
+      ['branch-at-level', { 'numtorecurse': '3' }],
+      ['siblings-and-children', { 'menutype': 'siblings-and-children' }],
+    ])('reads the stored link-display-type as subNavigationType for %s', async (_menuType, overrides) => {
+      const properties = await getProperties(linkMenu({ ...overrides, 'link-display-type': 'link-display-div' }));
+
+      expect(properties.subNavigationType).toBe('div');
+    });
+
+    it('saves a changed subNavigationType under link-display-type and sends no subNavigationType key', async () => {
+      mockApi(linkMenu());
+      const nav = await resource.get(LINK_MENU_ID);
+      nav.properties.subNavigationType = 'table';
+      await nav.save();
+
+      expect(sentProperties()['link-display-type']).toEqual({
+        value: 'link-display-table', attribute: 'link-display-type', navigationPropertyID: LINK_MENU_ID,
+      });
+      expect(sentProperties()).not.toHaveProperty('subNavigationType');
     });
 
     it('returns only the sub navigation type for siblings-and-children', async () => {

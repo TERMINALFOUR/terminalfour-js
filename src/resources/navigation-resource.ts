@@ -740,12 +740,12 @@ function transformLinkMenuRead(raw: Record<string, string>): Record<string, unkn
     result.level = parseInt(raw.level ?? '0', 10);
     result.numToRecurse = numToRecurse;
     if (numToRecurse > 1) {
-      result.subNavigationType = LINK_DISPLAY_FROM_API[raw.subNavigationType ?? ''] ?? 'ul';
+      result.subNavigationType = LINK_DISPLAY_FROM_API[raw.linkDisplayType ?? ''] ?? 'ul';
     }
   }
 
   if (menuType === 'siblings-and-children') {
-    result.subNavigationType = LINK_DISPLAY_FROM_API[raw.subNavigationType ?? ''] ?? 'ul';
+    result.subNavigationType = LINK_DISPLAY_FROM_API[raw.linkDisplayType ?? ''] ?? 'ul';
   }
 
   if (menuType === 'children') {
@@ -773,7 +773,7 @@ function transformLinkMenuWrite(props: Record<string, unknown>): Record<string, 
     menuDisplayType: MENU_DISPLAY_TO_API[(props.menuDisplayType as LinkMenuDisplayType) ?? 'normal'] ?? 'menu-display-normal',
     level: menuType === 'branch-at-level' ? String(props.level ?? 0) : '0',
     numtorecurse: menuType === 'branch-at-level' ? String(numToRecurse) : '1',
-    subNavigationType: showLinkDisplay ? (LINK_DISPLAY_TO_API[(props.subNavigationType as LinkDisplayType) ?? 'ul'] ?? 'link-display-ul') : 'link-display-ul',
+    linkDisplayType: showLinkDisplay ? (LINK_DISPLAY_TO_API[(props.subNavigationType as LinkDisplayType) ?? 'ul'] ?? 'link-display-ul') : 'link-display-ul',
     showNonCurrentChildren: props.showNonCurrentChildren ? 'yes' : 'no',
     classCurrentBranch: props.useCurrentBranchClass ? 'yes' : 'no',
     makeSectionLink: props.currentSectionLink ? 'yes' : 'no',
