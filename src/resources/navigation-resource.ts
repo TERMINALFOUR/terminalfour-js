@@ -1,5 +1,6 @@
 import { HttpClient } from '../http-client.js';
 import { readPrimaryGroup, readSharedGroups, writePrimaryGroup, writeSharedGroups, assertGroupsValid, assertRequired, RawPrimaryGroup, assertKnownKeys, declareUpdateOptions } from '../utils.js';
+import { collectMicrosites } from '../channel-lookups.js';
 
 /** SDK-friendly navigation type codes (consistent kebab-case) */
 export type NavigationType =
@@ -1865,24 +1866,12 @@ export interface UpdateNavigationData {
 /** Channel response shape for microsite validation */
 interface ChannelListItem {
   id: number;
-  microSites?: Array<{ id: number; name: string; microSites?: ChannelListItem[] }>;
+  microSites?: ChannelListItem[];
 }
 
-/** Collects all microsite IDs from a channels response (recursively) */
+/** Collects the IDs of every microsite in a channels response, at any depth. */
 function collectMicrositeIds(channels: ChannelListItem[]): Set<number> {
-  const ids = new Set<number>();
-  function walk(items: Array<{ id: number; microSites?: Array<{ id: number; name: string; microSites?: ChannelListItem[] }> }>) {
-    for (const item of items) {
-      if (item.microSites) {
-        for (const ms of item.microSites) {
-          ids.add(ms.id);
-          if (ms.microSites) walk(ms.microSites as ChannelListItem[]);
-        }
-      }
-    }
-  }
-  walk(channels);
-  return ids;
+  return new Set(channels.flatMap((channel) => collectMicrosites(channel)).map((microsite) => microsite.id));
 }
 
 /**

@@ -52,7 +52,8 @@ function findChannelNode(nodes: RawChannelTreeNode[], channelId: number): RawCha
   return undefined;
 }
 
-function collectMicrosites(node: RawChannelTreeNode): RawChannelTreeNode[] {
+/** Returns every microsite under a channel or microsite, at any depth, parents before their children. */
+export function collectMicrosites<T extends { microSites?: T[] }>(node: T): T[] {
   return (node.microSites ?? []).flatMap((microsite) => [microsite, ...collectMicrosites(microsite)]);
 }
 
