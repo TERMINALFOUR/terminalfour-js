@@ -36,4 +36,8 @@ await t4.navigation.create({
 
 The SDK resolves the numeric ID back to the metadata tag name.
 
+## Save behavior
+
+`save()` and `navigation.update()` resolve the `metaType` name back to its ID, as `create()` does. An unknown name throws before anything is sent, listing the valid names. A stored ID that matches no metadata tag reads as the ID and is sent back unchanged if you don't change it.
+
 [Back to Navigation](../navigation.md)

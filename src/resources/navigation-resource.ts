@@ -530,7 +530,7 @@ function transformSectionMetaInfoRead(raw: Record<string, string>): Record<strin
 
 /**
  * Transforms friendly typed properties back to camelCased string properties for Section Meta Info save.
- * Note: metaType here could be a name (needs resolution) or already an ID string.
+ * `metaType` arrives as an ID string: `save()` resolves the meta level name before calling this.
  */
 function transformSectionMetaInfoWrite(props: Record<string, unknown>): Record<string, string> {
   return {
@@ -1105,6 +1105,27 @@ function transformPropertiesWrite(type: NavigationType, props: Record<string, un
   }
 }
 
+/** A meta tag level from GET /meta/level. */
+interface MetaLevel {
+  id: number;
+  name: string;
+}
+
+/** Fetches meta tag level definitions from GET /meta/level. */
+function fetchMetaLevels(httpClient: HttpClient): Promise<MetaLevel[]> {
+  return httpClient.request<MetaLevel[]>({ method: 'GET', path: '/meta/level' });
+}
+
+/** Returns the ID of the meta level named `metaType` (any letter case), or throws listing the valid names. */
+function metaTypeIdFor(metaType: string, metaLevels: MetaLevel[]): number {
+  const match = metaLevels.find((m) => m.name.toLowerCase() === metaType.toLowerCase());
+  if (!match) {
+    const validNames = metaLevels.map((m) => `"${m.name}"`).join(', ');
+    throw new Error(`Invalid metaType "${metaType}". Valid options: ${validNames}`);
+  }
+  return match.id;
+}
+
 /**
  * A mutable navigation object. Modify properties and call save() to persist.
  */
@@ -1158,7 +1179,7 @@ export class NavigationObject {
     assertRequired(this.name, 'Navigation object name');
     assertGroupsValid(this.primaryGroup, this.sharedGroups);
 
-    const camelStringProps = transformPropertiesWrite(this.type, this.properties);
+    const camelStringProps = transformPropertiesWrite(this.type, await this.propertiesToWrite());
 
     const apiProperties: Record<string, { value: string; attribute: string; navigationPropertyID: number }> = {};
     for (const [camelKey, value] of Object.entries(camelStringProps)) {
@@ -1187,6 +1208,22 @@ export class NavigationObject {
       path: `/navigation/${this.id}`,
       body,
     });
+  }
+
+  /**
+   * The properties `save()` writes. A Section Meta Info `metaType` reads as the meta level
+   * name, and the API stores the level's ID, so the name is resolved back to its ID. A
+   * `metaType` that still holds the stored value (an ID with no matching meta level), or is
+   * empty, is sent unchanged. Any other value must be a meta level name, or this throws before
+   * anything is sent.
+   */
+  private async propertiesToWrite(): Promise<Record<string, unknown>> {
+    if (this.type !== 'section-meta-info') return this.properties;
+    const metaType = String(this.properties.metaType ?? '');
+    const storedMetaType = this._rawData.properties?.['meta-type']?.value ?? '';
+    if (metaType === storedMetaType || metaType === '') return this.properties;
+    const metaTypeId = metaTypeIdFor(metaType, await fetchMetaLevels(this._httpClient));
+    return { ...this.properties, metaType: String(metaTypeId) };
   }
 }
 
@@ -2266,15 +2303,10 @@ export class NavigationResource {
   private async buildSectionMetaInfoProperties(input: SectionMetaInfoProperties): Promise<Record<string, { value: string }>> {
     if (!input.metaType?.trim()) throw new Error('metaType is required for Section Meta Info navigation');
 
-    const metaLevels = await this.getMetaLevels();
-    const match = metaLevels.find((m) => m.name.toLowerCase() === input.metaType.toLowerCase());
-    if (!match) {
-      const validNames = metaLevels.map((m) => `"${m.name}"`).join(', ');
-      throw new Error(`Invalid metaType "${input.metaType}". Valid options: ${validNames}`);
-    }
+    const metaTypeId = metaTypeIdFor(input.metaType, await this.getMetaLevels());
 
     return {
-      'meta-type': { value: String(match.id) },
+      'meta-type': { value: String(metaTypeId) },
       'date-format': { value: input.dateFormat ?? '' },
       'before-html': { value: input.beforeHtml ?? '' },
       'after-html': { value: input.afterHtml ?? '' },
@@ -2282,11 +2314,8 @@ export class NavigationResource {
   }
 
   /** Fetches meta tag level definitions from GET /meta/level. */
-  private async getMetaLevels(): Promise<Array<{ id: number; name: string }>> {
-    return this.httpClient.request<Array<{ id: number; name: string }>>({
-      method: 'GET',
-      path: '/meta/level',
-    });
+  private async getMetaLevels(): Promise<MetaLevel[]> {
+    return fetchMetaLevels(this.httpClient);
   }
 
   /** Builds properties for Section Details with validation. */

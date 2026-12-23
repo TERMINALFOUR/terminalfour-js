@@ -502,6 +502,33 @@ describe('navigation property transformers', () => {
         'before-html': '<meta content="', 'after-html': '">',
       });
     });
+
+    it('sends the meta level ID when the object is saved unchanged after get()', async () => {
+      const calls = serve(http, rawNavigation(withValues(SECTION_META_INFO, { 'meta-type': '7' })), META_LOOKUPS);
+      const nav = await resource.get(SECTION_META_INFO.id);
+      expect(nav.properties.metaType).toBe('og:title');
+
+      await nav.save();
+
+      expect(sentPropertyValues(calls)['meta-type']).toBe('7');
+    });
+
+    it('resolves a changed meta level name to its ID, in any letter case, through update()', async () => {
+      const calls = serve(http, rawNavigation(withValues(SECTION_META_INFO, { 'meta-type': '7' })), META_LOOKUPS);
+
+      await resource.update(SECTION_META_INFO.id, { properties: { metaType: 'Description' } });
+
+      expect(sentPropertyValues(calls)['meta-type']).toBe('3');
+    });
+
+    it('throws on an unknown meta level name, listing the valid names, and sends no PUT', async () => {
+      const calls = serve(http, rawNavigation(withValues(SECTION_META_INFO, { 'meta-type': '7' })), META_LOOKUPS);
+      const nav = await resource.get(SECTION_META_INFO.id);
+      nav.properties.metaType = 'og:titel';
+
+      await expect(nav.save()).rejects.toThrow('Invalid metaType "og:titel". Valid options: "description", "og:title"');
+      expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    });
   });
 
   describe('defaults on save()', () => {
