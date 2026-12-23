@@ -421,6 +421,35 @@ describe('ElementResolver', () => {
       });
     });
 
+    it.each(['me.png', '01.jpg', 'a.txt', 'cv'])('throws before uploading a file named "%s"', async (filename) => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        if (opts.path === '/upload/') return { code: 'never', name: filename };
+        throw new Error(`Unexpected request: ${opts.path}`);
+      });
+
+      const el = makeElement({ id: 8, type: 4 });
+      await expect(resolver.resolveValue({ file: new Blob(['data']), filename }, el, 'en'))
+        .rejects.toThrow(`File name "${filename}" must have at least 3 characters before the extension`);
+      const uploadCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => (c[0] as { path: string }).path === '/upload/',
+      );
+      expect(uploadCall).toBeUndefined();
+    });
+
+    it.each(['abc.txt', 'zz-open-test.txt', 'ab.tar.gz', 'abc'])('uploads a file named "%s"', async (filename) => {
+      (http.request as ReturnType<typeof vi.fn>).mockImplementation(async (opts: { path: string }) => {
+        if (opts.path === '/type/') return ELEMENT_TYPES;
+        if (opts.path === '/upload/') return { code: 'ok', name: filename };
+        throw new Error(`Unexpected request: ${opts.path}`);
+      });
+
+      const el = makeElement({ id: 8, type: 4 });
+      const result = await resolver.resolveValue({ file: new Blob(['data']), filename }, el, 'en');
+
+      expect(result).toEqual({ existingFile: false, code: 'ok', preferredFilename: filename });
+    });
+
     it('passes through value that already has a code property', async () => {
       const el = makeElement({ type: 2 });
       const existing = { existingFile: false, code: 'existing123', preferredFilename: 'old.jpg' };
