@@ -279,6 +279,32 @@ describe('navigation property transformers', () => {
       });
     });
 
+    it('writes a branch added since the object was read under the API keys', async () => {
+      const calls = serve(http, rawNavigation(CSS_SELECTOR));
+
+      await resource.update(CSS_SELECTOR.id, {
+        properties: { branches: [{ stylesheet: 4767, rootSection: 233 }, { stylesheet: 4768, name: 'Homepage' }, { stylesheet: 5003, rootSection: 237 }] },
+      });
+
+      expect(sentPropertyValues(calls)).toEqual({
+        'default-style-sheet': '11299', 'language': 'en',
+        'style-sheet-1': '4767', 'branch-1-name': '', 'branch-1-root': '233',
+        'style-sheet-2': '4768', 'branch-2-name': 'Homepage', 'branch-2-root': '',
+        'style-sheet-3': '5003', 'branch-3-name': '', 'branch-3-root': '237',
+      });
+    });
+
+    it('writes every branch under the API keys when the object was read with no branches', async () => {
+      const calls = serve(http, rawNavigation({ ...CSS_SELECTOR, values: { 'default-style-sheet': '11299', 'language': 'en' } }));
+
+      await resource.update(CSS_SELECTOR.id, { properties: { branches: [{ stylesheet: 5001, name: 'News' }] } });
+
+      expect(sentPropertyValues(calls)).toEqual({
+        'default-style-sheet': '11299', 'language': 'en',
+        'style-sheet-1': '5001', 'branch-1-name': 'News', 'branch-1-root': '',
+      });
+    });
+
     it('sends only the default stylesheet and language when branches is empty', async () => {
       const calls = serve(http, rawNavigation(CSS_SELECTOR));
 

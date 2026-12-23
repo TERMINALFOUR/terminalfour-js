@@ -249,7 +249,10 @@ function transformCssSelectorRead(raw: Record<string, string>): Record<string, u
 }
 
 /**
- * Transforms friendly typed properties back to camelCased string properties for CSS Selector save.
+ * Transforms friendly typed properties back to string properties for CSS Selector save.
+ * The numbered branch properties use the API's keys (`style-sheet-N`, `branch-N-name`,
+ * `branch-N-root`), because a branch added since the object was read has no key in the
+ * read response for the save to map a camelCased key back to.
  */
 function transformCssSelectorWrite(props: Record<string, unknown>): Record<string, string> {
   const result: Record<string, string> = {
@@ -261,9 +264,9 @@ function transformCssSelectorWrite(props: Record<string, unknown>): Record<strin
   if (branches && branches.length > 0) {
     for (let i = 0; i < branches.length; i++) {
       const n = i + 1;
-      result[`styleSheet${n}`] = String(branches[i].stylesheet);
-      result[`branch${n}Name`] = branches[i].name ?? '';
-      result[`branch${n}Root`] = branches[i].rootSection != null ? String(branches[i].rootSection) : '';
+      result[`style-sheet-${n}`] = String(branches[i].stylesheet);
+      result[`branch-${n}-name`] = branches[i].name ?? '';
+      result[`branch-${n}-root`] = branches[i].rootSection != null ? String(branches[i].rootSection) : '';
     }
   }
 
