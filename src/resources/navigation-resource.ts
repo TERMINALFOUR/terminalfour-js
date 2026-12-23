@@ -2365,6 +2365,9 @@ export class NavigationResource {
     if (input.specificBranchId && !input.displaySpecificBranch) {
       throw new Error('specificBranchId can only be set when displaySpecificBranch is true');
     }
+    if (input.displaySpecificBranch && !input.specificBranchId) {
+      throw new Error('specificBranchId is required when displaySpecificBranch is true');
+    }
 
     return {
       'menutype': { value: LINK_MENU_TYPE_TO_API[menuType] },
@@ -2571,6 +2574,9 @@ export class NavigationResource {
     if (contentFetchMethod !== 'branch-at-level') {
       if (input.startLevel && input.startLevel > 0) throw new Error('startLevel can only be set when contentFetchMethod is "branch-at-level"');
       if (input.endLevel && input.endLevel > 0) throw new Error('endLevel can only be set when contentFetchMethod is "branch-at-level"');
+    }
+    if (contentFetchMethod !== 'section' && contentFetchMethod !== 'branch' && input.searchSection && input.searchSection > 0) {
+      throw new Error('searchSection can only be set when contentFetchMethod is "section" or "branch"');
     }
 
     if (input.searchContentTypeId && input.searchContentTypeId > 0) {

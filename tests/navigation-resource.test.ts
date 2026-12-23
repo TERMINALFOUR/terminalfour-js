@@ -2040,6 +2040,18 @@ describe('NavigationResource', () => {
       })).rejects.toThrow('displaySpecificBranch can only be set when menuType is "children"');
     });
 
+    it('throws if displaySpecificBranch is true without specificBranchId, and sends no POST', async () => {
+      await expect(resource.create({
+        type: 'link-menu', name: 'Nav',
+        properties: { menuType: 'children', displaySpecificBranch: true },
+      })).rejects.toThrow('specificBranchId is required when displaySpecificBranch is true');
+
+      const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
+      );
+      expect(postCall).toBeUndefined();
+    });
+
     it('throws if subNavigationType set without valid context', async () => {
       await expect(resource.create({
         type: 'link-menu', name: 'Nav',
@@ -2534,6 +2546,18 @@ describe('NavigationResource', () => {
         type: 'keyword-search', name: 'KW',
         properties: { contentFetchMethod: 'section', searchSection: 1, searchSectionElement: 'Foo' },
       })).rejects.toThrow('Cannot set both searchSection and searchSectionElement');
+    });
+
+    it('throws if searchSection is set for a branch-at-level content search, and sends no POST', async () => {
+      await expect(resource.create({
+        type: 'keyword-search', name: 'KW',
+        properties: { contentFetchMethod: 'branch-at-level', searchSection: 233, startLevel: 1, endLevel: 2 },
+      })).rejects.toThrow('searchSection can only be set when contentFetchMethod is "section" or "branch"');
+
+      const postCall = (http.request as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c: unknown[]) => (c[0] as { method: string }).method === 'POST',
+      );
+      expect(postCall).toBeUndefined();
     });
 
     it('transforms properties on read', async () => {

@@ -120,7 +120,7 @@ await t4.navigation.create({
 ## Validation
 
 - When `keywordFetchMethod` is `'section'`, `keywordSection` is required and validated.
-- For a `'section'` or `'branch'` content search, set exactly one of `searchSection` and `searchSectionElement`.
+- For a `'section'` or `'branch'` content search, set exactly one of `searchSection` and `searchSectionElement`. `searchSection` can't be set for a `'branch-at-level'` content search.
 - The SDK validates `searchSectionElement` against content type elements when `keywordContentTypeId` is a positive number.
 - Provide `startLevel` and `endLevel` only for `'branch-at-level'`.
 - Provide `dateElementName` only when `sortByDateElement` is `true`.
