@@ -39,6 +39,8 @@ export { MediaType, MediaTypeResource } from './resources/media-type-resource.js
 export type { NavigationType, NavigationSummary, CreateNavigationData, UpdateNavigationData } from './resources/navigation-resource.js';
 export { NavigationResource, NavigationObject, NAVIGATION_TYPE_NAMES } from './resources/navigation-resource.js';
 export { ChannelResource, Channel } from './resources/channel-resource.js';
+export { PxlFilterResource, PxlFilter } from './resources/pxl-filter-resource.js';
+export type { PxlFilterSummary, CreatePxlFilterData, UpdatePxlFilterData } from './resources/pxl-filter-resource.js';
 export type { ChannelSummary, ChannelLanguage, ChannelLanguageInput, Microsite, CreateChannelData, CreateMicrositeData, UpdateChannelData } from './resources/channel-resource.js';
 export { Handlebars, HandlebarsItem, HandlebarsContentResource } from './handlebars.js';
 export type { HandlebarsItemSummary, HelperSummary, PartialSummary, Helper, Partial } from './handlebars.js';
